@@ -1,0 +1,69 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const PIPELINE_DIR = path.resolve(__dirname, '..');
+export const SOURCE_DIR = path.resolve(__dirname, '..', '..');
+export const ROOT = path.resolve(SOURCE_DIR, '..');
+export const CONFIG_DIR = path.join(SOURCE_DIR, 'config');
+export const EPISODES_DIR = path.join(SOURCE_DIR, 'episodes');
+export const WEB_DIR = path.join(SOURCE_DIR, 'web');
+export const WEB_PUBLIC_DIR = path.join(WEB_DIR, 'public');
+
+const SKILLS_DIR = path.join(os.homedir(), '.agents', 'skills');
+
+export const FEISHU_PULL = path.join(SKILLS_DIR, 'feishu-wiki', 'scripts', 'feishu-pull.mjs').replaceAll('\\', '/');
+export const BEING_TTS_DIR = path.join(SKILLS_DIR, 'being-tts', 'scripts').replaceAll('\\', '/');
+export const GEMINI_IMAGE = path.join(SKILLS_DIR, 'gemini-aigc', 'scripts', 'gemini-image.mjs').replaceAll('\\', '/');
+export const GEMINI_MUSIC = path.join(SKILLS_DIR, 'gemini-aigc', 'scripts', 'gemini-music.mjs').replaceAll('\\', '/');
+export const CLOUDFLARE_DEPLOY = path.join(SKILLS_DIR, 'cloudflare-deploy', 'deploy.mjs').replaceAll('\\', '/');
+
+/**
+ * Resolve ffmpeg binary using the same priority chain as gemini-aigc.
+ */
+export function resolveFfmpeg() {
+  if (process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)) {
+    return process.env.FFMPEG_PATH;
+  }
+  const skillFfmpeg = path.join(SKILLS_DIR, 'gemini-aigc', 'node_modules', 'ffmpeg-static', 'ffmpeg.exe');
+  if (fs.existsSync(skillFfmpeg)) {
+    return skillFfmpeg;
+  }
+  return 'ffmpeg';
+}
+
+/**
+ * Resolve the Python interpreter containing Qwen3-TTS and faster-whisper dependencies.
+ */
+export function resolveTtsPython(cliHome) {
+  const candidates = [];
+  if (cliHome) candidates.push(cliHome);
+  if (process.env.QWEN3_TTS_HOME) candidates.push(process.env.QWEN3_TTS_HOME);
+  candidates.push('D:/');
+  candidates.push('E:/Developer/my-video/SourceCode/tools/qwen3-tts');
+
+  for (const home of candidates) {
+    const venvPy = path.join(home, 'venv', 'Scripts', 'python.exe');
+    if (fs.existsSync(venvPy)) {
+      return { python: venvPy, home };
+    }
+  }
+  return { python: 'python', home: cliHome || process.env.QWEN3_TTS_HOME || 'D:/' };
+}
+
+export function episodeDir(slug) {
+  return path.join(EPISODES_DIR, slug);
+}
+
+export function readJson(filePath) {
+  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+}
+
+export function writeJson(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+}

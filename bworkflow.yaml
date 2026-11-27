@@ -1,0 +1,12 @@
+version: 1.0.0
+project: BeingPodcast
+verify:
+  S4:
+    tests: node --test SourceCode/pipeline/test/pipeline.test.mjs
+    build: pnpm --dir SourceCode/web exec tsc --noEmit && pnpm --dir SourceCode/web run build
+    quality-gates-passed: node SourceCode/pipeline/generate-demo.mjs && node SourceCode/pipeline/sync-site.mjs && node --test SourceCode/pipeline/test/pipeline.test.mjs
+  S5:
+    acceptance-scenarios-passed: node --test SourceCode/pipeline/test/pipeline.test.mjs && pnpm --dir SourceCode/web run build
+  package:
+    build: pnpm --dir SourceCode/web run build
+    dist: node SourceCode/pipeline/sync-site.mjs && pnpm --dir SourceCode/web run build

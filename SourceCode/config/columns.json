@@ -1,0 +1,16 @@
+[
+  {
+    "id": "human-society",
+    "name": "人机之间",
+    "enName": "HUMAN & SOCIETY",
+    "description": "当 AI 进入组织、工作流与日常生活，探讨人的边界、协作范式与社会切面。",
+    "order": 1
+  },
+  {
+    "id": "tech-philosophy",
+    "name": "技术之思",
+    "enName": "TECH PHILOSOPHY",
+    "description": "跳出具体工具与短期热点，回归架构、抽象与智能演进的底层逻辑。",
+    "order": 2
+  }
+]

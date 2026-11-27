@@ -1,0 +1,13 @@
+{
+  "title": "Being 声场",
+  "enTitle": "BEING FM",
+  "tagline": "懂业务、能拆解、会架构——把深度写作变成可听的思想现场。",
+  "description": "Being 的个人声音播客与对齐文字稿档案库，聚焦 AI 时代的人与社会、技术哲思与工程实践。",
+  "author": "Being",
+  "email": "being@being.net.ai",
+  "siteUrl": "https://podcast.being.net.ai",
+  "mainSiteUrl": "https://being.net.ai",
+  "cfProject": "being-podcast",
+  "cfDomain": "podcast.being.net.ai",
+  "language": "zh-CN"
+}

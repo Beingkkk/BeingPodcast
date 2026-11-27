@@ -1,0 +1,19 @@
+{
+  "slug": "ep-02-abstraction-not-vanishing",
+  "episodeNumber": 2,
+  "title": "代码在变便宜，为什么架构抽象反而更贵了？",
+  "column": "tech-philosophy",
+  "summary": "AI 降低了局部实现的边际成本，却放大了边界不清的代价。回到软件工程本质，谈谈抽象层的真正生命周期。",
+  "publishedAt": "2026-11-24",
+  "durationSec": 57.73,
+  "chapterCount": 1,
+  "feishuUrl": "",
+  "isDemo": true,
+  "status": "published",
+  "bgmNotes": "示例合成环境音（上线前请用 run-tts.mjs 与 mix-episode.mjs 替换）",
+  "files": {
+    "audio": "audio.wav",
+    "cover": "cover.svg",
+    "transcript": "transcript.json"
+  }
+}

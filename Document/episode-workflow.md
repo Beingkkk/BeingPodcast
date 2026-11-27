@@ -1,0 +1,90 @@
+# 单集制作 SOP（文章输入 → 播客上线）
+
+## 第 1 步：输入文章（飞书链接或本地原文，二选一）
+
+- **方式 A：拉取飞书知识库文章**
+
+```bash
+node SourceCode/pipeline/pull-feishu.mjs "https://xxx.feishu.cn/wiki/你的文档token" \
+  --slug ep-03-your-topic \
+  --column human-society
+```
+
+- **方式 B：直接传入本地文章（`.md` / `.txt`），无需手动分场**
+
+```bash
+node SourceCode/pipeline/prepare-script.mjs \
+  --slug ep-03-your-topic \
+  --from path/to/article.md \
+  --column human-society \
+  --title "单集标题"
+```
+
+产物位于 `SourceCode/episodes/ep-03-your-topic/source/`，同时会初始化 `episode.json`。
+
+## 第 2 步：自动生成连续口播稿与校验（免手动分场）
+
+若通过方式 A 拉取飞书文章，运行生成脚本：
+
+```bash
+node SourceCode/pipeline/prepare-script.mjs --slug ep-03-your-topic
+```
+
+脚本会自动清理行内格式并按句末安全字数上限（约 500 字）**内部透明切块**以适配 `being-tts`，作者无需手动切分 `## S01` 章节；官网展示时会自动还原为连续自然流文稿。仅当提示 `> [需听觉化改写：...]`（如代码块、表格、配图）时微调对应句子，然后运行校验：
+
+```bash
+node SourceCode/pipeline/prepare-script.mjs --slug ep-03-your-topic --check
+```
+
+## 第 3 步：Being 音色合成与词级对齐
+
+```bash
+node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic
+```
+
+脚本会依次调用 `being-tts` 的 `clone.py`、`align.py` 与 `verify.py`。若某内部块覆盖率 `< 90%`，可单独重跑该块并更换种子：
+
+```bash
+node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic --scenes 2 --seed 20240901
+```
+
+## 第 4 步：生成单集封面与契合 BGM（先确认预算）
+
+1. 封面（1:1，建议先 `1K` 选构图，定稿放到 `episodes/<slug>/assets/cover.png`）：
+
+```bash
+node "C:/Users/PC/.agents/skills/gemini-aigc/scripts/gemini-image.mjs" \
+  --prompt "<围绕文章主题的克制建筑/几何视觉隐喻，深夜台灯氛围，无文字>" \
+  --model gemini-nano-banana-2.1 --ratio 1:1 --size 1K \
+  --label ep-03-cover --out-dir SourceCode/episodes/ep-03-your-topic/assets
+```
+
+2. 纯音乐 BGM（禁写真实作曲家或歌手名，保存为 `episodes/<slug>/assets/bgm.mp3`）：
+
+```bash
+node "C:/Users/PC/.agents/skills/gemini-aigc/scripts/gemini-music.mjs" \
+  --prompt "<契合文章情绪的流派、乐器、BPM 与推进结构，instrumental only, no vocals>" \
+  --model lyria-3.5 --image SourceCode/episodes/ep-03-your-topic/assets/cover.png \
+  --label bgm --out-dir SourceCode/episodes/ep-03-your-topic/assets
+```
+
+## 第 5 步：混音并生成对齐时间轴
+
+```bash
+node SourceCode/pipeline/mix-episode.mjs --slug ep-03-your-topic
+```
+
+输出 `dist/audio.mp3`、`dist/transcript.json` 与 `dist/cover.*`，同时更新 `episode.json` 的时长元数据。
+
+## 第 6 步：同步到官网并本地试听
+
+```bash
+node SourceCode/pipeline/sync-site.mjs
+pnpm --dir SourceCode/web dev
+```
+
+检查单集播放、电磁波音轨动效、连续文稿跟随与点击跳转、手机竖屏抽屉与专栏筛选无误后，再经确认执行部署：
+
+```bash
+node SourceCode/pipeline/deploy.mjs
+```

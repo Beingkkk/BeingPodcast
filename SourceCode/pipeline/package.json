@@ -1,0 +1,16 @@
+{
+  "name": "being-podcast-pipeline",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node generate-demo.mjs",
+    "sync": "node sync-site.mjs",
+    "test": "node --test test/pipeline.test.mjs",
+    "pull": "node pull-feishu.mjs",
+    "prepare": "node prepare-script.mjs",
+    "tts": "node run-tts.mjs",
+    "mix": "node mix-episode.mjs",
+    "deploy": "node deploy.mjs"
+  }
+}

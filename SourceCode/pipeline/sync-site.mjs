@@ -1,0 +1,161 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { CONFIG_DIR, EPISODES_DIR, WEB_PUBLIC_DIR, readJson, writeJson } from './lib/paths.mjs';
+
+function parseArgs(argv) {
+  const out = { mediaBaseUrl: process.env.VITE_MEDIA_BASE_URL || '', skipCopy: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--media-base-url') out.mediaBaseUrl = argv[++i] || '';
+    else if (arg === '--skip-copy') out.skipCopy = true;
+  }
+  return out;
+}
+
+function escapeXml(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function formatDurationClock(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+    : `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function copyDirClean(src, dest) {
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.mkdirSync(dest, { recursive: true });
+  for (const name of fs.readdirSync(src)) {
+    const from = path.join(src, name);
+    const to = path.join(dest, name);
+    if (fs.statSync(from).isFile()) {
+      fs.copyFileSync(from, to);
+    }
+  }
+}
+
+function buildRssXml({ site, episodes }) {
+  const baseUrl = site.siteUrl.replace(/\/$/, '');
+  const items = episodes
+    .map((ep) => {
+      const link = `${baseUrl}/episode/${ep.slug}`;
+      const audioAbs = ep.audioUrl.startsWith('http') ? ep.audioUrl : `${baseUrl}${ep.audioUrl}`;
+      const mime = ep.audioUrl.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg';
+      const pubDate = new Date(`${ep.publishedAt}T08:00:00+08:00`).toUTCString();
+      return `    <item>
+      <title>${escapeXml(ep.title)}</title>
+      <link>${escapeXml(link)}</link>
+      <guid isPermaLink="true">${escapeXml(link)}</guid>
+      <pubDate>${pubDate}</pubDate>
+      <description>${escapeXml(ep.summary)}</description>
+      <enclosure url="${escapeXml(audioAbs)}" length="${ep.audioBytes || 0}" type="${mime}" />
+      <itunes:duration>${formatDurationClock(ep.durationSec)}</itunes:duration>
+      <itunes:episode>${ep.episodeNumber}</itunes:episode>
+    </item>`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>${escapeXml(site.title)}</title>
+    <link>${escapeXml(baseUrl)}</link>
+    <language>${escapeXml(site.language || 'zh-CN')}</language>
+    <description>${escapeXml(site.description)}</description>
+    <itunes:author>${escapeXml(site.author)}</itunes:author>
+    <itunes:explicit>false</itunes:explicit>
+${items}
+  </channel>
+</rss>
+`;
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const site = readJson(path.join(CONFIG_DIR, 'site.json'));
+  const columns = readJson(path.join(CONFIG_DIR, 'columns.json')).sort((a, b) => a.order - b.order);
+  const mediaPrefix = args.mediaBaseUrl.replace(/\/$/, '');
+
+  const dataOutDir = path.join(WEB_PUBLIC_DIR, 'data');
+  const mediaOutDir = path.join(WEB_PUBLIC_DIR, 'media');
+  fs.mkdirSync(dataOutDir, { recursive: true });
+  if (!args.skipCopy) {
+    fs.rmSync(mediaOutDir, { recursive: true, force: true });
+    fs.mkdirSync(mediaOutDir, { recursive: true });
+  }
+
+  const episodes = [];
+  if (fs.existsSync(EPISODES_DIR)) {
+    for (const dirName of fs.readdirSync(EPISODES_DIR)) {
+      const epRoot = path.join(EPISODES_DIR, dirName);
+      const epJsonPath = path.join(epRoot, 'episode.json');
+      if (!fs.existsSync(epJsonPath)) continue;
+      const ep = readJson(epJsonPath);
+      if (ep.status === 'draft') continue;
+
+      const distDir = path.join(epRoot, 'dist');
+      const audioFile = ep.files?.audio || 'audio.mp3';
+      const transcriptFile = ep.files?.transcript || 'transcript.json';
+      const coverFile = ep.files?.cover || 'cover.svg';
+
+      const audioPath = path.join(distDir, audioFile);
+      const transcriptPath = path.join(distDir, transcriptFile);
+      const coverPath = path.join(distDir, coverFile);
+
+      if (!fs.existsSync(audioPath) || !fs.existsSync(transcriptPath)) {
+        console.warn(`跳过不完整单集 ${ep.slug}（缺少音频或字幕文件）`);
+        continue;
+      }
+
+      if (!args.skipCopy) {
+        copyDirClean(distDir, path.join(mediaOutDir, ep.slug));
+      }
+
+      const audioBytes = fs.statSync(audioPath).size;
+      const relBase = `/media/${ep.slug}`;
+      episodes.push({
+        slug: ep.slug,
+        episodeNumber: ep.episodeNumber,
+        title: ep.title,
+        column: ep.column,
+        summary: ep.summary,
+        publishedAt: ep.publishedAt,
+        durationSec: ep.durationSec,
+        chapterCount: ep.chapterCount,
+        feishuUrl: ep.feishuUrl || '',
+        isDemo: Boolean(ep.isDemo),
+        audioBytes,
+        audioUrl: `${mediaPrefix}${relBase}/${audioFile}`,
+        coverUrl: fs.existsSync(coverPath) ? `${mediaPrefix}${relBase}/${coverFile}` : '',
+        transcriptUrl: `${mediaPrefix}${relBase}/${transcriptFile}`,
+      });
+    }
+  }
+
+  episodes.sort((a, b) => {
+    if (a.publishedAt !== b.publishedAt) return a.publishedAt < b.publishedAt ? 1 : -1;
+    return (b.episodeNumber || 0) - (a.episodeNumber || 0);
+  });
+
+  const catalog = {
+    generatedAt: new Date().toISOString(),
+    site,
+    columns,
+    episodes,
+  };
+
+  writeJson(path.join(dataOutDir, 'catalog.json'), catalog);
+  fs.writeFileSync(path.join(WEB_PUBLIC_DIR, 'rss.xml'), buildRssXml({ site, episodes }), 'utf8');
+  console.log(`已同步 ${episodes.length} 期节目到 ${WEB_PUBLIC_DIR}`);
+}
+
+main();

@@ -1,0 +1,202 @@
+import {
+  FastForward,
+  Pause,
+  Play,
+  Rewind,
+  SpeakerHigh,
+  SpeakerSlash,
+} from '@phosphor-icons/react';
+import type React from 'react';
+import { PLAYBACK_RATES, usePlayer } from '../context/PlayerContext';
+import { formatTime } from '../lib/media';
+import type { Chapter, EpisodeItem } from '../types/podcast';
+import { AcousticParticleField } from './AcousticParticleField';
+import type { BeamFocusState } from './InteractiveSpotlight';
+
+interface AudioControlsProps {
+  episode: EpisodeItem;
+  chapters?: Chapter[];
+  beamFocusRef?: React.RefObject<BeamFocusState>;
+  lampOn?: boolean;
+}
+
+export function AudioControls({
+  episode,
+  beamFocusRef,
+  lampOn = true,
+}: AudioControlsProps) {
+  const {
+    currentEpisode,
+    isPlaying,
+    isLoadingAudio,
+    audioError,
+    currentTime,
+    duration,
+    playbackRate,
+    volume,
+    isMuted,
+    analyserRef,
+    playEpisode,
+    togglePlay,
+    seek,
+    seekDelta,
+    setPlaybackRate,
+    setVolume,
+    toggleMute,
+  } = usePlayer();
+
+  const isThisEpisode = currentEpisode?.slug === episode.slug;
+  const displayTime = isThisEpisode ? currentTime : 0;
+  const total = (isThisEpisode && duration > 0 ? duration : episode.durationSec) || 0;
+  const progressPct = total > 0 ? Math.min(100, (displayTime / total) * 100) : 0;
+
+  const handlePrimaryPlay = () => {
+    if (!isThisEpisode) {
+      playEpisode(episode, 0);
+    } else {
+      togglePlay();
+    }
+  };
+
+  const handleSeek = (val: number) => {
+    if (!isThisEpisode) {
+      playEpisode(episode, val);
+    } else {
+      seek(val);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* 盲听态下保持 3D 粒子星尘完全亮起 */}
+      <AcousticParticleField
+        isPlaying={isThisEpisode && isPlaying}
+        progressPct={progressPct}
+        analyserRef={analyserRef}
+        beamFocusRef={beamFocusRef}
+        lampOn={lampOn}
+      />
+
+      {/* 盲听态下控件柔和退暗，悬停或聚焦立即恢复 */}
+      <div
+        className={`space-y-3 transition-opacity duration-500 ${
+          lampOn ? 'opacity-100' : 'opacity-30 hover:opacity-100 focus-within:opacity-100'
+        }`}
+      >
+        <div className="space-y-1.5">
+          <div className="group relative flex h-5 items-center">
+            <div className="relative h-[2px] w-full overflow-hidden rounded-full bg-white/[0.12]">
+              <div
+                className="h-full rounded-full bg-white/90 transition-[width] duration-75"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+
+            <span
+              className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-opacity group-hover:opacity-100"
+              style={{ left: `${progressPct}%` }}
+            />
+
+            <input
+              type="range"
+              min={0}
+              max={total || 1}
+              step={0.1}
+              value={Math.min(displayTime, total || 1)}
+              onChange={(e) => handleSeek(Number(e.target.value))}
+              aria-label="拖动音频进度"
+              className="absolute inset-0 h-5 w-full cursor-pointer opacity-0"
+            />
+          </div>
+
+          <div className="flex items-center justify-between font-mono-tabular text-[11px] text-[#7B818E]">
+            <span className="text-[#DCE3EE]">{formatTime(displayTime)}</span>
+            <span>{formatTime(total)}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => (isThisEpisode ? seekDelta(-15) : handleSeek(0))}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+              aria-label="后退 15 秒"
+            >
+              <Rewind size={15} weight="bold" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrimaryPlay}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F6F8] px-5 text-sm font-semibold text-[#07080B] shadow-[0_8px_28px_-8px_rgba(255,255,255,0.45)] transition-all hover:bg-white active:scale-[0.98]"
+            >
+              {isThisEpisode && isPlaying ? (
+                <>
+                  <Pause size={15} weight="fill" />
+                  <span>暂停</span>
+                </>
+              ) : (
+                <>
+                  <Play size={15} weight="fill" />
+                  <span>{isThisEpisode && displayTime > 0 ? '继续' : '播放'}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (isThisEpisode ? seekDelta(15) : handleSeek(15))}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+              aria-label="快进 15 秒"
+            >
+              <FastForward size={15} weight="bold" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={playbackRate}
+              onChange={(e) => setPlaybackRate(Number(e.target.value))}
+              aria-label="播放倍速"
+              className="h-9 cursor-pointer rounded-full border border-white/10 bg-white/[0.03] px-3 font-mono-tabular text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/25 focus:border-white/50 focus:outline-none"
+            >
+              {PLAYBACK_RATES.map((r) => (
+                <option key={r} value={r} className="bg-[#0D0F14] text-[#F5F6F8]">
+                  {r}x
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:text-white"
+              aria-label={isMuted ? '取消静音' : '静音'}
+            >
+              {isMuted || volume === 0 ? <SpeakerSlash size={15} /> : <SpeakerHigh size={15} />}
+            </button>
+
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={isMuted ? 0 : volume}
+              onChange={(e) => setVolume(Number(e.target.value))}
+              aria-label="音量"
+              className="hidden h-1 w-16 cursor-pointer accent-white sm:block"
+            />
+          </div>
+        </div>
+
+        {isThisEpisode && isLoadingAudio && (
+          <p className="text-xs text-[#9AA3B5]">正在缓冲音频流...</p>
+        )}
+        {isThisEpisode && audioError && (
+          <p className="text-xs text-rose-400">{audioError}</p>
+        )}
+      </div>
+    </div>
+  );
+}

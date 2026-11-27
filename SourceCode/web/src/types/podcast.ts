@@ -1,0 +1,85 @@
+export interface SiteConfig {
+  title: string;
+  enTitle: string;
+  tagline: string;
+  description: string;
+  author: string;
+  email: string;
+  siteUrl: string;
+  mainSiteUrl: string;
+  cfProject: string;
+  cfDomain: string;
+  language: string;
+}
+
+export interface Column {
+  id: string;
+  name: string;
+  enName: string;
+  description: string;
+  order: number;
+}
+
+export interface EpisodeItem {
+  slug: string;
+  episodeNumber: number;
+  title: string;
+  column: string;
+  summary: string;
+  publishedAt: string;
+  durationSec: number;
+  chapterCount: number;
+  feishuUrl?: string;
+  isDemo?: boolean;
+  audioBytes?: number;
+  audioUrl: string;
+  coverUrl: string;
+  transcriptUrl: string;
+}
+
+export interface CatalogData {
+  generatedAt: string;
+  site: SiteConfig;
+  columns: Column[];
+  episodes: EpisodeItem[];
+}
+
+export interface WordToken {
+  w: string;
+  s: number;
+  e: number;
+}
+
+export interface Sentence {
+  id: string;
+  text: string;
+  start: number;
+  end: number;
+  words?: WordToken[];
+}
+
+export interface Paragraph {
+  id: string;
+  sentences: Sentence[];
+}
+
+export interface Chapter {
+  id: string;
+  title: string;
+  start: number;
+  end: number;
+  paragraphs: Paragraph[];
+}
+
+export interface TranscriptData {
+  slug: string;
+  durationSec: number;
+  chapters: Chapter[];
+}
+
+export interface ActiveTranscriptPosition {
+  chapterId: string | null;
+  paragraphId: string | null;
+  sentenceId: string | null;
+  wordIndex: number;
+}

@@ -1,0 +1,28 @@
+version: 1.0.0
+project:
+  name: BeingPodcast
+  mode: lightweight
+  initialized_at: "2026-11-26T09:35:45.621Z"
+current_stage: S5
+stage_history:
+  - stage: S0
+    entered_at: "2026-11-26T09:35:45.622Z"
+  - stage: SL
+    entered_at: "2026-11-26T10:04:51.949Z"
+  - stage: S4
+    entered_at: "2026-11-27T06:07:16.686Z"
+  - stage: S5
+    entered_at: "2026-11-27T06:15:54.070Z"
+  - stage: S6
+    entered_at: "2026-11-27T06:34:09.789Z"
+  - stage: S5
+    entered_at: "2026-11-27T07:00:26.684Z"
+  - stage: S6
+    entered_at: "2026-11-27T07:51:41.526Z"
+  - stage: S5
+    entered_at: "2026-11-27T08:09:18.258Z"
+  - stage: S6
+    entered_at: "2026-11-27T09:55:35.737Z"
+  - stage: S5
+    entered_at: "2026-11-27T10:01:20.989Z"
+

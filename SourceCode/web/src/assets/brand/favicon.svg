@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- 小尺寸 favicon 专用：粗描边 B 字母（金色同品牌色），底部深底不变 -->
+  <rect width="64" height="64" rx="14" fill="#1a1523"/>
+  <g fill="none" stroke="#D4AF6A" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M23 15 V49"/>
+    <path d="M23 15 H31.5 a8.5 8.5 0 0 1 0 17 H23"/>
+    <path d="M23 32 H33.5 a9.5 9.5 0 0 1 0 19 H23"/>
+  </g>
+</svg>

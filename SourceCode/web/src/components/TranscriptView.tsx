@@ -1,0 +1,270 @@
+import { ArrowDown, Crosshair, MagnifyingGlass, X } from '@phosphor-icons/react';
+import type React from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatTime } from '../lib/media';
+import type { ActiveTranscriptPosition, Paragraph, Sentence, TranscriptData } from '../types/podcast';
+
+interface TranscriptViewProps {
+  transcript: TranscriptData | null;
+  loading: boolean;
+  error: string | null;
+  activePos: ActiveTranscriptPosition;
+  isPlayingThisEpisode: boolean;
+  lampOn?: boolean;
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  onSeekSentence: (startTime: number) => void;
+}
+
+export function TranscriptView({
+  transcript,
+  loading,
+  error,
+  activePos,
+  isPlayingThisEpisode,
+  lampOn = true,
+  scrollContainerRef,
+  onSeekSentence,
+}: TranscriptViewProps) {
+  const [autoFollow, setAutoFollow] = useState(true);
+  const [userDetached, setUserDetached] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const sentenceRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const programmaticScrollRef = useRef(false);
+  const detachTimerRef = useRef<number | null>(null);
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  // 将所有内部合成块扁平化为连续自然流段落，不显示章节分割标题
+  const continuousParagraphs = useMemo<Paragraph[]>(() => {
+    if (!transcript) return [];
+    return transcript.chapters.flatMap((ch) => ch.paragraphs);
+  }, [transcript]);
+
+  const matchIds = useMemo(() => {
+    if (!normalizedQuery || continuousParagraphs.length === 0) return new Set<string>();
+    const hits = new Set<string>();
+    for (const p of continuousParagraphs) {
+      for (const s of p.sentences) {
+        if (s.text.toLowerCase().includes(normalizedQuery)) {
+          hits.add(s.id);
+        }
+      }
+    }
+    return hits;
+  }, [continuousParagraphs, normalizedQuery]);
+
+  // 监听桌面内部滚动区与移动端窗口手动滚动，避免自动跟随打断主动翻阅
+  useEffect(() => {
+    const onManualScrollIntent = () => {
+      if (programmaticScrollRef.current) return;
+      if (isPlayingThisEpisode && autoFollow) {
+        setUserDetached(true);
+      }
+    };
+
+    const container = scrollContainerRef?.current;
+    container?.addEventListener('wheel', onManualScrollIntent, { passive: true });
+    container?.addEventListener('touchmove', onManualScrollIntent, { passive: true });
+    window.addEventListener('wheel', onManualScrollIntent, { passive: true });
+    window.addEventListener('touchmove', onManualScrollIntent, { passive: true });
+    return () => {
+      container?.removeEventListener('wheel', onManualScrollIntent);
+      container?.removeEventListener('touchmove', onManualScrollIntent);
+      window.removeEventListener('wheel', onManualScrollIntent);
+      window.removeEventListener('touchmove', onManualScrollIntent);
+    };
+  }, [isPlayingThisEpisode, autoFollow, scrollContainerRef]);
+
+  const scrollToSentence = (sentenceId: string, smooth = true) => {
+    const el = sentenceRefs.current[sentenceId];
+    if (!el) return;
+    programmaticScrollRef.current = true;
+    el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+    if (detachTimerRef.current) window.clearTimeout(detachTimerRef.current);
+    detachTimerRef.current = window.setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 550);
+  };
+
+  useEffect(() => {
+    if (!autoFollow || userDetached || !isPlayingThisEpisode || !activePos.sentenceId) return;
+    scrollToSentence(activePos.sentenceId, true);
+  }, [activePos.sentenceId, autoFollow, userDetached, isPlayingThisEpisode]);
+
+  const handleRecenter = () => {
+    setUserDetached(false);
+    setAutoFollow(true);
+    if (activePos.sentenceId) {
+      scrollToSentence(activePos.sentenceId, true);
+    }
+  };
+
+  const renderSentenceText = (sent: Sentence, isActiveSentence: boolean) => {
+    if (isActiveSentence && sent.words && sent.words.length > 0 && activePos.wordIndex >= 0) {
+      return sent.words.map((token, idx) => {
+        const passed = idx <= activePos.wordIndex;
+        return (
+          <span
+            key={`${sent.id}-w-${idx}`}
+            className={
+              passed
+                ? 'text-white transition-colors duration-75'
+                : 'text-[#8E95A4] transition-colors duration-75'
+            }
+          >
+            {token.w}
+          </span>
+        );
+      });
+    }
+    return sent.text;
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4 py-6">
+        <div className="h-4 w-32 animate-pulse rounded bg-white/10" />
+        <div className="h-4 w-full animate-pulse rounded bg-white/[0.06]" />
+        <div className="h-4 w-5/6 animate-pulse rounded bg-white/[0.06]" />
+        <div className="h-4 w-4/5 animate-pulse rounded bg-white/[0.06]" />
+      </div>
+    );
+  }
+
+  if (error || !transcript) {
+    return (
+      <div className="py-8 text-sm text-[#9AA3B5]">
+        {error || '暂未找到对齐文字稿。'}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* 极轻通透工具行：盲听态下柔和淡暗，悬停或输入时复明 */}
+      <div
+        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#07080B]/70 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
+          lampOn ? 'opacity-100' : 'opacity-15 hover:opacity-95 focus-within:opacity-95'
+        }`}
+      >
+        <div className="relative flex min-w-[190px] flex-1 items-center sm:max-w-xs">
+          <MagnifyingGlass size={14} className="pointer-events-none absolute left-3 text-[#7B818E]" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="在文稿中检索关键词"
+            aria-label="在文稿中检索关键词"
+            className="h-8 w-full rounded-full border border-white/[0.08] bg-white/[0.04] pl-8 pr-8 text-xs text-[#F5F6F8] placeholder:text-[#7B818E] transition-colors focus:border-white/30 focus:bg-white/[0.06] focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute right-2.5 text-[#7B818E] hover:text-white"
+              aria-label="清空检索"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 text-xs">
+          {normalizedQuery && (
+            <span className="font-mono-tabular text-[#C9CDD6]">
+              匹配 {matchIds.size} 句
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !autoFollow;
+              setAutoFollow(next);
+              if (next) setUserDetached(false);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+              autoFollow
+                ? 'border-white/30 bg-white/[0.1] text-white'
+                : 'border-white/10 bg-transparent text-[#7B818E] hover:border-white/20 hover:text-[#C9CDD6]'
+            }`}
+          >
+            <Crosshair size={13} weight="bold" />
+            <span>自动跟随</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 通透连续文稿流阅读区：盲听态下非活跃句隐入暗夜，当前句微光浮现 */}
+      <div
+        ref={scrollContainerRef}
+        className="relative flex-1 overflow-y-auto pt-5 pb-10 pr-1 studio-scroll"
+      >
+        <div
+          className={`max-w-[66ch] space-y-6 font-editorial text-[17px] leading-[2.08] tracking-[0.035em] transition-colors duration-500 sm:text-[17.5px] ${
+            lampOn ? 'text-[#C4C9D4]' : 'text-white/[0.15]'
+          }`}
+        >
+          {continuousParagraphs.map((para) => (
+            <p key={para.id} className="space-y-1">
+              {para.sentences.map((sent) => {
+                const isActive = activePos.sentenceId === sent.id;
+                const isMatch = matchIds.has(sent.id);
+
+                return (
+                  <span
+                    key={sent.id}
+                    ref={(node) => {
+                      sentenceRefs.current[sent.id] = node;
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      setUserDetached(false);
+                      onSeekSentence(sent.start);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setUserDetached(false);
+                        onSeekSentence(sent.start);
+                      }
+                    }}
+                    title={`点击跳播至 ${formatTime(sent.start)}`}
+                    className={`mr-1 inline cursor-pointer rounded-sm px-1.5 py-0.5 transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-white/40 ${
+                      isActive
+                        ? lampOn
+                          ? 'border-l-2 border-white bg-white/[0.07] font-medium text-white'
+                          : 'border-l-2 border-white/80 bg-white/[0.045] font-medium text-white/95'
+                        : isMatch
+                          ? 'bg-white/20 text-white'
+                          : lampOn
+                            ? 'hover:bg-white/[0.05] hover:text-[#F5F6F8]'
+                            : 'hover:bg-white/[0.04] hover:text-white/75'
+                    }`}
+                  >
+                    {renderSentenceText(sent, isActive)}
+                  </span>
+                );
+              })}
+            </p>
+          ))}
+        </div>
+
+        {userDetached && isPlayingThisEpisode && activePos.sentenceId && (
+          <div className="sticky bottom-4 mt-4 flex justify-center pointer-events-none">
+            <button
+              type="button"
+              onClick={handleRecenter}
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#F5F6F8] px-4 py-2 text-xs font-semibold text-[#07080B] shadow-xl transition-transform hover:bg-white active:scale-[0.98]"
+            >
+              <ArrowDown size={14} weight="bold" />
+              <span>回到当前句</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

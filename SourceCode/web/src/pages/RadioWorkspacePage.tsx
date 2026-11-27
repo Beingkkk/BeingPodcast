@@ -1,0 +1,463 @@
+import { ArrowSquareOut, Info, Rss, Waveform } from '@phosphor-icons/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AboutModal } from '../components/AboutModal';
+import { AudioControls } from '../components/AudioControls';
+import { BrandLogo } from '../components/BrandLogo';
+import { EpisodeDrawer } from '../components/EpisodeDrawer';
+import { EpisodeListPanel } from '../components/EpisodeListPanel';
+import { Header } from '../components/Header';
+import { InteractiveSpotlight, type BeamFocusState } from '../components/InteractiveSpotlight';
+import { TranscriptView } from '../components/TranscriptView';
+import { usePlayer } from '../context/PlayerContext';
+import { useCatalog } from '../hooks/useCatalog';
+import {
+  findActivePosition,
+  flattenSentences,
+  formatEpisodeNumber,
+  formatTime,
+  resolveMediaUrl,
+} from '../lib/media';
+import type { EpisodeItem, TranscriptData } from '../types/podcast';
+
+interface RadioWorkspacePageProps {
+  openAboutOnMount?: boolean;
+}
+
+export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspacePageProps) {
+  const { columnId: paramColumnId, slug: paramSlug } = useParams<{
+    columnId?: string;
+    slug?: string;
+  }>();
+  const navigate = useNavigate();
+
+  const { catalog, loading: catalogLoading, error: catalogError } = useCatalog();
+  const {
+    currentEpisode,
+    isPlaying,
+    currentTime,
+    playEpisode,
+    selectEpisode,
+    loadEpisodeOnly,
+    togglePlay,
+    seekDelta,
+  } = usePlayer();
+
+  const [selectedColumnId, setSelectedColumnId] = useState<string | null>(paramColumnId || null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(openAboutOnMount);
+  const [lampOn, setLampOn] = useState(true);
+
+  const stageRef = useRef<HTMLElement | null>(null);
+  const beamFocusRef = useRef<BeamFocusState>({ xNorm: 0.45, yNorm: 0.35, pinned: false });
+
+  const [transcript, setTranscript] = useState<TranscriptData | null>(null);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
+  const [transcriptError, setTranscriptError] = useState<string | null>(null);
+
+  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (openAboutOnMount) {
+      setAboutOpen(true);
+    }
+  }, [openAboutOnMount]);
+
+  useEffect(() => {
+    if (paramColumnId) {
+      setSelectedColumnId(paramColumnId);
+    } else if (!paramSlug) {
+      setSelectedColumnId(null);
+    }
+  }, [paramColumnId, paramSlug]);
+
+  const episodeCountsByColumn = useMemo(() => {
+    const counts: Record<string, number> = {};
+    if (!catalog) return counts;
+    for (const ep of catalog.episodes) {
+      counts[ep.column] = (counts[ep.column] || 0) + 1;
+    }
+    return counts;
+  }, [catalog]);
+
+  const filteredEpisodes = useMemo(() => {
+    if (!catalog) return [];
+    if (!selectedColumnId) return catalog.episodes;
+    return catalog.episodes.filter((ep) => ep.column === selectedColumnId);
+  }, [catalog, selectedColumnId]);
+
+  const activeEpisode = useMemo(() => {
+    if (!catalog || catalog.episodes.length === 0) return null;
+    if (paramSlug) {
+      return catalog.episodes.find((ep) => ep.slug === paramSlug) || filteredEpisodes[0] || catalog.episodes[0];
+    }
+    return filteredEpisodes[0] || catalog.episodes[0];
+  }, [catalog, paramSlug, filteredEpisodes]);
+
+  const activeColumnMeta = useMemo(() => {
+    if (!catalog || !activeEpisode) return null;
+    return catalog.columns.find((c) => c.id === activeEpisode.column) || null;
+  }, [catalog, activeEpisode]);
+
+  // 初次进入或直链打开时仅预加载元数据，不自动触发播放
+  useEffect(() => {
+    if (!activeEpisode) return;
+    if (!currentEpisode) {
+      loadEpisodeOnly(activeEpisode);
+    } else if (paramSlug && currentEpisode.slug !== activeEpisode.slug) {
+      selectEpisode(activeEpisode);
+    }
+  }, [activeEpisode, currentEpisode, paramSlug, loadEpisodeOnly, selectEpisode]);
+
+  // 加载当前展示单集的连续对齐文字稿
+  useEffect(() => {
+    if (!activeEpisode) {
+      setTranscript(null);
+      return;
+    }
+    let active = true;
+    setTranscriptLoading(true);
+    setTranscriptError(null);
+
+    fetch(resolveMediaUrl(activeEpisode.transcriptUrl))
+      .then((res) => {
+        if (!res.ok) throw new Error(`加载对齐文字稿失败 (${res.status})`);
+        return res.json() as Promise<TranscriptData>;
+      })
+      .then((data) => {
+        if (active) {
+          setTranscript(data);
+          setTranscriptLoading(false);
+        }
+      })
+      .catch((err: Error) => {
+        if (active) {
+          setTranscript(null);
+          setTranscriptError(err.message || '文字稿加载失败');
+          setTranscriptLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeEpisode?.slug, activeEpisode?.transcriptUrl]);
+
+  const isThisEpisodePlayingObj = Boolean(
+    activeEpisode && currentEpisode?.slug === activeEpisode.slug
+  );
+  const activePos = useMemo(
+    () => findActivePosition(transcript, isThisEpisodePlayingObj ? currentTime : 0),
+    [transcript, isThisEpisodePlayingObj, currentTime]
+  );
+
+  // 电台快捷键：仅主动按空格或方向键切句时才触发播放
+  useEffect(() => {
+    if (!activeEpisode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (drawerOpen || aboutOpen) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (isThisEpisodePlayingObj) togglePlay();
+        else playEpisode(activeEpisode, 0);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        if (isThisEpisodePlayingObj) seekDelta(-10);
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        if (isThisEpisodePlayingObj) seekDelta(10);
+      } else if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && transcript) {
+        e.preventDefault();
+        const flat = flattenSentences(transcript);
+        if (flat.length === 0) return;
+        const curIdx = flat.findIndex((item) => item.sentence.id === activePos.sentenceId);
+        const nextIdx =
+          e.code === 'ArrowUp'
+            ? Math.max(0, (curIdx === -1 ? 0 : curIdx) - 1)
+            : Math.min(flat.length - 1, (curIdx === -1 ? -1 : curIdx) + 1);
+        playEpisode(activeEpisode, flat[nextIdx].sentence.start);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeEpisode,
+    drawerOpen,
+    aboutOpen,
+    isThisEpisodePlayingObj,
+    togglePlay,
+    playEpisode,
+    seekDelta,
+    transcript,
+    activePos.sentenceId,
+  ]);
+
+  const handleSelectColumn = (colId: string | null) => {
+    setSelectedColumnId(colId);
+    navigate(colId ? `/column/${colId}` : '/');
+  };
+
+  // 点击列表或抽屉切集时静默切换、暂停原声，绝不自动播放
+  const handleSelectEpisode = (ep: EpisodeItem) => {
+    setDrawerOpen(false);
+    if (currentEpisode?.slug !== ep.slug) {
+      selectEpisode(ep);
+    }
+    if (paramSlug !== ep.slug) {
+      navigate(`/episode/${ep.slug}`);
+    }
+  };
+
+  const listPanel = catalog ? (
+    <EpisodeListPanel
+      columns={catalog.columns}
+      episodes={filteredEpisodes}
+      allEpisodeCount={catalog.episodes.length}
+      episodeCountsByColumn={episodeCountsByColumn}
+      activeColumnId={selectedColumnId}
+      selectedSlug={activeEpisode?.slug || null}
+      playingSlug={currentEpisode?.slug || null}
+      isPlaying={isPlaying}
+      onSelectColumn={handleSelectColumn}
+      onSelectEpisode={handleSelectEpisode}
+    />
+  ) : null;
+
+  return (
+    <div className="flex min-h-[100dvh] flex-col bg-[#07080B] text-[#F5F6F8] lg:h-[100dvh] lg:flex-row lg:overflow-hidden">
+      {/* 仅手机竖屏显示的轻量透明顶栏 */}
+      <Header
+        site={catalog?.site}
+        columns={catalog?.columns}
+        episodeCount={catalog?.episodes.length || 0}
+        isPlaying={isPlaying}
+        onOpenDrawer={() => setDrawerOpen(true)}
+        onOpenAbout={() => setAboutOpen(true)}
+      />
+
+      {catalogLoading ? (
+        <div className="flex flex-1 items-center justify-center px-6 py-16">
+          <div className="space-y-3 text-center">
+            <div className="mx-auto h-7 w-7 animate-pulse rounded-full bg-white/25" />
+            <p className="text-sm text-[#7B818E]">正在载入声场档案...</p>
+          </div>
+        </div>
+      ) : catalogError || !catalog ? (
+        <div className="mx-auto flex w-full max-w-2xl flex-1 items-center px-5 py-16">
+          <div className="w-full py-6">
+            <h1 className="text-lg font-semibold text-[#F5F6F8]">无法读取播客目录</h1>
+            <p className="mt-2 text-sm text-[#9AA3B5]">
+              {catalogError || '请先运行 node SourceCode/pipeline/sync-site.mjs 生成节目目录。'}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* 桌面端左侧通栏：盲听态柔和退暗，悬停复明 */}
+          <aside
+            className={`hidden lg:flex lg:w-[324px] xl:w-[356px] shrink-0 flex-col border-r border-white/[0.06] bg-[#0A0B0F]/85 transition-opacity duration-500 ${
+              lampOn ? 'opacity-100' : 'opacity-30 hover:opacity-100 focus-within:opacity-100'
+            }`}
+          >
+            <div className="shrink-0 border-b border-white/[0.06] px-6 pt-7 pb-6">
+              <Link
+                to="/"
+                className="inline-block transition-opacity hover:opacity-90"
+                aria-label={catalog.site.title || 'Being 声场'}
+              >
+                <BrandLogo
+                  size="lg"
+                  title={catalog.site.title || 'Being 声场'}
+                  subtitle="BEING SOUNDFIELD"
+                />
+              </Link>
+            </div>
+
+            <div className="min-h-0 flex-1">{listPanel}</div>
+
+            <div className="flex shrink-0 items-center justify-between border-t border-white/[0.06] px-6 py-4">
+              <span
+                className={`inline-flex items-center gap-2 font-mono-tabular text-[11px] font-medium tracking-[0.18em] ${
+                  isPlaying ? 'text-white' : 'text-[#7B818E]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isPlaying
+                      ? 'animate-pulse bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]'
+                      : 'bg-[#4C525F]'
+                  }`}
+                />
+                <span>{isPlaying ? 'ON AIR' : 'STANDBY'}</span>
+              </span>
+
+              <div className="flex items-center gap-3 text-xs text-[#9AA3B5]">
+                <button
+                  type="button"
+                  onClick={() => setAboutOpen(true)}
+                  className="inline-flex items-center gap-1 transition-colors hover:text-white"
+                >
+                  <Info size={13} weight="bold" />
+                  <span>关于</span>
+                </button>
+                <a
+                  href="/rss.xml"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 transition-colors hover:text-white"
+                  aria-label="RSS 订阅"
+                >
+                  <Rss size={13} weight="bold" />
+                  <span>RSS</span>
+                </a>
+              </div>
+            </div>
+          </aside>
+
+          {/* 右侧无框通透暗房主空间：自由丁达尔空气光柱 + 穿光显影浮尘 + 物理弹簧拉绳 */}
+          <main
+            ref={stageRef}
+            className={`relative flex min-w-0 flex-1 flex-col transition-colors duration-500 lg:overflow-hidden ${
+              lampOn ? 'bg-[#07080B]' : 'bg-[#040507]'
+            }`}
+          >
+            <InteractiveSpotlight
+              lampOn={lampOn}
+              isPlaying={isPlaying}
+              stageRef={stageRef}
+              beamFocusRef={beamFocusRef}
+              onToggleLamp={() => setLampOn((prev) => !prev)}
+            />
+
+            {!activeEpisode ? (
+              <div className="relative z-10 flex flex-1 items-center justify-center px-6 py-16">
+                <p className="text-sm text-[#9AA3B5]">当前还没有可播放的单集内容。</p>
+              </div>
+            ) : (
+              <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+                {/* 通透开放播放主控区 */}
+                <section className="mx-auto w-full max-w-4xl shrink-0 px-5 pt-6 pb-5 sm:px-9 lg:px-12 lg:pt-8">
+                  <div
+                    className={`flex flex-col gap-5 transition-opacity duration-500 sm:flex-row sm:items-center ${
+                      lampOn ? 'opacity-100' : 'opacity-20 hover:opacity-85'
+                    }`}
+                  >
+                    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#0B0D12] shadow-[0_20px_50px_-15px_rgba(255,255,255,0.1)]">
+                      {activeEpisode.coverUrl ? (
+                        <img
+                          src={resolveMediaUrl(activeEpisode.coverUrl)}
+                          alt={activeEpisode.title}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[#9AA3B5]">
+                          <Waveform size={32} />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] text-[#7B818E]">
+                        <span className="font-semibold text-[#F5F6F8]">
+                          {formatEpisodeNumber(activeEpisode.episodeNumber)}
+                        </span>
+                        {activeColumnMeta && (
+                          <>
+                            <span>·</span>
+                            <span className="font-sans text-[#C9CDD6]">{activeColumnMeta.name}</span>
+                          </>
+                        )}
+                        <span>·</span>
+                        <span>{activeEpisode.publishedAt}</span>
+                        <span>·</span>
+                        <span>{formatTime(activeEpisode.durationSec)}</span>
+                        {activeEpisode.feishuUrl && (
+                          <>
+                            <span>·</span>
+                            <a
+                              href={activeEpisode.feishuUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-sans text-[#C9CDD6] transition-colors hover:text-white"
+                            >
+                              <span>飞书原文</span>
+                              <ArrowSquareOut size={12} />
+                            </a>
+                          </>
+                        )}
+                      </div>
+
+                      <h1 className="text-2xl font-medium leading-[1.35] tracking-[0.015em] text-[#F5F6F8] sm:text-[26px] lg:text-[28px]">
+                        {activeEpisode.title}
+                      </h1>
+
+                      <p className="line-clamp-2 text-[13.5px] leading-[1.7] tracking-[0.015em] text-[#9AA3B5]">
+                        {activeEpisode.summary}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-5">
+                    <AudioControls
+                      episode={activeEpisode}
+                      beamFocusRef={beamFocusRef}
+                      lampOn={lampOn}
+                    />
+                  </div>
+                </section>
+
+                {/* 细微渐隐分割线 */}
+                <div
+                  className={`mx-auto w-full max-w-4xl shrink-0 px-5 transition-opacity duration-500 sm:px-9 lg:px-12 ${
+                    lampOn ? 'opacity-100' : 'opacity-20'
+                  }`}
+                  aria-hidden="true"
+                >
+                  <div className="h-px w-full bg-gradient-to-r from-white/15 via-white/[0.06] to-transparent" />
+                </div>
+
+                {/* 通透连续文稿区 */}
+                <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col px-5 pt-2 pb-6 sm:px-9 lg:px-12">
+                  <TranscriptView
+                    transcript={transcript}
+                    loading={transcriptLoading}
+                    error={transcriptError}
+                    activePos={activePos}
+                    isPlayingThisEpisode={isThisEpisodePlayingObj && isPlaying}
+                    lampOn={lampOn}
+                    scrollContainerRef={transcriptScrollRef}
+                    onSeekSentence={(time) => playEpisode(activeEpisode, time)}
+                  />
+                </section>
+              </div>
+            )}
+          </main>
+        </>
+      )}
+
+      {/* 手机竖屏左侧抽屉节目单 */}
+      <EpisodeDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+        {listPanel}
+      </EpisodeDrawer>
+
+      {/* 「关于」精简弹层 */}
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => {
+          setAboutOpen(false);
+          if (openAboutOnMount) {
+            navigate('/');
+          }
+        }}
+        site={catalog?.site}
+      />
+    </div>
+  );
+}
