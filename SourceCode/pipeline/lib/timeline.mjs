@@ -10,6 +10,9 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
  * @param {number} [params.introPad=2.5]
  * @param {number} [params.sceneGap=1.2]
  * @param {number} [params.outroPad=4.0]
+ * @param {number} [params.introSloganDurationSec=0]
+ * @param {number} [params.outroSloganDurationSec=0]
+ * @param {number} [params.sloganGap=0.8]
  */
 export function buildEpisodeTranscript({
   slug,
@@ -18,10 +21,17 @@ export function buildEpisodeTranscript({
   introPad = 2.5,
   sceneGap = 1.2,
   outroPad = 4.0,
+  introSloganDurationSec = 0,
+  outroSloganDurationSec = 0,
+  sloganGap = 0.8,
 }) {
   const fileMap = new Map(sceneFiles.map((item) => [item.sid, item]));
   const chapters = [];
-  let cursor = introPad;
+  const introSloganDur = Math.max(0, Number(introSloganDurationSec) || 0);
+  const outroSloganDur = Math.max(0, Number(outroSloganDurationSec) || 0);
+  const gapSlogan = Math.max(0, Number(sloganGap) || 0);
+  const introOffsetSec = round3(introPad + (introSloganDur > 0 ? introSloganDur + gapSlogan : 0));
+  let cursor = introOffsetSec;
   let totalSentences = 0;
   let totalWords = 0;
 
@@ -126,7 +136,7 @@ export function buildEpisodeTranscript({
     }
   }
 
-  const totalDurationSec = round3(cursor + outroPad);
+  const totalDurationSec = round3(cursor + (outroSloganDur > 0 ? gapSlogan + outroSloganDur : 0) + outroPad);
   return {
     transcript: {
       slug,
@@ -136,6 +146,7 @@ export function buildEpisodeTranscript({
     chaptersCount: chapters.length,
     sentenceCount: totalSentences,
     wordCount: totalWords,
+    introOffsetSec,
     totalDurationSec,
   };
 }

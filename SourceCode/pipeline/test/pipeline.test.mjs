@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { buildSloganScriptMarkdown } from '../build-slogans.mjs';
+import { buildBgmLoopFilter, buildFfmpegArgs } from '../mix-episode.mjs';
 import {
   buildContinuousScript,
   formatSid,
@@ -12,6 +14,7 @@ import {
 } from '../lib/script-parser.mjs';
 import { buildEpisodeTranscript } from '../lib/timeline.mjs';
 import { readWavDurationSec, writePcmWav } from '../lib/wav-utils.mjs';
+import { buildCatalogEpisode } from '../sync-site.mjs';
 
 test('formatSid pads numeric scene ids and keeps trailing letter', () => {
   assert.equal(formatSid('1'), '01');
@@ -148,5 +151,173 @@ test('writePcmWav and readWavDurationSec roundtrip matches exact sample duration
     assert.equal(dur, 2.0);
   } finally {
     fs.rmSync(tmpFile, { force: true });
+  }
+});
+
+test('buildSloganScriptMarkdown formats intro and outro as S01/S02 scenes', () => {
+  const md = buildSloganScriptMarkdown(
+    '欢迎收听 Being 的声场。',
+    '感谢收听，我是 Being，期待下篇再遇，一起探索 AI 时代的乐趣。'
+  );
+  const scenes = parsePodcastScript(md);
+  assert.equal(scenes.length, 2);
+  assert.equal(scenes[0].sid, 'S01');
+  assert.equal(scenes[0].paragraphs[0].sentences[0], '欢迎收听 Being 的声场。');
+  assert.equal(scenes[1].sid, 'S02');
+  assert.equal(
+    scenes[1].paragraphs[0].sentences[0],
+    '感谢收听，我是 Being，期待下篇再遇，一起探索 AI 时代的乐趣。'
+  );
+});
+
+test('buildEpisodeTranscript shifts chapter/word offsets by intro & outro slogan durations', () => {
+  const scenes = parsePodcastScript(`## S01 正文
+第一句话。
+`);
+  const res = buildEpisodeTranscript({
+    slug: 'ep-slogan-test',
+    scenes,
+    introPad: 2.5,
+    sceneGap: 1.2,
+    outroPad: 4.0,
+    introSloganDurationSec: 3.2,
+    outroSloganDurationSec: 6.5,
+    sloganGap: 0.8,
+    sceneFiles: [
+      {
+        sid: 'S01',
+        durationSec: 5.0,
+        meta: [{ text: '第一句话。', start: 0.2, end: 2.1 }],
+        words: [{ word: '第一', start: 0.2, end: 0.9 }],
+      },
+    ],
+  });
+
+  // introOffset = 2.5 + 3.2 + 0.8 = 6.5; total = 6.5 + 5.0 + 0.8 + 6.5 + 4.0 = 22.8
+  assert.equal(res.introOffsetSec, 6.5);
+  assert.equal(res.totalDurationSec, 22.8);
+  assert.equal(res.transcript.chapters[0].start, 6.5);
+  assert.equal(res.transcript.chapters[0].paragraphs[0].sentences[0].start, 6.7);
+  assert.equal(res.transcript.chapters[0].paragraphs[0].sentences[0].words[0].s, 6.7);
+});
+
+test('buildBgmLoopFilter uses asplit+acrossfade for short BGM and atrim only for long BGM', () => {
+  const shortParts = buildBgmLoopFilter({
+    inputIndex: 3,
+    bgmDurationSec: 12.0,
+    totalDurationSec: 25.0,
+    crossfadeSec: 3.0,
+  });
+  const shortJoined = shortParts.join(';');
+  assert.ok(shortJoined.includes('asplit=3'));
+  assert.ok(shortJoined.includes('acrossfade=d=3.000:c1=tri:c2=tri'));
+  assert.ok(!shortJoined.includes('-stream_loop'));
+
+  const longParts = buildBgmLoopFilter({
+    inputIndex: 1,
+    bgmDurationSec: 60.0,
+    totalDurationSec: 25.0,
+    crossfadeSec: 3.0,
+  });
+  assert.equal(longParts.length, 2);
+  assert.ok(!longParts.join(';').includes('acrossfade'));
+});
+
+test('buildFfmpegArgs splices intro/outro slogans and avoids -stream_loop when bgmDurationSec is known', () => {
+  const ffArgs = buildFfmpegArgs({
+    sceneWavPaths: ['/tmp/S01.wav'],
+    bgmPath: '/tmp/bgm.mp3',
+    bgmDurationSec: 15.0,
+    introSloganPath: '/tmp/intro.wav',
+    outroSloganPath: '/tmp/outro.wav',
+    sloganGap: 0.8,
+    outAudioPath: '/tmp/audio.mp3',
+    introPad: 2.5,
+    sceneGap: 1.2,
+    outroPad: 4.0,
+    bgmVol: 0.22,
+    totalDurationSec: 40.0,
+    bitrate: '128k',
+  });
+  assert.ok(!ffArgs.includes('-stream_loop'));
+  const fcIdx = ffArgs.indexOf('-filter_complex');
+  assert.ok(fcIdx !== -1);
+  const fc = ffArgs[fcIdx + 1];
+  assert.ok(
+    fc.includes('[pad_in][intro_slogan][gap_intro_slogan][v0][gap_outro_slogan][outro_slogan][pad_out]concat=n=7')
+  );
+  assert.ok(fc.includes('acrossfade=d=3.000:c1=tri:c2=tri'));
+});
+
+test('buildCatalogEpisode emits themeSong when dist file exists and warns cleanly on empty summary', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-sync-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'audio.mp3'), Buffer.alloc(16));
+    fs.writeFileSync(path.join(tmpDir, 'transcript.json'), '{}');
+    fs.writeFileSync(path.join(tmpDir, 'cover.png'), Buffer.alloc(8));
+    fs.writeFileSync(path.join(tmpDir, 'theme-song.mp3'), Buffer.alloc(32));
+
+    const warnings = [];
+    const item = buildCatalogEpisode(
+      {
+        slug: 'ep-01-test',
+        episodeNumber: 1,
+        title: '测试标题',
+        column: 'human-society',
+        summary: '',
+        publishedAt: '2026-11-28',
+        durationSec: 120,
+        chapterCount: 2,
+        isDemo: false,
+        themeSong: {
+          title: '乐观那一步',
+          styleTags: 'indie folk',
+          lyrics: '[Verse 1]\n测试',
+          durationSec: 219.88,
+          sunoUrl: 'https://suno.com/song/test',
+        },
+        files: {
+          audio: 'audio.mp3',
+          cover: 'cover.png',
+          transcript: 'transcript.json',
+          themeSong: 'theme-song.mp3',
+        },
+      },
+      {
+        distDir: tmpDir,
+        mediaPrefix: 'https://cdn.example.com',
+        warn: (msg) => warnings.push(msg),
+      }
+    );
+
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes('导语 summary 为空'));
+    assert.equal(item.themeSong.title, '乐观那一步');
+    assert.equal(item.themeSong.audioUrl, 'https://cdn.example.com/media/ep-01-test/theme-song.mp3');
+    assert.equal(item.themeSong.audioBytes, 32);
+
+    fs.rmSync(path.join(tmpDir, 'theme-song.mp3'));
+    const noSongItem = buildCatalogEpisode(
+      {
+        slug: 'ep-02-test',
+        episodeNumber: 2,
+        title: '无曲测试',
+        column: 'tech-philosophy',
+        summary: '一段导语。',
+        publishedAt: '2026-11-28',
+        durationSec: 60,
+        chapterCount: 1,
+        isDemo: false,
+        files: {
+          audio: 'audio.mp3',
+          cover: 'cover.png',
+          transcript: 'transcript.json',
+        },
+      },
+      { distDir: tmpDir, warn: () => {} }
+    );
+    assert.equal(noSongItem.themeSong, undefined);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CONFIG_DIR, EPISODES_DIR, WEB_PUBLIC_DIR, readJson, writeJson } from './lib/paths.mjs';
 
 function parseArgs(argv) {
@@ -79,6 +80,66 @@ ${items}
 `;
 }
 
+/**
+ * Build a catalog episode entry from episode.json and dist/ files.
+ * Returns null if required audio or transcript files are missing.
+ */
+export function buildCatalogEpisode(ep, { distDir, mediaPrefix = '', warn = console.warn }) {
+  const audioFile = ep.files?.audio || 'audio.mp3';
+  const transcriptFile = ep.files?.transcript || 'transcript.json';
+  const coverFile = ep.files?.cover || 'cover.svg';
+
+  const audioPath = path.join(distDir, audioFile);
+  const transcriptPath = path.join(distDir, transcriptFile);
+  const coverPath = path.join(distDir, coverFile);
+
+  if (!fs.existsSync(audioPath) || !fs.existsSync(transcriptPath)) {
+    warn(`跳过不完整单集 ${ep.slug}（缺少音频或字幕文件）`);
+    return null;
+  }
+
+  if (!ep.isDemo && !String(ep.summary || '').trim()) {
+    warn(`单集 ${ep.slug} 导语 summary 为空，建议补充 60--100 字精炼导语。`);
+  }
+
+  const audioBytes = fs.statSync(audioPath).size;
+  const relBase = `/media/${ep.slug}`;
+  const entry = {
+    slug: ep.slug,
+    episodeNumber: ep.episodeNumber,
+    title: ep.title,
+    column: ep.column,
+    summary: ep.summary || '',
+    publishedAt: ep.publishedAt,
+    durationSec: ep.durationSec,
+    chapterCount: ep.chapterCount,
+    feishuUrl: ep.feishuUrl || '',
+    isDemo: Boolean(ep.isDemo),
+    audioBytes,
+    audioUrl: `${mediaPrefix}${relBase}/${audioFile}`,
+    coverUrl: fs.existsSync(coverPath) ? `${mediaPrefix}${relBase}/${coverFile}` : '',
+    transcriptUrl: `${mediaPrefix}${relBase}/${transcriptFile}`,
+  };
+
+  const themeSongFile = ep.files?.themeSong;
+  if (themeSongFile) {
+    const themeSongPath = path.join(distDir, themeSongFile);
+    if (fs.existsSync(themeSongPath)) {
+      entry.themeSong = {
+        title: ep.themeSong?.title || ep.title,
+        audioUrl: `${mediaPrefix}${relBase}/${themeSongFile}`,
+        audioBytes: fs.statSync(themeSongPath).size,
+        durationSec: ep.themeSong?.durationSec || 0,
+        styleTags: ep.themeSong?.styleTags || '',
+        lyrics: ep.themeSong?.lyrics || '',
+        sunoUrl: ep.themeSong?.sunoUrl || '',
+      };
+    }
+  }
+
+  return entry;
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const site = readJson(path.join(CONFIG_DIR, 'site.json'));
@@ -103,41 +164,13 @@ function main() {
       if (ep.status === 'draft') continue;
 
       const distDir = path.join(epRoot, 'dist');
-      const audioFile = ep.files?.audio || 'audio.mp3';
-      const transcriptFile = ep.files?.transcript || 'transcript.json';
-      const coverFile = ep.files?.cover || 'cover.svg';
-
-      const audioPath = path.join(distDir, audioFile);
-      const transcriptPath = path.join(distDir, transcriptFile);
-      const coverPath = path.join(distDir, coverFile);
-
-      if (!fs.existsSync(audioPath) || !fs.existsSync(transcriptPath)) {
-        console.warn(`跳过不完整单集 ${ep.slug}（缺少音频或字幕文件）`);
-        continue;
-      }
+      const catalogItem = buildCatalogEpisode(ep, { distDir, mediaPrefix });
+      if (!catalogItem) continue;
 
       if (!args.skipCopy) {
         copyDirClean(distDir, path.join(mediaOutDir, ep.slug));
       }
-
-      const audioBytes = fs.statSync(audioPath).size;
-      const relBase = `/media/${ep.slug}`;
-      episodes.push({
-        slug: ep.slug,
-        episodeNumber: ep.episodeNumber,
-        title: ep.title,
-        column: ep.column,
-        summary: ep.summary,
-        publishedAt: ep.publishedAt,
-        durationSec: ep.durationSec,
-        chapterCount: ep.chapterCount,
-        feishuUrl: ep.feishuUrl || '',
-        isDemo: Boolean(ep.isDemo),
-        audioBytes,
-        audioUrl: `${mediaPrefix}${relBase}/${audioFile}`,
-        coverUrl: fs.existsSync(coverPath) ? `${mediaPrefix}${relBase}/${coverFile}` : '',
-        transcriptUrl: `${mediaPrefix}${relBase}/${transcriptFile}`,
-      });
+      episodes.push(catalogItem);
     }
   }
 
@@ -158,4 +191,8 @@ function main() {
   console.log(`已同步 ${episodes.length} 期节目到 ${WEB_PUBLIC_DIR}`);
 }
 
-main();
+const isMainModule =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  main();
+}

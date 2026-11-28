@@ -6,8 +6,9 @@
 
 - **生产侧（`SourceCode/pipeline/`）**：纯 Node ESM 脚本，串联本机已配置的四个全局技能：
   - `feishu-wiki`：拉取飞书知识库文章与插图（同时支持 `prepare-script.mjs --from <file>` 直接传入本地原文）。
-  - `being-tts`：基于 `Qwen3-TTS-12Hz-1.7B-Base` 逐句合成 Being 音色，并用 `faster-whisper` 生成词级时间轴；长文章由 `buildContinuousScript()` 内部自动透明切块，对作者无感。
+  - `being-tts`：基于 `Qwen3-TTS-12Hz-1.7B-Base` 逐句合成 Being 音色，并用 `faster-whisper` 生成词级时间轴；支持通过 `build-slogans.mjs` 一次合成并复用全站片头/片尾 Slogan 母版；长文章由 `buildContinuousScript()` 内部自动透明切块，对作者无感。
   - `gemini-aigc`：生成 1:1 单集封面与契合情绪的纯音乐 BGM（生成前先确认费用与参数）。
+  - `suno-music`（用户级 Skill）：创作并归档单集配套音乐 `theme-song.{mp3,m4a}` 与 `theme-song.json`，经 `mix-episode.mjs` 统一转码为 `dist/theme-song.mp3` 并透出到 `catalog.json`。
   - `cloudflare-deploy`：将 `SourceCode/web/dist` 发布到独立 Cloudflare Pages 项目 `being-podcast`。
 - **展示侧（`SourceCode/web/`）**：纯白黑白暗房风的一页式纯静态单页应用（桌面端取消横贯顶栏，左栏设放大电台铭牌 + 专栏/文章列表，右侧搭载无灯具自由丁达尔空气光柱与穿光显影浮尘、物理弹簧拉绳盲听开关、3D 声场粒子光幕与霞鹜文楷通透连续文稿；切换单集默认静默预加载，不自动播放；手机竖屏通过轻量浮栏呼出抽屉式节目单），读取 `/data/catalog.json` 与每集的 `/media/<slug>/transcript.json` 实现连续文稿实时跟踪、点击跳播与检索。
 
@@ -30,10 +31,18 @@
   "status": "published",
   "bgmNotes": "Minimalist electric piano, 72 BPM",
   "coverPrompt": "...",
+  "themeSong": {
+    "title": "同名歌曲名",
+    "styleTags": "Acoustic chamber folk-rock...",
+    "lyrics": "[Verse 1]\n...",
+    "durationSec": 219.88,
+    "sunoUrl": "https://suno.com/song/..."
+  },
   "files": {
     "audio": "audio.mp3",
     "cover": "cover.png",
-    "transcript": "transcript.json"
+    "transcript": "transcript.json",
+    "themeSong": "theme-song.mp3"
   }
 }
 ```
@@ -94,7 +103,16 @@
       "isDemo": true,
       "audioUrl": "/media/ep-01-human-agent-boundary/audio.wav",
       "coverUrl": "/media/ep-01-human-agent-boundary/cover.svg",
-      "transcriptUrl": "/media/ep-01-human-agent-boundary/transcript.json"
+      "transcriptUrl": "/media/ep-01-human-agent-boundary/transcript.json",
+      "themeSong": {
+        "title": "同名歌曲名",
+        "audioUrl": "/media/ep-01-human-agent-boundary/theme-song.mp3",
+        "audioBytes": 3500000,
+        "durationSec": 219.88,
+        "styleTags": "...",
+        "lyrics": "...",
+        "sunoUrl": "https://suno.com/song/..."
+      }
     }
   ]
 }
@@ -102,10 +120,10 @@
 
 ## 3. 音频混音链（`mix-episode.mjs`）
 
-1. 在第 1 场前插入 `introPad`（默认 `2.5s`），场间插入 `sceneGap`（默认 `1.2s`），末场后保留 `outroPad`（默认 `4.0s`）。
-2. 所有场次 `S*.wav` 重采样到 `48kHz stereo` 拼成语音主干轨 `[voice]`。
-3. 若提供 BGM：循环铺满全集时长，应用 `highpass=f=80,lowpass=f=8500` 为人声让出频段，加上片头淡入与片尾淡出，再通过 `sidechaincompress` 由语音主干轨动态压低 BGM（说话时自动下沉，停顿与片头片尾自然浮起）。
-4. 语音轨与 ducking 后 BGM 混音并经过 `alimiter=limit=0.95` 防削波，编码为 `audio.mp3`。
+1. 按 `site.json` 的 `slogans` 配置检查 `SourceCode/config/audio/intro.wav`、`outro.wav` 是否存在：第 1 场前依次插入 `introPad`（默认 `2.5s`）→ 片头 Slogan → `sloganGap`（默认 `0.8s`），场间插入 `sceneGap`（默认 `1.2s`），末场后依次保留 `sloganGap` → 片尾 Slogan → `outroPad`（默认 `4.0s`）；`timeline.mjs` 同步将首尾 Slogan 偏移计入 `transcript.json`，而文稿正文保持纯粹不写入 Slogan。
+2. 所有场次 `S*.wav` 与首尾 Slogan 母版重采样到 `48kHz stereo` 拼成语音主干轨 `[voice_raw]`。
+3. 若提供 BGM：探测 BGM 实际时长后，短于全集总长时通过 `asplit` + `acrossfade=d=3:c1=tri:c2=tri` 平滑交叉拼接并裁切至总长（无需硬循环），应用 `highpass=f=80,lowpass=f=8500` 为人声让出频段，加上片头淡入与片尾淡出，再通过 `sidechaincompress` 由语音主干轨动态压低 BGM（说话时自动下沉，停顿与片头片尾自然浮起）。
+4. 语音轨与 ducking 后 BGM 混音并经过 `alimiter=limit=0.95` 防削波，编码为 `audio.mp3`；如存在 `assets/theme-song.{mp3,m4a,wav}` 则复制或转码为 `dist/theme-song.mp3`（`192k`）。
 
 ## 4. 媒体托管切换（Cloudflare Pages → R2）
 

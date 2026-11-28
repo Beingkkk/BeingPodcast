@@ -9,5 +9,12 @@
   "mainSiteUrl": "https://being.net.ai",
   "cfProject": "being-podcast",
   "cfDomain": "podcast.being.net.ai",
-  "language": "zh-CN"
+  "language": "zh-CN",
+  "slogans": {
+    "introText": "欢迎收听 Being 的声场。",
+    "outroText": "感谢收听，我是 Being，期待下篇再遇，一起探索 AI 时代的乐趣。",
+    "introAudio": "audio/intro.wav",
+    "outroAudio": "audio/outro.wav",
+    "sloganGap": 0.8
+  }
 }

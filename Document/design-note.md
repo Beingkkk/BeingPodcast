@@ -32,7 +32,8 @@
 
 - **输入免分场**：作者只需提供飞书文章链接或文章原文即可。扩展 `SourceCode/pipeline/prepare-script.mjs`，支持直接输入纯文本或普通 Markdown，不再要求作者手写 `## S01` 章节标题或 `---` 分场分隔符。
 - **内部透明切块与听觉化处理**：管线自动执行听觉化清理（剔除或提示改写代码围栏、Markdown 表格、图片语法与裸 URL），并在内部按句末安全字数上限（约 `500` 字）透明切分为内部场次，以适配 `being-tts` 显存与单场合成稳定性。
-- **BGM 规划、混音与一键关联**：按文章情绪规划并生成契合的纯音乐 BGM（严格遵守 `gemini-aigc` 付费前先确认参数与预估费用的项目红线）及 1:1 封面，经 `mix-episode.mjs` 侧链闪避混音与 `sync-site.mjs` 同步后，自动关联至官网。
+- **全站 Slogan 母版与 BGM 交叉循环混音**：通过 `SourceCode/pipeline/build-slogans.mjs` 一次性合成并复用 `SourceCode/config/audio/intro.wav`、`outro.wav` 全站片头/片尾母版（文章文字稿正文保持纯粹不写入 Slogan）；`mix-episode.mjs` 自动拼入首尾母版并同步偏移句词时间轴，同时将 BGM 铺底从硬循环升级为 `acrossfade` 平滑交叉淡化无缝循环再进行侧链闪避混音（BGM 按文章情绪通过 `gemini-aigc` 生成，严格遵守付费前先确认参数与预估费用的项目红线）。
+- **配套音乐与单一导语契约**：`mix-episode.mjs` 与 `sync-site.mjs` 支持将单集配套音乐（`assets/theme-song.*` + `theme-song.json`）转码打包为 `dist/theme-song.mp3` 并透出到 `catalog.json` 可选字段 `themeSong`（前端独立播放交互将在下一阶段设计锁定）；文字总结保持 `episode.json` 单一精炼导语 `summary`。
 - **前端连续自然流文稿**：移除强制的「本集章节」卡片、进度条章节刻度标记与分场大标题栏，以连续自然阅读流渲染文稿，完整保留逐句/逐词高亮、点击任意句子跳播、关键词检索与自动跟随回正功能。同步更新 `generate-demo.mjs` 示例数据为连续流结构。
 
 ### MH-4 3D「声场粒子光幕」与光影联动动效

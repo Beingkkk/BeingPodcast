@@ -1,5 +1,15 @@
 # 单集制作 SOP（文章输入 → 播客上线）
 
+## 前置准备（全站一次性）：合成片头 / 片尾 Slogan 母版
+
+首次生产真实单集前（或调整 `SourceCode/config/site.json` 的 `slogans` 文案后），先合成全站复用的 Being 音色片头与片尾母版：
+
+```bash
+node SourceCode/pipeline/build-slogans.mjs
+```
+
+产物保存在 `SourceCode/config/audio/intro.wav`、`outro.wav` 及 `slogans.meta.json`。后续单集由 `mix-episode.mjs` 自动拼入首尾（如需跳过可传 `--no-slogans`），正文文字稿不混入这两句。
+
 ## 第 1 步：输入文章（飞书链接或本地原文，二选一）
 
 - **方式 A：拉取飞书知识库文章**
@@ -48,7 +58,7 @@ node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic
 node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic --scenes 2 --seed 20240901
 ```
 
-## 第 4 步：生成单集封面与契合 BGM（先确认预算）
+## 第 4 步：生成单集封面、纯音乐 BGM 与配套音乐（先确认预算）
 
 1. 封面（1:1，建议先 `1K` 选构图，定稿放到 `episodes/<slug>/assets/cover.png`）：
 
@@ -68,13 +78,15 @@ node "C:/Users/PC/.agents/skills/gemini-aigc/scripts/gemini-music.mjs" \
   --label bgm --out-dir SourceCode/episodes/ep-03-your-topic/assets
 ```
 
+3. 配套音乐（可选，由用户级 Skill `suno-music` 生成并归档至 `episodes/<slug>/assets/theme-song.{mp3,m4a}` 与 `theme-song.json`）。
+
 ## 第 5 步：混音并生成对齐时间轴
 
 ```bash
 node SourceCode/pipeline/mix-episode.mjs --slug ep-03-your-topic
 ```
 
-输出 `dist/audio.mp3`、`dist/transcript.json` 与 `dist/cover.*`，同时更新 `episode.json` 的时长元数据。
+自动拼入全站 Slogan 母版、用 `acrossfade` 无缝交叉循环 BGM 并侧链闪避混音，输出 `dist/audio.mp3`、`dist/transcript.json`、`dist/cover.*`（以及存在配套音乐时转码输出 `dist/theme-song.mp3`），同时更新 `episode.json` 的时长与配套音乐元数据。
 
 ## 第 6 步：同步到官网并本地试听
 

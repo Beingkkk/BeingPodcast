@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { episodeDir, readJson, resolveFfmpeg, writeJson } from './lib/paths.mjs';
+import { fileURLToPath } from 'node:url';
+import { CONFIG_DIR, episodeDir, readJson, resolveFfmpeg, writeJson } from './lib/paths.mjs';
 import { parsePodcastScript } from './lib/script-parser.mjs';
 import { buildEpisodeTranscript } from './lib/timeline.mjs';
 import { readWavDurationSec } from './lib/wav-utils.mjs';
@@ -13,6 +14,9 @@ function parseArgs(argv) {
     introPad: 2.5,
     sceneGap: 1.2,
     outroPad: 4.0,
+    sloganGap: 0.8,
+    sloganGapSet: false,
+    noSlogans: false,
     bgmVol: 0.22,
     bitrate: '128k',
     dryRun: false,
@@ -24,6 +28,10 @@ function parseArgs(argv) {
     else if (arg === '--intro-pad') out.introPad = Number(argv[++i]);
     else if (arg === '--scene-gap') out.sceneGap = Number(argv[++i]);
     else if (arg === '--outro-pad') out.outroPad = Number(argv[++i]);
+    else if (arg === '--slogan-gap') {
+      out.sloganGap = Number(argv[++i]);
+      out.sloganGapSet = true;
+    } else if (arg === '--no-slogans') out.noSlogans = true;
     else if (arg === '--bgm-vol') out.bgmVol = Number(argv[++i]);
     else if (arg === '--bitrate') out.bitrate = argv[++i] || '128k';
     else if (arg === '--dry-run') out.dryRun = true;
@@ -47,14 +55,146 @@ function findAssetCover(assetsDir) {
   return null;
 }
 
-function buildFfmpegArgs({ sceneWavPaths, bgmPath, outAudioPath, introPad, sceneGap, outroPad, bgmVol, totalDurationSec, bitrate }) {
-  const inputs = [];
-  for (const wav of sceneWavPaths) {
-    inputs.push('-i', wav);
+/**
+ * Locate assets/theme-song.{mp3,m4a,wav} and optional assets/theme-song.json.
+ */
+export function findAssetThemeSong(assetsDir) {
+  for (const ext of ['.mp3', '.m4a', '.wav']) {
+    const audioPath = path.join(assetsDir, `theme-song${ext}`);
+    if (fs.existsSync(audioPath)) {
+      const metaPath = path.join(assetsDir, 'theme-song.json');
+      const meta = fs.existsSync(metaPath) ? readJson(metaPath) : null;
+      return { audioPath, ext, metaPath: meta ? metaPath : null, meta };
+    }
   }
-  const bgmIdx = bgmPath ? sceneWavPaths.length : -1;
+  return null;
+}
+
+/**
+ * Resolve site-wide intro/outro slogan WAV masters configured in site.json.
+ */
+export function resolveSloganMasters(configDir = CONFIG_DIR) {
+  const sitePath = path.join(configDir, 'site.json');
+  if (!fs.existsSync(sitePath)) {
+    return { introPath: null, introDurationSec: 0, outroPath: null, outroDurationSec: 0, sloganGap: 0.8 };
+  }
+  const site = readJson(sitePath);
+  const slogans = site.slogans || {};
+  const sloganGap = typeof slogans.sloganGap === 'number' ? slogans.sloganGap : 0.8;
+
+  const introCandidate = slogans.introAudio ? path.resolve(configDir, slogans.introAudio) : null;
+  const outroCandidate = slogans.outroAudio ? path.resolve(configDir, slogans.outroAudio) : null;
+
+  const introPath = introCandidate && fs.existsSync(introCandidate) ? introCandidate : null;
+  const outroPath = outroCandidate && fs.existsSync(outroCandidate) ? outroCandidate : null;
+
+  return {
+    introPath,
+    introDurationSec: introPath ? readWavDurationSec(introPath) : 0,
+    outroPath,
+    outroDurationSec: outroPath ? readWavDurationSec(outroPath) : 0,
+    sloganGap,
+  };
+}
+
+/**
+ * Probe audio duration in seconds via WAV header or FFmpeg stderr output.
+ */
+export function probeAudioDurationSec(filePath, ffmpegPath = resolveFfmpeg()) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  if (filePath.toLowerCase().endsWith('.wav')) {
+    try {
+      return readWavDurationSec(filePath);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const res = spawnSync(ffmpegPath, ['-i', filePath], { encoding: 'utf8' });
+    const text = `${res.stderr || ''}\n${res.stdout || ''}`;
+    const m = text.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+    if (!m) return null;
+    return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build FFmpeg filter chain segments that loop BGM smoothly via triangular acrossfade.
+ */
+export function buildBgmLoopFilter({ inputIndex, bgmDurationSec, totalDurationSec, crossfadeSec = 3.0 }) {
+  const norm = `[${inputIndex}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[bgm_norm]`;
+  if (!bgmDurationSec || bgmDurationSec <= 0 || bgmDurationSec >= totalDurationSec) {
+    return [norm, `[bgm_norm]atrim=0:${totalDurationSec.toFixed(3)},asetpts=PTS-STARTPTS[bgm_loop]`];
+  }
+
+  const cf = Math.min(crossfadeSec, Math.max(0.5, bgmDurationSec * 0.25));
+  const stride = Math.max(0.5, bgmDurationSec - cf);
+  const n = Math.max(2, Math.ceil((totalDurationSec - bgmDurationSec) / stride) + 1);
+  const splitOuts = Array.from({ length: n }, (_, i) => `[b${i}]`).join('');
+  const parts = [norm, `[bgm_norm]asplit=${n}${splitOuts}`];
+
+  let prevLabel = 'b0';
+  for (let i = 1; i < n; i += 1) {
+    const nextLabel = i === n - 1 ? 'bmix' : `bx${i}`;
+    parts.push(`[${prevLabel}][b${i}]acrossfade=d=${cf.toFixed(3)}:c1=tri:c2=tri[${nextLabel}]`);
+    prevLabel = nextLabel;
+  }
+  parts.push(`[bmix]atrim=0:${totalDurationSec.toFixed(3)},asetpts=PTS-STARTPTS[bgm_loop]`);
+  return parts;
+}
+
+export function buildFfmpegArgs({
+  sceneWavPaths,
+  bgmPath,
+  bgmDurationSec = null,
+  bgmCrossfadeSec = 3.0,
+  introSloganPath = null,
+  outroSloganPath = null,
+  sloganGap = 0.8,
+  outAudioPath,
+  introPad,
+  sceneGap,
+  outroPad,
+  bgmVol,
+  totalDurationSec,
+  bitrate,
+}) {
+  const inputs = [];
+  let nextIdx = 0;
+
+  const sceneIndices = sceneWavPaths.map((wav) => {
+    inputs.push('-i', wav);
+    const idx = nextIdx;
+    nextIdx += 1;
+    return idx;
+  });
+
+  let introSloganIdx = -1;
+  if (introSloganPath) {
+    inputs.push('-i', introSloganPath);
+    introSloganIdx = nextIdx;
+    nextIdx += 1;
+  }
+
+  let outroSloganIdx = -1;
+  if (outroSloganPath) {
+    inputs.push('-i', outroSloganPath);
+    outroSloganIdx = nextIdx;
+    nextIdx += 1;
+  }
+
+  let bgmIdx = -1;
+  const useCrossfadeLoop = Boolean(bgmPath && bgmDurationSec && bgmDurationSec > 0);
   if (bgmPath) {
-    inputs.push('-stream_loop', '-1', '-i', bgmPath);
+    if (useCrossfadeLoop) {
+      inputs.push('-i', bgmPath);
+    } else {
+      inputs.push('-stream_loop', '-1', '-i', bgmPath);
+    }
+    bgmIdx = nextIdx;
+    nextIdx += 1;
   }
 
   const filterParts = [];
@@ -65,18 +205,44 @@ function buildFfmpegArgs({ sceneWavPaths, bgmPath, outAudioPath, introPad, scene
     concatInputs.push('[pad_in]');
   }
 
-  sceneWavPaths.forEach((_, idx) => {
+  if (introSloganIdx !== -1) {
     filterParts.push(
-      `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[v${idx}]`
+      `[${introSloganIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[intro_slogan]`
+    );
+    concatInputs.push('[intro_slogan]');
+    if (sloganGap > 0) {
+      filterParts.push(
+        `anullsrc=r=48000:cl=stereo,atrim=0:${sloganGap.toFixed(3)},asetpts=PTS-STARTPTS[gap_intro_slogan]`
+      );
+      concatInputs.push('[gap_intro_slogan]');
+    }
+  }
+
+  sceneIndices.forEach((inputIdx, idx) => {
+    filterParts.push(
+      `[${inputIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[v${idx}]`
     );
     concatInputs.push(`[v${idx}]`);
-    if (idx < sceneWavPaths.length - 1 && sceneGap > 0) {
+    if (idx < sceneIndices.length - 1 && sceneGap > 0) {
       filterParts.push(
         `anullsrc=r=48000:cl=stereo,atrim=0:${sceneGap.toFixed(3)},asetpts=PTS-STARTPTS[gap${idx}]`
       );
       concatInputs.push(`[gap${idx}]`);
     }
   });
+
+  if (outroSloganIdx !== -1) {
+    if (sloganGap > 0) {
+      filterParts.push(
+        `anullsrc=r=48000:cl=stereo,atrim=0:${sloganGap.toFixed(3)},asetpts=PTS-STARTPTS[gap_outro_slogan]`
+      );
+      concatInputs.push('[gap_outro_slogan]');
+    }
+    filterParts.push(
+      `[${outroSloganIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[outro_slogan]`
+    );
+    concatInputs.push('[outro_slogan]');
+  }
 
   if (outroPad > 0) {
     filterParts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${outroPad.toFixed(3)},asetpts=PTS-STARTPTS[pad_out]`);
@@ -85,25 +251,37 @@ function buildFfmpegArgs({ sceneWavPaths, bgmPath, outAudioPath, introPad, scene
 
   filterParts.push(`${concatInputs.join('')}concat=n=${concatInputs.length}:v=0:a=1[voice_raw]`);
 
-  let finalLabel = 'voice_raw';
-  if (bgmPath) {
+  if (bgmIdx !== -1) {
     const fadeOutStart = Math.max(0, totalDurationSec - Math.min(3.5, outroPad)).toFixed(3);
     filterParts.push('[voice_raw]asplit=2[voice_mix][voice_sc]');
-    filterParts.push(
-      `[${bgmIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,` +
-        `atrim=0:${totalDurationSec.toFixed(3)},asetpts=PTS-STARTPTS,` +
-        `highpass=f=80,lowpass=f=8500,volume=${bgmVol},` +
-        `afade=t=in:st=0:d=1.8,afade=t=out:st=${fadeOutStart}:d=${Math.min(3.5, outroPad).toFixed(3)}[bgm_shaped]`
-    );
+    if (useCrossfadeLoop) {
+      filterParts.push(
+        ...buildBgmLoopFilter({
+          inputIndex: bgmIdx,
+          bgmDurationSec,
+          totalDurationSec,
+          crossfadeSec: bgmCrossfadeSec,
+        })
+      );
+      filterParts.push(
+        `[bgm_loop]highpass=f=80,lowpass=f=8500,volume=${bgmVol},` +
+          `afade=t=in:st=0:d=1.8,afade=t=out:st=${fadeOutStart}:d=${Math.min(3.5, outroPad).toFixed(3)}[bgm_shaped]`
+      );
+    } else {
+      filterParts.push(
+        `[${bgmIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,` +
+          `atrim=0:${totalDurationSec.toFixed(3)},asetpts=PTS-STARTPTS,` +
+          `highpass=f=80,lowpass=f=8500,volume=${bgmVol},` +
+          `afade=t=in:st=0:d=1.8,afade=t=out:st=${fadeOutStart}:d=${Math.min(3.5, outroPad).toFixed(3)}[bgm_shaped]`
+      );
+    }
     filterParts.push(
       `[bgm_shaped][voice_sc]sidechaincompress=threshold=0.025:ratio=6:attack=40:release=450:makeup=1[bgm_ducked]`
     );
     filterParts.push(`[voice_mix][bgm_ducked]amix=inputs=2:duration=first:normalize=0[mixed]`);
     filterParts.push(`[mixed]alimiter=limit=0.95[outa]`);
-    finalLabel = 'outa';
   } else {
     filterParts.push(`[voice_raw]alimiter=limit=0.95[outa]`);
-    finalLabel = 'outa';
   }
 
   return [
@@ -112,7 +290,7 @@ function buildFfmpegArgs({ sceneWavPaths, bgmPath, outAudioPath, introPad, scene
     '-filter_complex',
     filterParts.join(';'),
     '-map',
-    `[${finalLabel}]`,
+    '[outa]',
     '-c:a',
     'libmp3lame',
     '-b:a',
@@ -126,7 +304,7 @@ function buildFfmpegArgs({ sceneWavPaths, bgmPath, outAudioPath, introPad, scene
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.slug) {
-    console.error('用法：node SourceCode/pipeline/mix-episode.mjs --slug <slug> [--bgm path] [--dry-run]');
+    console.error('用法：node SourceCode/pipeline/mix-episode.mjs --slug <slug> [--bgm path] [--no-slogans] [--dry-run]');
     process.exit(2);
   }
 
@@ -167,6 +345,11 @@ function main() {
     });
   }
 
+  const slogans = args.noSlogans
+    ? { introPath: null, introDurationSec: 0, outroPath: null, outroDurationSec: 0, sloganGap: 0.8 }
+    : resolveSloganMasters(CONFIG_DIR);
+  const effectiveSloganGap = args.sloganGapSet ? args.sloganGap : slogans.sloganGap;
+
   const timelineRes = buildEpisodeTranscript({
     slug: args.slug,
     scenes,
@@ -174,23 +357,31 @@ function main() {
     introPad: args.introPad,
     sceneGap: args.sceneGap,
     outroPad: args.outroPad,
+    introSloganDurationSec: slogans.introDurationSec,
+    outroSloganDurationSec: slogans.outroDurationSec,
+    sloganGap: effectiveSloganGap,
   });
 
   fs.mkdirSync(distDir, { recursive: true });
   const transcriptOut = path.join(distDir, 'transcript.json');
   writeJson(transcriptOut, timelineRes.transcript);
   console.log(
-    `已生成时间轴 ${transcriptOut}（${timelineRes.chaptersCount} 章，${timelineRes.sentenceCount} 句，${timelineRes.wordCount} 词，总长 ${timelineRes.totalDurationSec}s）`
+    `已生成时间轴 ${transcriptOut}（${timelineRes.chaptersCount} 章，${timelineRes.sentenceCount} 句，${timelineRes.wordCount} 词，片头偏移 ${timelineRes.introOffsetSec}s，总长 ${timelineRes.totalDurationSec}s）`
   );
 
   const bgmPath = args.bgm ? path.resolve(args.bgm) : findAssetBgm(assetsDir);
   const outAudioPath = path.join(distDir, 'audio.mp3');
+  const ffmpeg = args.dryRun ? 'ffmpeg' : resolveFfmpeg();
+  const bgmDurationSec = bgmPath && !args.dryRun ? probeAudioDurationSec(bgmPath, ffmpeg) : null;
 
   if (!args.dryRun) {
-    const ffmpeg = resolveFfmpeg();
     const ffArgs = buildFfmpegArgs({
       sceneWavPaths,
       bgmPath,
+      bgmDurationSec,
+      introSloganPath: slogans.introPath,
+      outroSloganPath: slogans.outroPath,
+      sloganGap: effectiveSloganGap,
       outAudioPath,
       introPad: args.introPad,
       sceneGap: args.sceneGap,
@@ -199,7 +390,9 @@ function main() {
       totalDurationSec: timelineRes.totalDurationSec,
       bitrate: args.bitrate,
     });
-    console.log(`正在混音：${ffmpeg}（BGM: ${bgmPath || '无，仅纯人声'}）...`);
+    console.log(
+      `正在混音：${ffmpeg}（BGM: ${bgmPath || '无，仅纯人声'}${bgmDurationSec ? ` / ${bgmDurationSec.toFixed(1)}s` : ''}，Slogan: ${slogans.introPath || slogans.outroPath ? '已启用' : '无'}）...`
+    );
     const res = spawnSync(ffmpeg, ffArgs, { stdio: 'inherit' });
     if (res.status !== 0) {
       process.exit(res.status || 1);
@@ -215,15 +408,48 @@ function main() {
     fs.copyFileSync(coverAsset.path, path.join(distDir, coverFileName));
   }
 
+  const themeSongAsset = findAssetThemeSong(assetsDir);
+  let themeSongDistName = null;
+  const distThemeSongPath = path.join(distDir, 'theme-song.mp3');
+  if (themeSongAsset) {
+    if (themeSongAsset.ext === '.mp3') {
+      fs.copyFileSync(themeSongAsset.audioPath, distThemeSongPath);
+      themeSongDistName = 'theme-song.mp3';
+    } else if (!args.dryRun) {
+      console.log(`正在转码配套音乐：${themeSongAsset.audioPath} -> ${distThemeSongPath} ...`);
+      const tsRes = spawnSync(
+        ffmpeg,
+        ['-y', '-i', themeSongAsset.audioPath, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', '-ar', '44100', distThemeSongPath],
+        { stdio: 'inherit' }
+      );
+      if (tsRes.status !== 0) {
+        process.exit(tsRes.status || 1);
+      }
+      themeSongDistName = 'theme-song.mp3';
+    } else {
+      console.log(`[dry-run] 已跳过配套音乐转码（${themeSongAsset.audioPath}）。`);
+    }
+  }
+
   if (fs.existsSync(episodeJsonPath)) {
     const ep = readJson(episodeJsonPath);
     ep.durationSec = timelineRes.totalDurationSec;
     ep.chapterCount = timelineRes.chaptersCount;
+    if (themeSongAsset?.meta) {
+      ep.themeSong = {
+        title: themeSongAsset.meta.title || ep.title,
+        styleTags: themeSongAsset.meta.styleTags || '',
+        lyrics: themeSongAsset.meta.lyrics || '',
+        durationSec: themeSongAsset.meta.durationSec || 0,
+        sunoUrl: themeSongAsset.meta.sunoUrl || '',
+      };
+    }
     ep.files = {
       ...(ep.files || {}),
       audio: fs.existsSync(outAudioPath) ? 'audio.mp3' : ep.files?.audio || 'audio.mp3',
       transcript: 'transcript.json',
       ...(coverFileName ? { cover: coverFileName } : {}),
+      ...(themeSongDistName || fs.existsSync(distThemeSongPath) ? { themeSong: 'theme-song.mp3' } : {}),
     };
     if (ep.status === 'draft') ep.status = 'published';
     writeJson(episodeJsonPath, ep);
@@ -232,4 +458,8 @@ function main() {
   console.log(`单集打包完成，下一步：node SourceCode/pipeline/sync-site.mjs`);
 }
 
-main();
+const isMainModule =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  main();
+}

@@ -20,6 +20,16 @@ export interface Column {
   order: number;
 }
 
+export interface ThemeSongInfo {
+  title: string;
+  audioUrl: string;
+  audioBytes?: number;
+  durationSec: number;
+  styleTags?: string;
+  lyrics?: string;
+  sunoUrl?: string;
+}
+
 export interface EpisodeItem {
   slug: string;
   episodeNumber: number;
@@ -35,6 +45,7 @@ export interface EpisodeItem {
   audioUrl: string;
   coverUrl: string;
   transcriptUrl: string;
+  themeSong?: ThemeSongInfo;
 }
 
 export interface CatalogData {
