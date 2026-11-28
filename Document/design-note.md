@@ -97,7 +97,7 @@
 <!-- BEGIN_BWF_DESIGN_STATE -->
 
 ```yaml
-version: 1.0.3
+version: 1.0.4
 changelog:
   - date: "2026-11-27"
     proposal: "0001"
@@ -111,6 +111,10 @@ changelog:
     proposal: "0003"
     type: Type-B
     summary: 归档合并 proposal-0003
+  - date: "2026-11-28"
+    proposal: "0004"
+    type: Type-B
+    summary: 归档合并 proposal-0004
 ```
 
 <!-- END_BWF_DESIGN_STATE -->

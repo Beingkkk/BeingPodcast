@@ -7,3 +7,4 @@
 | [proposal-0001](proposal-0001-20261127-merged.md) | Type-B | 2026-11-27 | 告别暖金与厚重容器，升级纯白斜光暗房配色、左栏放大铭牌无顶栏通透布局、3D 声场粒子光幕、切集不自动播放与银白 LOGO | design-note-v1.0.0.md |
 | [proposal-0002](proposal-0002-20261127-merged.md) | Type-B | 2026-11-27 | 废除硬边多边形光束，新增无棱角柔焦白光、可拖拽调向灯头、物理弹簧拉绳开关灯与熄灯盲听模式，并清理旧 ElectromagneticWave.tsx | design-note-v1.0.1.md |
 | [proposal-0003](proposal-0003-20261127-merged.md) | Type-B | 2026-11-27 | 重构全站字体排印体系（霞鹜文楷正文+轻黑体+IBM Plex Mono）、精简关于弹层、升级无灯具三态自由丁达尔光柱+穿光显影浮尘与保留弹簧拉绳 | design-note-v1.0.2.md |
+| [proposal-0004](proposal-0004-20261128-merged.md) | Type-B | 2026-11-28 | 升级管线底座支持全站 Being 音色 Slogan 母版拼接与时间轴偏移、BGM acrossfade 无缝循环与配套音乐转码透出契约 | design-note-v1.0.3.md |
