@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildSloganScriptMarkdown } from '../build-slogans.mjs';
+import { resolvePodcastTtsConfig } from '../lib/paths.mjs';
 import { buildBgmLoopFilter, buildFfmpegArgs, findAssetThemeSong } from '../mix-episode.mjs';
 import {
   buildContinuousScript,
@@ -368,6 +369,62 @@ test('findAssetThemeSong returns metadata even when no theme-song audio file exi
     assert.equal(found.ext, null);
     assert.equal(found.metaPath, metaPath);
     assert.equal(found.meta.title, '乐观那一步');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('buildContinuousScript and parsePodcastScript preserve single-newline Feishu paragraphs without joining', () => {
+  const feishuStyleMd = `# 文章标题
+
+第一段独立成行。
+第二段紧接在单换行之后，包含第一句。包含第二句。
+第三段也只是单换行分隔。
+`;
+  const script = buildContinuousScript(feishuStyleMd);
+  assert.ok(!script.includes('。 第二段'));
+  const scenes = parsePodcastScript(script);
+  assert.equal(scenes.length, 1);
+  assert.equal(scenes[0].paragraphs.length, 3);
+  assert.deepEqual(scenes[0].paragraphs[0].sentences, ['第一段独立成行。']);
+  assert.deepEqual(scenes[0].paragraphs[1].sentences, [
+    '第二段紧接在单换行之后，包含第一句。',
+    '包含第二句。',
+  ]);
+  assert.deepEqual(scenes[0].paragraphs[2].sentences, ['第三段也只是单换行分隔。']);
+
+  const compactScene = `## S01 正文
+第一行独立段落。
+第二行独立段落。
+`;
+  const parsedCompact = parsePodcastScript(compactScene);
+  assert.equal(parsedCompact.length, 1);
+  assert.equal(parsedCompact[0].paragraphs.length, 2);
+});
+
+test('resolvePodcastTtsConfig reads tts section from site.json', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-tts-cfg-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'audio'), { recursive: true });
+    const wavPath = path.join(tmpDir, 'audio', 'ref.wav');
+    const txtPath = path.join(tmpDir, 'audio', 'ref.txt');
+    fs.writeFileSync(wavPath, Buffer.alloc(8));
+    fs.writeFileSync(txtPath, '参考文本。\n', 'utf8');
+    fs.writeFileSync(
+      path.join(tmpDir, 'site.json'),
+      JSON.stringify({
+        tts: {
+          refAudio: 'audio/ref.wav',
+          refTextFile: 'audio/ref.txt',
+          targetRate: 0,
+        },
+      }),
+      'utf8'
+    );
+    const cfg = resolvePodcastTtsConfig(tmpDir);
+    assert.equal(cfg.refAudioPath, wavPath);
+    assert.equal(cfg.refTextFilePath, txtPath);
+    assert.equal(cfg.targetRate, 0);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

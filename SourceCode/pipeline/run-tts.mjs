@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BEING_TTS_DIR, episodeDir, resolveTtsPython } from './lib/paths.mjs';
+import { BEING_TTS_DIR, episodeDir, resolvePodcastTtsConfig, resolveTtsPython } from './lib/paths.mjs';
 
 function parseArgs(argv) {
   const out = {
@@ -9,6 +9,9 @@ function parseArgs(argv) {
     scenes: [],
     seed: '',
     home: '',
+    ref: '',
+    refTextFile: '',
+    targetRate: null,
     whisperModel: 'large-v3-turbo',
     skipAlign: false,
     skipVerify: false,
@@ -18,6 +21,9 @@ function parseArgs(argv) {
     if (arg === '--slug') out.slug = argv[++i] || '';
     else if (arg === '--seed') out.seed = argv[++i] || '';
     else if (arg === '--home') out.home = argv[++i] || '';
+    else if (arg === '--ref') out.ref = argv[++i] || '';
+    else if (arg === '--ref-text-file') out.refTextFile = argv[++i] || '';
+    else if (arg === '--target-rate') out.targetRate = Number(argv[++i]);
     else if (arg === '--whisper-model') out.whisperModel = argv[++i] || 'large-v3-turbo';
     else if (arg === '--skip-align') out.skipAlign = true;
     else if (arg === '--skip-verify') out.skipVerify = true;
@@ -56,8 +62,18 @@ function main() {
   fs.mkdirSync(ttsDir, { recursive: true });
 
   const { python, home } = resolveTtsPython(args.home);
+  const ttsConfig = resolvePodcastTtsConfig();
+  const refAudio = args.ref ? path.resolve(args.ref) : ttsConfig.refAudioPath;
+  const refTextFile = args.refTextFile ? path.resolve(args.refTextFile) : ttsConfig.refTextFilePath;
+  const targetRate =
+    args.targetRate !== null && Number.isFinite(args.targetRate)
+      ? args.targetRate
+      : ttsConfig.targetRate;
 
   const cloneArgs = ['--script', scriptPath, '--out-dir', ttsDir, '--home', home];
+  if (refAudio) cloneArgs.push('--ref', refAudio);
+  if (refTextFile) cloneArgs.push('--ref-text-file', refTextFile);
+  if (targetRate !== null) cloneArgs.push('--target-rate', String(targetRate));
   if (args.seed) cloneArgs.push('--seed', args.seed);
   if (args.scenes.length > 0) cloneArgs.push('--scenes', ...args.scenes);
   runStep(python, 'clone.py', cloneArgs, '1/3 逐句声音克隆');

@@ -3,13 +3,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BEING_TTS_DIR, CONFIG_DIR, readJson, resolveTtsPython, writeJson } from './lib/paths.mjs';
+import { BEING_TTS_DIR, CONFIG_DIR, readJson, resolvePodcastTtsConfig, resolveTtsPython, writeJson } from './lib/paths.mjs';
 import { readWavDurationSec } from './lib/wav-utils.mjs';
 
 function parseArgs(argv) {
   const out = {
     seed: '',
     home: '',
+    ref: '',
+    refTextFile: '',
+    targetRate: null,
     force: false,
     dryRun: false,
   };
@@ -17,6 +20,9 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--seed') out.seed = argv[++i] || '';
     else if (arg === '--home') out.home = argv[++i] || '';
+    else if (arg === '--ref') out.ref = argv[++i] || '';
+    else if (arg === '--ref-text-file') out.refTextFile = argv[++i] || '';
+    else if (arg === '--target-rate') out.targetRate = Number(argv[++i]);
     else if (arg === '--force') out.force = true;
     else if (arg === '--dry-run') out.dryRun = true;
   }
@@ -69,6 +75,13 @@ function main() {
 
   const scriptContent = buildSloganScriptMarkdown(slogans.introText, slogans.outroText);
   const { python, home } = resolveTtsPython(args.home);
+  const ttsConfig = resolvePodcastTtsConfig();
+  const refAudio = args.ref ? path.resolve(args.ref) : ttsConfig.refAudioPath;
+  const refTextFile = args.refTextFile ? path.resolve(args.refTextFile) : ttsConfig.refTextFilePath;
+  const targetRate =
+    args.targetRate !== null && Number.isFinite(args.targetRate)
+      ? args.targetRate
+      : ttsConfig.targetRate;
   const cloneScript = `${BEING_TTS_DIR}/clone.py`;
 
   if (args.dryRun) {
@@ -81,6 +94,9 @@ function main() {
       '--home',
       home,
     ];
+    if (refAudio) previewArgs.push('--ref', refAudio);
+    if (refTextFile) previewArgs.push('--ref-text-file', refTextFile);
+    if (targetRate !== null) previewArgs.push('--target-rate', String(targetRate));
     if (args.seed) previewArgs.push('--seed', args.seed);
     console.log('=== 计划合成的 Slogan 脚本 ===');
     console.log(scriptContent.trimEnd());
@@ -101,6 +117,9 @@ function main() {
     fs.writeFileSync(tmpScript, scriptContent, 'utf8');
 
     const cloneArgs = [cloneScript, '--script', tmpScript, '--out-dir', tmpOut, '--home', home];
+    if (refAudio) cloneArgs.push('--ref', refAudio);
+    if (refTextFile) cloneArgs.push('--ref-text-file', refTextFile);
+    if (targetRate !== null) cloneArgs.push('--target-rate', String(targetRate));
     if (args.seed) cloneArgs.push('--seed', args.seed);
 
     console.log(`正在合成全站 Slogan 母版：${python} ${cloneArgs.join(' ')}`);
@@ -126,6 +145,8 @@ function main() {
     writeJson(metaOutPath, {
       generatedAt: new Date().toISOString(),
       seed: args.seed || 'default',
+      refAudio: refAudio ? path.relative(CONFIG_DIR, refAudio).replaceAll('\\', '/') : 'being-tts/default',
+      targetRate: targetRate !== null ? targetRate : 'being-tts/default',
       introText: slogans.introText,
       outroText: slogans.outroText,
       introAudio: path.relative(CONFIG_DIR, introPath).replaceAll('\\', '/'),

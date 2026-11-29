@@ -64,26 +64,14 @@ function cleanInlineMarkdown(line) {
 export function buildContinuousScript(markdown, { maxChunkChars = 500 } = {}) {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const blocks = [];
-  let paraBuffer = [];
   let inCode = false;
   let codeLines = [];
-
-  const flushParagraph = () => {
-    if (paraBuffer.length > 0) {
-      const joined = paraBuffer.join(' ').trim();
-      if (joined) {
-        blocks.push({ type: 'text', text: joined });
-      }
-      paraBuffer = [];
-    }
-  };
 
   for (const raw of lines) {
     const trimmed = raw.trim();
 
     if (trimmed.startsWith('```')) {
       if (!inCode) {
-        flushParagraph();
         inCode = true;
         codeLines = [];
       } else {
@@ -102,14 +90,12 @@ export function buildContinuousScript(markdown, { maxChunkChars = 500 } = {}) {
 
     // 跳过一级标题或纯分隔线
     if (/^#\s+/.test(trimmed) || /^---+$/.test(trimmed)) {
-      flushParagraph();
       continue;
     }
 
     // 二级及以下小标题直接顺滑转为普通口播段落
     const headingMatch = trimmed.match(/^##+\s+(.*)$/);
     if (headingMatch) {
-      flushParagraph();
       const cleaned = cleanInlineMarkdown(headingMatch[1]);
       if (cleaned) {
         blocks.push({ type: 'text', text: cleaned });
@@ -118,12 +104,10 @@ export function buildContinuousScript(markdown, { maxChunkChars = 500 } = {}) {
     }
 
     if (!trimmed) {
-      flushParagraph();
       continue;
     }
 
     if (/^!\[.*?\]\(.*?\)/.test(trimmed)) {
-      flushParagraph();
       blocks.push({
         type: 'note',
         text: `> [需听觉化改写：原配图 ${trimmed}，请用一句口语补充或直接略过]`,
@@ -132,7 +116,6 @@ export function buildContinuousScript(markdown, { maxChunkChars = 500 } = {}) {
     }
 
     if (/^\|.*\|$/.test(trimmed)) {
-      flushParagraph();
       blocks.push({
         type: 'note',
         text: `> [需听觉化改写：原表格行 ${trimmed}]`,
@@ -141,20 +124,20 @@ export function buildContinuousScript(markdown, { maxChunkChars = 500 } = {}) {
     }
 
     if (trimmed.startsWith('>')) {
-      paraBuffer.push(cleanInlineMarkdown(trimmed.replace(/^>\s*/, '')));
+      const cleaned = cleanInlineMarkdown(trimmed.replace(/^>\s*/, ''));
+      if (cleaned) blocks.push({ type: 'text', text: cleaned });
       continue;
     }
 
     if (/^[-*]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
-      flushParagraph();
       const itemText = cleanInlineMarkdown(trimmed.replace(/^([-*]|\d+\.)\s+/, ''));
       if (itemText) blocks.push({ type: 'text', text: itemText });
       continue;
     }
 
-    paraBuffer.push(cleanInlineMarkdown(trimmed));
+    const cleaned = cleanInlineMarkdown(trimmed);
+    if (cleaned) blocks.push({ type: 'text', text: cleaned });
   }
-  flushParagraph();
 
   // 按句末边界与安全字数上限（默认 500 字）透明拆分为内部合成块
   const chunks = [];
@@ -237,23 +220,8 @@ export function parsePodcastScript(markdown) {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const scenes = [];
   let current = null;
-  let currentParaLines = [];
-
-  const flushParagraph = () => {
-    if (current && currentParaLines.length > 0) {
-      const text = currentParaLines.join(' ').trim();
-      if (text) {
-        current.paragraphs.push({
-          text,
-          sentences: splitSentences(text),
-        });
-      }
-      currentParaLines = [];
-    }
-  };
 
   const closeScene = () => {
-    flushParagraph();
     if (current && current.paragraphs.length > 0) {
       scenes.push(current);
     }
@@ -288,10 +256,12 @@ export function parsePodcastScript(markdown) {
       continue;
     }
     if (!trimmed || trimmed.startsWith('>')) {
-      flushParagraph();
       continue;
     }
-    currentParaLines.push(trimmed);
+    current.paragraphs.push({
+      text: trimmed,
+      sentences: splitSentences(trimmed),
+    });
   }
 
   if (current) {

@@ -16,5 +16,10 @@
     "introAudio": "audio/intro.wav",
     "outroAudio": "audio/outro.wav",
     "sloganGap": 0.8
+  },
+  "tts": {
+    "refAudio": "audio/ref_being_podcast.wav",
+    "refTextFile": "audio/ref_being_podcast.txt",
+    "targetRate": 0
   }
 }

@@ -59,6 +59,27 @@ export function episodeDir(slug) {
   return path.join(EPISODES_DIR, slug);
 }
 
+/**
+ * Resolve BeingPodcast-specific TTS reference voice and rate settings from site.json.
+ */
+export function resolvePodcastTtsConfig(configDir = CONFIG_DIR) {
+  const sitePath = path.join(configDir, 'site.json');
+  if (!fs.existsSync(sitePath)) {
+    return { refAudioPath: null, refTextFilePath: null, targetRate: null };
+  }
+  const site = readJson(sitePath);
+  const tts = site.tts || {};
+
+  const refAudioCandidate = tts.refAudio ? path.resolve(configDir, tts.refAudio) : null;
+  const refTextCandidate = tts.refTextFile ? path.resolve(configDir, tts.refTextFile) : null;
+
+  return {
+    refAudioPath: refAudioCandidate && fs.existsSync(refAudioCandidate) ? refAudioCandidate : null,
+    refTextFilePath: refTextCandidate && fs.existsSync(refTextCandidate) ? refTextCandidate : null,
+    targetRate: typeof tts.targetRate === 'number' && Number.isFinite(tts.targetRate) ? tts.targetRate : null,
+  };
+}
+
 export function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
