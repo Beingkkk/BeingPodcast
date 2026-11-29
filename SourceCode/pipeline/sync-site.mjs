@@ -122,19 +122,30 @@ export function buildCatalogEpisode(ep, { distDir, mediaPrefix = '', warn = cons
   };
 
   const themeSongFile = ep.files?.themeSong;
-  if (themeSongFile) {
-    const themeSongPath = path.join(distDir, themeSongFile);
-    if (fs.existsSync(themeSongPath)) {
-      entry.themeSong = {
-        title: ep.themeSong?.title || ep.title,
-        audioUrl: `${mediaPrefix}${relBase}/${themeSongFile}`,
-        audioBytes: fs.statSync(themeSongPath).size,
-        durationSec: ep.themeSong?.durationSec || 0,
-        styleTags: ep.themeSong?.styleTags || '',
-        lyrics: ep.themeSong?.lyrics || '',
-        sunoUrl: ep.themeSong?.sunoUrl || '',
-      };
-    }
+  const themeSongPath = themeSongFile ? path.join(distDir, themeSongFile) : null;
+  if (themeSongPath && fs.existsSync(themeSongPath)) {
+    entry.themeSong = {
+      title: ep.themeSong?.title || ep.title,
+      audioUrl: `${mediaPrefix}${relBase}/${themeSongFile}`,
+      audioBytes: fs.statSync(themeSongPath).size,
+      durationSec: ep.themeSong?.durationSec || 0,
+      styleTags: ep.themeSong?.styleTags || '',
+      lyrics: ep.themeSong?.lyrics || '',
+      sunoUrl: ep.themeSong?.sunoUrl || '',
+    };
+  } else if (
+    ep.themeSong &&
+    (String(ep.themeSong.title || '').trim() || String(ep.themeSong.lyrics || '').trim())
+  ) {
+    entry.themeSong = {
+      title: ep.themeSong.title || ep.title,
+      audioUrl: '',
+      audioBytes: 0,
+      durationSec: ep.themeSong.durationSec || 0,
+      styleTags: ep.themeSong.styleTags || '',
+      lyrics: ep.themeSong.lyrics || '',
+      sunoUrl: ep.themeSong.sunoUrl || '',
+    };
   }
 
   return entry;

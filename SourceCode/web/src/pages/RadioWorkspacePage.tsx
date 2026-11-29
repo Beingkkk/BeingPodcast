@@ -1,4 +1,4 @@
-import { ArrowSquareOut, Info, Rss, Waveform } from '@phosphor-icons/react';
+import { ArrowSquareOut, Info, MusicNotes, Rss, Waveform } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AboutModal } from '../components/AboutModal';
@@ -8,6 +8,7 @@ import { EpisodeDrawer } from '../components/EpisodeDrawer';
 import { EpisodeListPanel } from '../components/EpisodeListPanel';
 import { Header } from '../components/Header';
 import { InteractiveSpotlight, type BeamFocusState } from '../components/InteractiveSpotlight';
+import { LyricsView } from '../components/LyricsView';
 import { TranscriptView } from '../components/TranscriptView';
 import { usePlayer } from '../context/PlayerContext';
 import { useCatalog } from '../hooks/useCatalog';
@@ -34,11 +35,13 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   const { catalog, loading: catalogLoading, error: catalogError } = useCatalog();
   const {
     currentEpisode,
+    trackMode,
     isPlaying,
     currentTime,
     playEpisode,
     selectEpisode,
     loadEpisodeOnly,
+    switchTrackMode,
     togglePlay,
     seekDelta,
   } = usePlayer();
@@ -47,6 +50,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(openAboutOnMount);
   const [lampOn, setLampOn] = useState(true);
+  const [musicContentView, setMusicContentView] = useState<'lyrics' | 'transcript'>('lyrics');
 
   const stageRef = useRef<HTMLElement | null>(null);
   const beamFocusRef = useRef<BeamFocusState>({ xNorm: 0.45, yNorm: 0.35, pinned: false });
@@ -146,9 +150,18 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   const isThisEpisodePlayingObj = Boolean(
     activeEpisode && currentEpisode?.slug === activeEpisode.slug
   );
+  const isMusicMode = isThisEpisodePlayingObj && trackMode === 'music';
+  const hasPlayableMusic = Boolean(activeEpisode?.themeSong?.audioUrl);
+
+  useEffect(() => {
+    if (isMusicMode) {
+      setMusicContentView('lyrics');
+    }
+  }, [isMusicMode, activeEpisode?.slug]);
+
   const activePos = useMemo(
-    () => findActivePosition(transcript, isThisEpisodePlayingObj ? currentTime : 0),
-    [transcript, isThisEpisodePlayingObj, currentTime]
+    () => findActivePosition(transcript, isThisEpisodePlayingObj && !isMusicMode ? currentTime : 0),
+    [transcript, isThisEpisodePlayingObj, isMusicMode, currentTime]
   );
 
   // 电台快捷键：仅主动按空格或方向键切句时才触发播放
@@ -164,15 +177,22 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
 
       if (e.code === 'Space') {
         e.preventDefault();
+        if (isMusicMode && !hasPlayableMusic) return;
         if (isThisEpisodePlayingObj) togglePlay();
         else playEpisode(activeEpisode, 0);
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
+        if (isMusicMode && !hasPlayableMusic) return;
         if (isThisEpisodePlayingObj) seekDelta(-10);
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
+        if (isMusicMode && !hasPlayableMusic) return;
         if (isThisEpisodePlayingObj) seekDelta(10);
-      } else if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && transcript) {
+      } else if (
+        (e.code === 'ArrowUp' || e.code === 'ArrowDown') &&
+        transcript &&
+        (!isMusicMode || musicContentView === 'transcript')
+      ) {
         e.preventDefault();
         const flat = flattenSentences(transcript);
         if (flat.length === 0) return;
@@ -192,6 +212,9 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
     drawerOpen,
     aboutOpen,
     isThisEpisodePlayingObj,
+    isMusicMode,
+    hasPlayableMusic,
+    musicContentView,
     togglePlay,
     playEpisode,
     seekDelta,
@@ -295,7 +318,9 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                       : 'bg-[#4C525F]'
                   }`}
                 />
-                <span>{isPlaying ? 'ON AIR' : 'STANDBY'}</span>
+                <span>
+                  {isPlaying ? (trackMode === 'music' ? 'ON AIR · MUSIC' : 'ON AIR') : 'STANDBY'}
+                </span>
               </span>
 
               <div className="flex items-center gap-3 text-xs text-[#9AA3B5]">
@@ -423,18 +448,92 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                   <div className="h-px w-full bg-gradient-to-r from-white/15 via-white/[0.06] to-transparent" />
                 </div>
 
-                {/* 通透连续文稿区 */}
+                {/* 通透连续文稿区 / 同情绪歌词舞台 */}
                 <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col px-5 pt-2 pb-6 sm:px-9 lg:px-12">
-                  <TranscriptView
-                    transcript={transcript}
-                    loading={transcriptLoading}
-                    error={transcriptError}
-                    activePos={activePos}
-                    isPlayingThisEpisode={isThisEpisodePlayingObj && isPlaying}
-                    lampOn={lampOn}
-                    scrollContainerRef={transcriptScrollRef}
-                    onSeekSentence={(time) => playEpisode(activeEpisode, time)}
-                  />
+                  {isMusicMode ? (
+                    <div className="relative flex min-h-0 flex-1 flex-col">
+                      <div
+                        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#07080B]/70 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
+                          lampOn ? 'opacity-100' : 'opacity-20 hover:opacity-95 focus-within:opacity-95'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2 text-xs text-[#DCE3EE]">
+                          <MusicNotes size={14} weight="bold" className="shrink-0 text-[#9AA3B5]" />
+                          <span className="truncate font-medium">
+                            {activeEpisode.themeSong?.title || '同情绪音乐'}
+                          </span>
+                        </div>
+
+                        <div
+                          role="group"
+                          aria-label="音乐舞台视图切换"
+                          className="inline-flex items-center rounded-full border border-white/[0.08] bg-white/[0.03] p-0.5 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setMusicContentView('lyrics')}
+                            className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                              musicContentView === 'lyrics'
+                                ? 'bg-white/[0.12] text-white'
+                                : 'text-[#7B818E] hover:text-[#C9CDD6]'
+                            }`}
+                          >
+                            歌词
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMusicContentView('transcript')}
+                            className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                              musicContentView === 'transcript'
+                                ? 'bg-white/[0.12] text-white'
+                                : 'text-[#7B818E] hover:text-[#C9CDD6]'
+                            }`}
+                          >
+                            原文
+                          </button>
+                        </div>
+                      </div>
+
+                      {musicContentView === 'lyrics' ? (
+                        <LyricsView
+                          title={activeEpisode.themeSong?.title}
+                          lyrics={activeEpisode.themeSong?.lyrics}
+                          hasAudio={hasPlayableMusic}
+                          lampOn={lampOn}
+                          onBackToNarration={() =>
+                            switchTrackMode('narration', { episode: activeEpisode })
+                          }
+                        />
+                      ) : (
+                        <TranscriptView
+                          transcript={transcript}
+                          loading={transcriptLoading}
+                          error={transcriptError}
+                          activePos={{
+                            chapterId: null,
+                            paragraphId: null,
+                            sentenceId: null,
+                            wordIndex: -1,
+                          }}
+                          isPlayingThisEpisode={false}
+                          lampOn={lampOn}
+                          scrollContainerRef={transcriptScrollRef}
+                          onSeekSentence={(time) => playEpisode(activeEpisode, time)}
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <TranscriptView
+                      transcript={transcript}
+                      loading={transcriptLoading}
+                      error={transcriptError}
+                      activePos={activePos}
+                      isPlayingThisEpisode={isThisEpisodePlayingObj && isPlaying}
+                      lampOn={lampOn}
+                      scrollContainerRef={transcriptScrollRef}
+                      onSeekSentence={(time) => playEpisode(activeEpisode, time)}
+                    />
+                  )}
                 </section>
               </div>
             )}

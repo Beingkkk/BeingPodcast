@@ -1,10 +1,13 @@
 import {
   FastForward,
+  MusicNotes,
   Pause,
   Play,
+  Repeat,
   Rewind,
   SpeakerHigh,
   SpeakerSlash,
+  Waveform,
 } from '@phosphor-icons/react';
 import type React from 'react';
 import { PLAYBACK_RATES, usePlayer } from '../context/PlayerContext';
@@ -27,6 +30,8 @@ export function AudioControls({
 }: AudioControlsProps) {
   const {
     currentEpisode,
+    trackMode,
+    isMusicLoop,
     isPlaying,
     isLoadingAudio,
     audioError,
@@ -37,6 +42,8 @@ export function AudioControls({
     isMuted,
     analyserRef,
     playEpisode,
+    switchTrackMode,
+    toggleMusicLoop,
     togglePlay,
     seek,
     seekDelta,
@@ -46,11 +53,22 @@ export function AudioControls({
   } = usePlayer();
 
   const isThisEpisode = currentEpisode?.slug === episode.slug;
-  const displayTime = isThisEpisode ? currentTime : 0;
-  const total = (isThisEpisode && duration > 0 ? duration : episode.durationSec) || 0;
+  const isMusicMode = isThisEpisode && trackMode === 'music';
+  const hasPlayableMusic = Boolean(episode.themeSong?.audioUrl);
+  const musicUnavailable = isMusicMode && !hasPlayableMusic;
+
+  const displayTime = isThisEpisode && !musicUnavailable ? currentTime : 0;
+  const total = musicUnavailable
+    ? 0
+    : (isThisEpisode && duration > 0
+        ? duration
+        : isMusicMode
+          ? episode.themeSong?.durationSec || 0
+          : episode.durationSec) || 0;
   const progressPct = total > 0 ? Math.min(100, (displayTime / total) * 100) : 0;
 
   const handlePrimaryPlay = () => {
+    if (musicUnavailable) return;
     if (!isThisEpisode) {
       playEpisode(episode, 0);
     } else {
@@ -59,6 +77,7 @@ export function AudioControls({
   };
 
   const handleSeek = (val: number) => {
+    if (musicUnavailable) return;
     if (!isThisEpisode) {
       playEpisode(episode, val);
     } else {
@@ -70,11 +89,12 @@ export function AudioControls({
     <div className="space-y-3">
       {/* 盲听态下保持 3D 粒子星尘完全亮起 */}
       <AcousticParticleField
-        isPlaying={isThisEpisode && isPlaying}
+        isPlaying={isThisEpisode && isPlaying && !musicUnavailable}
         progressPct={progressPct}
         analyserRef={analyserRef}
         beamFocusRef={beamFocusRef}
         lampOn={lampOn}
+        mode={isMusicMode ? 'music' : 'narration'}
       />
 
       {/* 盲听态下控件柔和退暗，悬停或聚焦立即恢复 */}
@@ -83,7 +103,7 @@ export function AudioControls({
           lampOn ? 'opacity-100' : 'opacity-30 hover:opacity-100 focus-within:opacity-100'
         }`}
       >
-        <div className="space-y-1.5">
+        <div className={`space-y-1.5 ${musicUnavailable ? 'opacity-35' : ''}`}>
           <div className="group relative flex h-5 items-center">
             <div className="relative h-[2px] w-full overflow-hidden rounded-full bg-white/[0.12]">
               <div
@@ -92,20 +112,25 @@ export function AudioControls({
               />
             </div>
 
-            <span
-              className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-opacity group-hover:opacity-100"
-              style={{ left: `${progressPct}%` }}
-            />
+            {!musicUnavailable && (
+              <span
+                className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-opacity group-hover:opacity-100"
+                style={{ left: `${progressPct}%` }}
+              />
+            )}
 
             <input
               type="range"
               min={0}
               max={total || 1}
               step={0.1}
+              disabled={musicUnavailable}
               value={Math.min(displayTime, total || 1)}
               onChange={(e) => handleSeek(Number(e.target.value))}
               aria-label="拖动音频进度"
-              className="absolute inset-0 h-5 w-full cursor-pointer opacity-0"
+              className={`absolute inset-0 h-5 w-full opacity-0 ${
+                musicUnavailable ? 'cursor-not-allowed' : 'cursor-pointer'
+              }`}
             />
           </div>
 
@@ -116,11 +141,12 @@ export function AudioControls({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={musicUnavailable}
               onClick={() => (isThisEpisode ? seekDelta(-15) : handleSeek(0))}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-white/10 disabled:hover:bg-white/[0.03] disabled:hover:text-[#C9CDD6]"
               aria-label="后退 15 秒"
             >
               <Rewind size={15} weight="bold" />
@@ -128,10 +154,11 @@ export function AudioControls({
 
             <button
               type="button"
+              disabled={musicUnavailable}
               onClick={handlePrimaryPlay}
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F6F8] px-5 text-sm font-semibold text-[#07080B] shadow-[0_8px_28px_-8px_rgba(255,255,255,0.45)] transition-all hover:bg-white active:scale-[0.98]"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F6F8] px-5 text-sm font-semibold text-[#07080B] shadow-[0_8px_28px_-8px_rgba(255,255,255,0.45)] transition-all hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none disabled:hover:bg-[#F5F6F8]"
             >
-              {isThisEpisode && isPlaying ? (
+              {isThisEpisode && isPlaying && !musicUnavailable ? (
                 <>
                   <Pause size={15} weight="fill" />
                   <span>暂停</span>
@@ -146,27 +173,88 @@ export function AudioControls({
 
             <button
               type="button"
+              disabled={musicUnavailable}
               onClick={() => (isThisEpisode ? seekDelta(15) : handleSeek(15))}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-white/10 disabled:hover:bg-white/[0.03] disabled:hover:text-[#C9CDD6]"
               aria-label="快进 15 秒"
             >
               <FastForward size={15} weight="bold" />
             </button>
+
+            {/* 方案 1A：主控条内双态声道切换钮 */}
+            {!isMusicMode ? (
+              <button
+                type="button"
+                onClick={() =>
+                  switchTrackMode('music', { episode, autoplay: hasPlayableMusic })
+                }
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.03] px-3.5 text-xs font-medium text-[#DCE3EE] transition-colors hover:border-white/35 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+                aria-label="切换至同情绪音乐"
+              >
+                <MusicNotes size={14} weight="bold" />
+                <span>同情绪音乐</span>
+                {episode.themeSong?.title && (
+                  <span className="hidden max-w-[140px] truncate text-[#9AA3B5] sm:inline">
+                    · {episode.themeSong.title}
+                  </span>
+                )}
+              </button>
+            ) : (
+              <div
+                role="group"
+                aria-label="声道切换"
+                className="inline-flex h-9 items-center rounded-full border border-white/15 bg-white/[0.03] p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => switchTrackMode('narration', { episode })}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-medium text-[#9AA3B5] transition-colors hover:text-white"
+                >
+                  <Waveform size={13} weight="bold" />
+                  <span>朗读</span>
+                </button>
+                <span
+                  aria-current="true"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.14] px-3 font-medium text-white"
+                >
+                  <MusicNotes size={13} weight="fill" />
+                  <span>音乐</span>
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
-            <select
-              value={playbackRate}
-              onChange={(e) => setPlaybackRate(Number(e.target.value))}
-              aria-label="播放倍速"
-              className="h-9 cursor-pointer rounded-full border border-white/10 bg-white/[0.03] px-3 font-mono-tabular text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/25 focus:border-white/50 focus:outline-none"
-            >
-              {PLAYBACK_RATES.map((r) => (
-                <option key={r} value={r} className="bg-[#0D0F14] text-[#F5F6F8]">
-                  {r}x
-                </option>
-              ))}
-            </select>
+            {isMusicMode ? (
+              <button
+                type="button"
+                disabled={musicUnavailable}
+                onClick={toggleMusicLoop}
+                aria-pressed={isMusicLoop}
+                aria-label={isMusicLoop ? '关闭单曲循环' : '开启单曲循环'}
+                title={isMusicLoop ? '单曲循环已开启' : '单曲循环'}
+                className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+                  isMusicLoop && !musicUnavailable
+                    ? 'border-white/35 bg-white/[0.12] text-white'
+                    : 'border-white/10 bg-white/[0.03] text-[#C9CDD6] hover:border-white/30 hover:text-white'
+                }`}
+              >
+                <Repeat size={15} weight={isMusicLoop ? 'bold' : 'regular'} />
+              </button>
+            ) : (
+              <select
+                value={playbackRate}
+                onChange={(e) => setPlaybackRate(Number(e.target.value))}
+                aria-label="播放倍速"
+                className="h-9 cursor-pointer rounded-full border border-white/10 bg-white/[0.03] px-3 font-mono-tabular text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/25 focus:border-white/50 focus:outline-none"
+              >
+                {PLAYBACK_RATES.map((r) => (
+                  <option key={r} value={r} className="bg-[#0D0F14] text-[#F5F6F8]">
+                    {r}x
+                  </option>
+                ))}
+              </select>
+            )}
 
             <button
               type="button"
@@ -190,11 +278,17 @@ export function AudioControls({
           </div>
         </div>
 
-        {isThisEpisode && isLoadingAudio && (
-          <p className="text-xs text-[#9AA3B5]">正在缓冲音频流...</p>
-        )}
-        {isThisEpisode && audioError && (
-          <p className="text-xs text-rose-400">{audioError}</p>
+        {musicUnavailable ? (
+          <p className="text-xs tracking-[0.02em] text-[#9AA3B5]">这个节目暂没有音乐表达</p>
+        ) : (
+          <>
+            {isThisEpisode && isLoadingAudio && (
+              <p className="text-xs text-[#9AA3B5]">正在缓冲音频流...</p>
+            )}
+            {isThisEpisode && audioError && (
+              <p className="text-xs text-rose-400">{audioError}</p>
+            )}
+          </>
         )}
       </div>
     </div>

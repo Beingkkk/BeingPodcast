@@ -8,6 +8,7 @@ interface AcousticParticleFieldProps {
   analyserRef: React.RefObject<AnalyserNode | null>;
   beamFocusRef?: React.RefObject<BeamFocusState>;
   lampOn?: boolean;
+  mode?: 'narration' | 'music';
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export function AcousticParticleField({
   analyserRef,
   beamFocusRef,
   lampOn = true,
+  mode = 'narration',
   className = '',
 }: AcousticParticleFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -27,6 +29,7 @@ export function AcousticParticleField({
   const playingRef = useRef(isPlaying);
   const progressRef = useRef(progressPct);
   const lampOnRef = useRef(lampOn);
+  const modeRef = useRef<'narration' | 'music'>(mode);
   const ampRef = useRef(0);
   const phaseRef = useRef(0);
   const silentFramesRef = useRef(0);
@@ -39,6 +42,7 @@ export function AcousticParticleField({
   playingRef.current = isPlaying;
   progressRef.current = progressPct;
   lampOnRef.current = lampOn;
+  modeRef.current = mode;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -68,10 +72,11 @@ export function AcousticParticleField({
 
       const active = playingRef.current;
       const isLit = lampOnRef.current;
+      const isMusic = modeRef.current === 'music';
       if (!prefersReducedMotion) {
         const targetAmp = active ? 1 : 0;
         ampRef.current += (targetAmp - ampRef.current) * (active ? 0.16 : 0.1);
-        phaseRef.current += active ? 0.055 : 0.015;
+        phaseRef.current += active ? (isMusic ? 0.048 : 0.055) : 0.015;
       } else {
         ampRef.current = active ? 0.45 : 0.12;
       }
@@ -162,7 +167,8 @@ export function AcousticParticleField({
           const waveDisp =
             liveWave * (1 - fallbackMixRef.current) + synthWave * fallbackMixRef.current;
 
-          const lift = waveDisp * height * 0.26 * amp * edgeEnv * (0.62 + depth * 0.52);
+          const lift =
+            waveDisp * height * (isMusic ? 0.30 : 0.26) * amp * edgeEnv * (0.62 + depth * 0.52);
           rowPointsX[c] = x;
           rowPointsY[c] = baseRowY + lift;
           rowEnergy[c] = energy;
@@ -248,7 +254,7 @@ export function AcousticParticleField({
     if (rafRef.current === null) {
       drawFrameRef.current();
     }
-  }, [isPlaying, progressPct, lampOn]);
+  }, [isPlaying, progressPct, lampOn, mode]);
 
   return (
     <div

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildSloganScriptMarkdown } from '../build-slogans.mjs';
-import { buildBgmLoopFilter, buildFfmpegArgs } from '../mix-episode.mjs';
+import { buildBgmLoopFilter, buildFfmpegArgs, findAssetThemeSong } from '../mix-episode.mjs';
 import {
   buildContinuousScript,
   formatSid,
@@ -317,6 +317,57 @@ test('buildCatalogEpisode emits themeSong when dist file exists and warns cleanl
       { distDir: tmpDir, warn: () => {} }
     );
     assert.equal(noSongItem.themeSong, undefined);
+
+    const metaOnlyItem = buildCatalogEpisode(
+      {
+        slug: 'ep-03-meta-only',
+        episodeNumber: 3,
+        title: '仅有歌词元数据测试',
+        column: 'human-society',
+        summary: '一段导语。',
+        publishedAt: '2026-11-29',
+        durationSec: 60,
+        chapterCount: 1,
+        isDemo: false,
+        themeSong: {
+          title: '乐观那一步',
+          styleTags: 'indie folk',
+          lyrics: '[Verse 1]\n测试歌词',
+          durationSec: 219.88,
+          sunoUrl: 'https://suno.com/song/test',
+        },
+        files: {
+          audio: 'audio.mp3',
+          cover: 'cover.png',
+          transcript: 'transcript.json',
+        },
+      },
+      { distDir: tmpDir, warn: () => {} }
+    );
+    assert.equal(metaOnlyItem.themeSong.title, '乐观那一步');
+    assert.equal(metaOnlyItem.themeSong.audioUrl, '');
+    assert.equal(metaOnlyItem.themeSong.audioBytes, 0);
+    assert.equal(metaOnlyItem.themeSong.lyrics, '[Verse 1]\n测试歌词');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('findAssetThemeSong returns metadata even when no theme-song audio file exists', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-assets-'));
+  try {
+    assert.equal(findAssetThemeSong(tmpDir), null);
+    const metaPath = path.join(tmpDir, 'theme-song.json');
+    fs.writeFileSync(
+      metaPath,
+      JSON.stringify({ title: '乐观那一步', lyrics: '[Verse 1]\n一行歌词' }),
+      'utf8'
+    );
+    const found = findAssetThemeSong(tmpDir);
+    assert.equal(found.audioPath, null);
+    assert.equal(found.ext, null);
+    assert.equal(found.metaPath, metaPath);
+    assert.equal(found.meta.title, '乐观那一步');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

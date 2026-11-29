@@ -59,13 +59,16 @@ function findAssetCover(assetsDir) {
  * Locate assets/theme-song.{mp3,m4a,wav} and optional assets/theme-song.json.
  */
 export function findAssetThemeSong(assetsDir) {
+  const metaPath = path.join(assetsDir, 'theme-song.json');
+  const meta = fs.existsSync(metaPath) ? readJson(metaPath) : null;
   for (const ext of ['.mp3', '.m4a', '.wav']) {
     const audioPath = path.join(assetsDir, `theme-song${ext}`);
     if (fs.existsSync(audioPath)) {
-      const metaPath = path.join(assetsDir, 'theme-song.json');
-      const meta = fs.existsSync(metaPath) ? readJson(metaPath) : null;
       return { audioPath, ext, metaPath: meta ? metaPath : null, meta };
     }
+  }
+  if (meta) {
+    return { audioPath: null, ext: null, metaPath, meta };
   }
   return null;
 }
@@ -411,7 +414,7 @@ function main() {
   const themeSongAsset = findAssetThemeSong(assetsDir);
   let themeSongDistName = null;
   const distThemeSongPath = path.join(distDir, 'theme-song.mp3');
-  if (themeSongAsset) {
+  if (themeSongAsset?.audioPath) {
     if (themeSongAsset.ext === '.mp3') {
       fs.copyFileSync(themeSongAsset.audioPath, distThemeSongPath);
       themeSongDistName = 'theme-song.mp3';
@@ -444,13 +447,18 @@ function main() {
         sunoUrl: themeSongAsset.meta.sunoUrl || '',
       };
     }
-    ep.files = {
+    const nextFiles = {
       ...(ep.files || {}),
       audio: fs.existsSync(outAudioPath) ? 'audio.mp3' : ep.files?.audio || 'audio.mp3',
       transcript: 'transcript.json',
       ...(coverFileName ? { cover: coverFileName } : {}),
-      ...(themeSongDistName || fs.existsSync(distThemeSongPath) ? { themeSong: 'theme-song.mp3' } : {}),
     };
+    if (themeSongDistName || fs.existsSync(distThemeSongPath)) {
+      nextFiles.themeSong = 'theme-song.mp3';
+    } else {
+      delete nextFiles.themeSong;
+    }
+    ep.files = nextFiles;
     if (ep.status === 'draft') ep.status = 'published';
     writeJson(episodeJsonPath, ep);
   }

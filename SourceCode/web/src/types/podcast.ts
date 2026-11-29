@@ -22,7 +22,7 @@ export interface Column {
 
 export interface ThemeSongInfo {
   title: string;
-  audioUrl: string;
+  audioUrl?: string;
   audioBytes?: number;
   durationSec: number;
   styleTags?: string;
