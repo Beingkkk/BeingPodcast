@@ -44,8 +44,8 @@ export function EpisodeDrawer({ open, onClose, children }: EpisodeDrawerProps) {
         aria-hidden="true"
       />
 
-      <aside className="relative z-10 flex h-full w-[86vw] max-w-[340px] flex-col border-r border-white/[0.08] bg-[#0A0B0F]/95 backdrop-blur-md shadow-2xl">
-        <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/[0.06] px-5">
+      <aside className="relative z-10 flex h-full w-[86vw] max-w-[340px] flex-col border-r border-[#FFF8EE]/[0.08] bg-[#141313]/95 backdrop-blur-md shadow-2xl">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#FFF8EE]/[0.07] px-5">
           <span className="text-sm font-semibold tracking-tight text-[#F5F6F8]">节目单</span>
           <button
             type="button"

@@ -20,7 +20,7 @@ export function Header({
   onOpenAbout,
 }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-white/[0.06] bg-[#07080B]/75 backdrop-blur-md lg:hidden">
+    <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-[#FFF8EE]/[0.07] bg-[#111010]/80 backdrop-blur-md lg:hidden">
       <div className="flex h-full items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           {onOpenDrawer && (

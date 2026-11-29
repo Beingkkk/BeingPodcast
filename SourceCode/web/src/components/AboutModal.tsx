@@ -32,7 +32,7 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
       aria-labelledby="about-modal-title"
     >
       <div
-        className="relative max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-white/10 bg-[#0B0D12]/95 p-7 text-[#F5F6F8] shadow-2xl studio-scroll sm:p-9"
+        className="relative max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#FFF8EE]/10 bg-[#161514]/95 p-7 text-[#F5F3EF] shadow-2xl studio-scroll sm:p-9"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -68,7 +68,7 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
             href={site?.mainSiteUrl || 'https://being.net.ai'}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F6F8] px-5 text-xs font-semibold text-[#07080B] transition-colors hover:bg-white"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F3EF] px-5 text-xs font-semibold text-[#111010] transition-colors hover:bg-white"
           >
             <span>访问个人主站 being.net.ai</span>
             <ArrowSquareOut size={15} weight="bold" />

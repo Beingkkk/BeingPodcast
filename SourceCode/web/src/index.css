@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --bg-darkroom: #07080B;
-  --bg-blind: #040507;
-  --bg-rail: #0A0B0F;
-  --ink-primary: #F5F6F8;
-  --ink-body: #C9CDD6;
-  --ink-muted: #7B818E;
-  --border-hairline: rgba(255, 255, 255, 0.08);
+  --bg-darkroom: #111010;
+  --bg-blind: #050506;
+  --bg-rail: #141313;
+  --ink-primary: #F5F3EF;
+  --ink-body: #CCCAC6;
+  --ink-muted: #84817D;
+  --border-hairline: rgba(255, 250, 242, 0.075);
   --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", sans-serif;
   --font-editorial: "LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti", "Noto Serif SC", serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -33,6 +33,18 @@
   }
 }
 
+.study-stage-lit {
+  background:
+    radial-gradient(110% 82% at 64% 16%, #1B1917 0%, #131211 46%, #0D0C0C 82%, #090809 100%);
+}
+
+.study-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+  mix-blend-mode: overlay;
+}
+
 .font-editorial {
   font-family: var(--font-editorial);
 }
@@ -42,7 +54,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 极简银白暗房滚动条 */
+/* 极简暖炭暗房滚动条 */
 .studio-scroll::-webkit-scrollbar,
 .transcript-scroll::-webkit-scrollbar {
   width: 5px;
@@ -56,13 +68,13 @@
 
 .studio-scroll::-webkit-scrollbar-thumb,
 .transcript-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 250, 242, 0.14);
   border-radius: 9999px;
 }
 
 .studio-scroll::-webkit-scrollbar-thumb:hover,
 .transcript-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.32);
+  background-color: rgba(255, 250, 242, 0.30);
 }
 
 @media (prefers-reduced-motion: reduce) {

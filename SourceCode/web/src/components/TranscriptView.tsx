@@ -144,7 +144,7 @@ export function TranscriptView({
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* 极轻通透工具行：盲听态下柔和淡暗，悬停或输入时复明 */}
       <div
-        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#07080B]/70 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
+        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] bg-[#111010]/75 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
           lampOn ? 'opacity-100' : 'opacity-15 hover:opacity-95 focus-within:opacity-95'
         }`}
       >
@@ -203,7 +203,7 @@ export function TranscriptView({
       >
         <div
           className={`max-w-[66ch] space-y-6 font-editorial text-[17px] leading-[2.08] tracking-[0.035em] transition-colors duration-500 sm:text-[17.5px] ${
-            lampOn ? 'text-[#C4C9D4]' : 'text-white/[0.15]'
+            lampOn ? 'text-[#CCCAC6]' : 'text-white/[0.15]'
           }`}
         >
           {continuousParagraphs.map((para) => (
@@ -257,7 +257,7 @@ export function TranscriptView({
             <button
               type="button"
               onClick={handleRecenter}
-              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#F5F6F8] px-4 py-2 text-xs font-semibold text-[#07080B] shadow-xl transition-transform hover:bg-white active:scale-[0.98]"
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#F5F3EF] px-4 py-2 text-xs font-semibold text-[#111010] shadow-xl transition-transform hover:bg-white active:scale-[0.98]"
             >
               <ArrowDown size={14} weight="bold" />
               <span>回到当前句</span>

@@ -38,6 +38,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
     trackMode,
     isPlaying,
     currentTime,
+    analyserRef,
     playEpisode,
     selectEpisode,
     loadEpisodeOnly,
@@ -254,7 +255,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   ) : null;
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-[#07080B] text-[#F5F6F8] lg:h-[100dvh] lg:flex-row lg:overflow-hidden">
+    <div className="flex min-h-[100dvh] flex-col bg-[#0E0D0D] text-[#F5F3EF] lg:h-[100dvh] lg:flex-row lg:overflow-hidden">
       {/* 仅手机竖屏显示的轻量透明顶栏 */}
       <Header
         site={catalog?.site}
@@ -283,13 +284,18 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
         </div>
       ) : (
         <>
-          {/* 桌面端左侧通栏：盲听态柔和退暗，悬停复明 */}
+          {/* 桌面端左侧通栏：深夜书房炭墨底色与哑光微粒，盲听态柔和退暗，悬停复明 */}
           <aside
-            className={`hidden lg:flex lg:w-[324px] xl:w-[356px] shrink-0 flex-col border-r border-white/[0.06] bg-[#0A0B0F]/85 transition-opacity duration-500 ${
+            className={`relative hidden lg:flex lg:w-[324px] xl:w-[356px] shrink-0 flex-col border-r border-[#FFF8EE]/[0.07] bg-[#141313]/90 transition-opacity duration-500 ${
               lampOn ? 'opacity-100' : 'opacity-30 hover:opacity-100 focus-within:opacity-100'
             }`}
           >
-            <div className="shrink-0 border-b border-white/[0.06] px-6 pt-7 pb-6">
+            <div
+              aria-hidden="true"
+              className="study-grain pointer-events-none absolute inset-0 z-0 opacity-[0.025]"
+            />
+
+            <div className="relative z-10 shrink-0 border-b border-[#FFF8EE]/[0.07] px-6 pt-7 pb-6">
               <Link
                 to="/"
                 className="inline-block transition-opacity hover:opacity-90"
@@ -303,9 +309,9 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
               </Link>
             </div>
 
-            <div className="min-h-0 flex-1">{listPanel}</div>
+            <div className="relative z-10 min-h-0 flex-1">{listPanel}</div>
 
-            <div className="flex shrink-0 items-center justify-between border-t border-white/[0.06] px-6 py-4">
+            <div className="relative z-10 flex shrink-0 items-center justify-between border-t border-[#FFF8EE]/[0.07] px-6 py-4">
               <span
                 className={`inline-flex items-center gap-2 font-mono-tabular text-[11px] font-medium tracking-[0.18em] ${
                   isPlaying ? 'text-white' : 'text-[#7B818E]'
@@ -350,18 +356,33 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
             </div>
           </aside>
 
-          {/* 右侧无框通透暗房主空间：自由丁达尔空气光柱 + 穿光显影浮尘 + 物理弹簧拉绳 */}
+          {/* 右侧无框通透深夜书房主空间：纵深底色 + 哑光微粒 + 封面环境光晕 + 声学微结构 + 丁达尔光柱 + 物理弹簧拉绳 */}
           <main
             ref={stageRef}
-            className={`relative flex min-w-0 flex-1 flex-col transition-colors duration-500 lg:overflow-hidden ${
-              lampOn ? 'bg-[#07080B]' : 'bg-[#040507]'
-            }`}
+            className="relative flex min-w-0 flex-1 flex-col bg-[#050506] lg:overflow-hidden"
           >
+            <div
+              aria-hidden="true"
+              className={`study-stage-lit pointer-events-none absolute inset-0 z-0 transition-opacity duration-700 ${
+                lampOn ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+            <div
+              aria-hidden="true"
+              className={`study-grain pointer-events-none absolute inset-0 z-[1] transition-opacity duration-700 ${
+                lampOn ? 'opacity-[0.032]' : 'opacity-[0.014]'
+              }`}
+            />
+
             <InteractiveSpotlight
               lampOn={lampOn}
               isPlaying={isPlaying}
               stageRef={stageRef}
               beamFocusRef={beamFocusRef}
+              coverUrl={
+                activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined
+              }
+              analyserRef={analyserRef}
               onToggleLamp={() => setLampOn((prev) => !prev)}
             />
 
@@ -378,7 +399,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                       lampOn ? 'opacity-100' : 'opacity-20 hover:opacity-85'
                     }`}
                   >
-                    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#0B0D12] shadow-[0_20px_50px_-15px_rgba(255,255,255,0.1)]">
+                    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#161514] shadow-[0_20px_50px_-15px_rgba(255,255,255,0.1)]">
                       {activeEpisode.coverUrl ? (
                         <img
                           src={resolveMediaUrl(activeEpisode.coverUrl)}
@@ -457,7 +478,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                   {isMusicMode ? (
                     <div className="relative flex min-h-0 flex-1 flex-col">
                       <div
-                        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[#07080B]/70 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
+                        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] bg-[#111010]/75 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
                           lampOn ? 'opacity-100' : 'opacity-20 hover:opacity-95 focus-within:opacity-95'
                         }`}
                       >

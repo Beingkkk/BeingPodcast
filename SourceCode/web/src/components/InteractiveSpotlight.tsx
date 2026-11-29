@@ -1,5 +1,10 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_STUDY_PALETTE,
+  extractCoverPalette,
+  type RgbTuple,
+} from '../lib/coverPalette';
 
 export interface BeamFocusState {
   xNorm: number;
@@ -12,6 +17,8 @@ interface InteractiveSpotlightProps {
   isPlaying: boolean;
   stageRef: React.RefObject<HTMLElement | null>;
   beamFocusRef: React.MutableRefObject<BeamFocusState>;
+  coverUrl?: string;
+  analyserRef?: React.RefObject<AnalyserNode | null>;
   onToggleLamp: () => void;
 }
 
@@ -38,6 +45,18 @@ const MAX_SWAY_PX = 26;
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
+}
+
+function mixRgb(a: RgbTuple, b: RgbTuple, t: number): RgbTuple {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
+function rgbaStr(rgb: RgbTuple, alpha: number): string {
+  return `rgba(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}, ${clamp(alpha, 0, 1).toFixed(4)})`;
 }
 
 function createDustMotes(): DustMote[] {
@@ -75,6 +94,8 @@ export function InteractiveSpotlight({
   isPlaying,
   stageRef,
   beamFocusRef,
+  coverUrl,
+  analyserRef,
   onToggleLamp,
 }: InteractiveSpotlightProps) {
   const prefersReducedMotion =
@@ -85,8 +106,36 @@ export function InteractiveSpotlight({
   const sizeRef = useRef({ width: 0, height: 0 });
   const lampOnRef = useRef(lampOn);
   const isPlayingRef = useRef(isPlaying);
+  const analyserPropRef = useRef(analyserRef);
   lampOnRef.current = lampOn;
   isPlayingRef.current = isPlaying;
+  analyserPropRef.current = analyserRef;
+
+  const paletteRef = useRef<{
+    curPrimary: RgbTuple;
+    curSecondary: RgbTuple;
+    targetPrimary: RgbTuple;
+    targetSecondary: RgbTuple;
+  }>({
+    curPrimary: [...DEFAULT_STUDY_PALETTE.primary],
+    curSecondary: [...DEFAULT_STUDY_PALETTE.secondary],
+    targetPrimary: [...DEFAULT_STUDY_PALETTE.primary],
+    targetSecondary: [...DEFAULT_STUDY_PALETTE.secondary],
+  });
+
+  const audioBreathRef = useRef<{
+    level: number;
+    silentFrames: number;
+    freqData: Uint8Array<ArrayBuffer> | null;
+    timeData: Uint8Array<ArrayBuffer> | null;
+  }>({
+    level: 0,
+    silentFrames: 0,
+    freqData: null,
+    timeData: null,
+  });
+
+  const drawStaticFrameRef = useRef<(() => void) | null>(null);
 
   // 光柱控制与物理状态全部存放在 ref，保持 60fps 零组件重渲染
   const lightStateRef = useRef({
@@ -150,7 +199,25 @@ export function InteractiveSpotlight({
     };
   }, []);
 
-  // 主舞台丁达尔空气光柱 + 穿光显影浮尘渲染循环
+  // 随当前单集封面提取并更新深夜书房氛围色
+  useEffect(() => {
+    let cancelled = false;
+    extractCoverPalette(coverUrl).then((palette) => {
+      if (cancelled) return;
+      paletteRef.current.targetPrimary = [...palette.primary];
+      paletteRef.current.targetSecondary = [...palette.secondary];
+      if (prefersReducedMotion) {
+        paletteRef.current.curPrimary = [...palette.primary];
+        paletteRef.current.curSecondary = [...palette.secondary];
+        drawStaticFrameRef.current?.();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [coverUrl, prefersReducedMotion]);
+
+  // 主舞台封面环境光晕 + 声学几何微结构 + 丁达尔空气光柱 + 穿光显影浮尘渲染循环
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -212,6 +279,69 @@ export function InteractiveSpotlight({
         st.lampAlpha += (targetLampAlpha - st.lampAlpha) * 0.12;
       }
 
+      // 封面环境色平滑插值过渡（切集约 1.2s 缓步转换）
+      const pal = paletteRef.current;
+      const rgbLerp = prefersReducedMotion ? 1 : 0.035;
+      for (let i = 0; i < 3; i += 1) {
+        pal.curPrimary[i] += (pal.targetPrimary[i] - pal.curPrimary[i]) * rgbLerp;
+        pal.curSecondary[i] += (pal.targetSecondary[i] - pal.curSecondary[i]) * rgbLerp;
+      }
+
+      // 声场微呼吸能量采样与强阻尼平滑
+      const ab = audioBreathRef.current;
+      let targetBreath = 0;
+      if (isPlayingRef.current && !prefersReducedMotion) {
+        const analyser = analyserPropRef.current?.current ?? null;
+        let rawEnergy = 0;
+        if (analyser) {
+          if (!ab.freqData || ab.freqData.length !== analyser.frequencyBinCount) {
+            ab.freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+          }
+          if (!ab.timeData || ab.timeData.length !== analyser.fftSize) {
+            ab.timeData = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+          }
+          analyser.getByteFrequencyData(ab.freqData);
+          analyser.getByteTimeDomainData(ab.timeData);
+
+          const lowCount = Math.max(1, Math.floor(ab.freqData.length * 0.18));
+          let lowSum = 0;
+          for (let i = 0; i < lowCount; i += 1) {
+            lowSum += ab.freqData[i];
+          }
+          const lowBand = lowSum / (lowCount * 255);
+
+          let sumSq = 0;
+          const td = ab.timeData;
+          for (let i = 0; i < td.length; i += 1) {
+            const norm = (td[i] - 128) / 128;
+            sumSq += norm * norm;
+          }
+          const rms = Math.sqrt(sumSq / td.length);
+          rawEnergy = clamp(lowBand * 0.72 + rms * 1.65, 0, 1);
+        }
+
+        if (!analyser || rawEnergy < 0.004) {
+          ab.silentFrames += 1;
+        } else {
+          ab.silentFrames = 0;
+        }
+
+        targetBreath =
+          !analyser || ab.silentFrames > 25
+            ? 0.26 + 0.16 * Math.sin(t * 1.15)
+            : rawEnergy;
+      } else {
+        ab.silentFrames = 0;
+        targetBreath = 0;
+      }
+
+      if (prefersReducedMotion) {
+        ab.level = 0;
+      } else {
+        ab.level += (targetBreath - ab.level) * (isPlayingRef.current ? 0.045 : 0.035);
+      }
+      const breath = clamp(ab.level, 0, 1);
+
       // 确定目标焦点：定格 > 鼠标跟手/拖曳 > 默认温柔巡游
       let tx: number;
       let ty: number;
@@ -243,6 +373,110 @@ export function InteractiveSpotlight({
 
       const alpha = st.lampAlpha;
       if (alpha > 0.006) {
+        // Layer A：随每期封面联动的双团环境色漫射光晕
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        const aura1X = width * (0.7 + (prefersReducedMotion ? 0 : 0.032 * Math.sin(t * 0.11)));
+        const aura1Y = height * (0.22 + (prefersReducedMotion ? 0 : 0.028 * Math.cos(t * 0.09)));
+        const aura1R = Math.max(width * 0.46, height * 0.48) * (1 + breath * 0.07);
+        const aura1Grad = ctx.createRadialGradient(aura1X, aura1Y, 0, aura1X, aura1Y, aura1R);
+        aura1Grad.addColorStop(0, rgbaStr(pal.curPrimary, (0.145 + breath * 0.032) * alpha));
+        aura1Grad.addColorStop(0.38, rgbaStr(pal.curPrimary, (0.072 + breath * 0.016) * alpha));
+        aura1Grad.addColorStop(0.72, rgbaStr(pal.curPrimary, (0.022 + breath * 0.006) * alpha));
+        aura1Grad.addColorStop(1, rgbaStr(pal.curPrimary, 0));
+        ctx.fillStyle = aura1Grad;
+        ctx.beginPath();
+        ctx.arc(aura1X, aura1Y, aura1R, 0, Math.PI * 2);
+        ctx.fill();
+
+        const aura2X = width * (0.8 + (prefersReducedMotion ? 0 : 0.028 * Math.cos(t * 0.08 + 1.4)));
+        const aura2Y = height * (0.72 + (prefersReducedMotion ? 0 : 0.028 * Math.sin(t * 0.1)));
+        const aura2R = Math.max(width * 0.36, height * 0.4) * (1 + breath * 0.055);
+        const aura2Grad = ctx.createRadialGradient(aura2X, aura2Y, 0, aura2X, aura2Y, aura2R);
+        aura2Grad.addColorStop(0, rgbaStr(pal.curSecondary, (0.082 + breath * 0.02) * alpha));
+        aura2Grad.addColorStop(0.42, rgbaStr(pal.curSecondary, (0.036 + breath * 0.01) * alpha));
+        aura2Grad.addColorStop(0.76, rgbaStr(pal.curSecondary, 0.01 * alpha));
+        aura2Grad.addColorStop(1, rgbaStr(pal.curSecondary, 0));
+        ctx.fillStyle = aura2Grad;
+        ctx.beginPath();
+        ctx.arc(aura2X, aura2Y, aura2R, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Layer B：极淡声学几何微结构（右侧留白为主，左侧阅读区渐隐保护）
+        const geoX = width * 0.74;
+        const geoY = height * 0.25;
+        const baseScale = Math.max(width, height);
+        const ringRatios = [0.13, 0.22, 0.33, 0.46, 0.61, 0.78];
+        const geoRgb = mixRgb([242, 238, 232], pal.curPrimary, 0.28);
+        const focusDist = Math.hypot(st.fx - geoX, st.fy - geoY);
+        const focusAng = Math.atan2(st.fy - geoY, st.fx - geoX);
+
+        ctx.save();
+        for (let i = 0; i < ringRatios.length; i += 1) {
+          const ringR = ringRatios[i] * baseScale + breath * (1.8 + i * 0.55);
+          const ringFade = 1 - i * 0.095;
+          const baseStrokeAlpha = (0.048 + breath * 0.016) * ringFade * alpha;
+
+          const maskGrad = ctx.createLinearGradient(width * 0.18, 0, width * 0.96, 0);
+          maskGrad.addColorStop(0, rgbaStr(geoRgb, 0.002 * alpha));
+          maskGrad.addColorStop(0.22, rgbaStr(geoRgb, 0.004 * alpha));
+          maskGrad.addColorStop(0.55, rgbaStr(geoRgb, baseStrokeAlpha * 0.58));
+          maskGrad.addColorStop(0.85, rgbaStr(geoRgb, baseStrokeAlpha));
+          maskGrad.addColorStop(1, rgbaStr(geoRgb, baseStrokeAlpha * 0.42));
+
+          ctx.strokeStyle = maskGrad;
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.arc(geoX, geoY, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 丁达尔光束落点掠过声学弧线时，受光局部微雕浮现
+          const distDelta = Math.abs(ringR - focusDist);
+          if (distDelta < baseScale * 0.11) {
+            const closeness = 1 - distDelta / (baseScale * 0.11);
+            ctx.strokeStyle = rgbaStr(
+              mixRgb([255, 252, 246], pal.curPrimary, 0.18),
+              0.028 * closeness * alpha
+            );
+            ctx.lineWidth = 1.05;
+            ctx.beginPath();
+            ctx.arc(geoX, geoY, ringR, focusAng - 0.38, focusAng + 0.38);
+            ctx.stroke();
+          }
+        }
+
+        const radialAngles = [-0.35, 0.42, 1.18];
+        const rStart = 0.13 * baseScale + breath * 1.8;
+        const rEnd = 0.46 * baseScale + breath * 3.45;
+        ctx.strokeStyle = rgbaStr(geoRgb, 0.028 * alpha);
+        ctx.lineWidth = 0.6;
+        for (const ang of radialAngles) {
+          const cosA = Math.cos(ang);
+          const sinA = Math.sin(ang);
+          const sx = geoX + cosA * rStart;
+          const sy = geoY + sinA * rStart;
+          const ex = geoX + cosA * rEnd;
+          const ey = geoY + sinA * rEnd;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.fillStyle = rgbaStr(geoRgb, 0.045 * alpha);
+          ctx.beginPath();
+          ctx.arc(sx, sy, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Layer C：书房天窗丁达尔斜光 + 54 颗穿光显影浮尘
+        const warmWhite: RgbTuple = [255, 252, 246];
+        const beamRgb = mixRgb(warmWhite, pal.curPrimary, 0.12);
+        const beamTailRgb = mixRgb([244, 240, 234], pal.curPrimary, 0.16);
+
         // 隐形画外天窗光源（位于右栏左上方之外）
         const srcX = -width * 0.06;
         const srcY = -height * 0.14;
@@ -254,7 +488,7 @@ export function InteractiveSpotlight({
 
         const playGain = isPlayingRef.current ? 1.1 : 0.92;
         const dragFocus = st.dragging ? 1.12 : 1;
-        const masterAlpha = alpha * playGain * dragFocus;
+        const masterAlpha = alpha * playGain * dragFocus * (1 + breath * 0.08);
         const widthFactor = st.dragging ? 0.84 : 1;
 
         ctx.save();
@@ -264,34 +498,34 @@ export function InteractiveSpotlight({
 
         // 1. 宽幅空气漫射光羽（零几何硬边）
         drawStretchedEllipseGlow(totalLen * 0.48, 0, totalLen * 0.56, Math.max(190, width * 0.34) * widthFactor, [
-          [0, `rgba(255, 255, 255, ${(0.075 * masterAlpha).toFixed(4)})`],
-          [0.34, `rgba(236, 242, 252, ${(0.036 * masterAlpha).toFixed(4)})`],
-          [0.68, `rgba(220, 228, 244, ${(0.01 * masterAlpha).toFixed(4)})`],
-          [1, 'rgba(220, 228, 244, 0)'],
+          [0, rgbaStr(warmWhite, 0.092 * masterAlpha)],
+          [0.34, rgbaStr(beamRgb, 0.044 * masterAlpha)],
+          [0.68, rgbaStr(beamTailRgb, 0.012 * masterAlpha)],
+          [1, rgbaStr(beamTailRgb, 0)],
         ]);
 
         // 2. 柔焦主光柱
         drawStretchedEllipseGlow(totalLen * 0.44, 0, totalLen * 0.5, Math.max(96, width * 0.15) * widthFactor, [
-          [0, `rgba(255, 255, 255, ${(0.105 * masterAlpha).toFixed(4)})`],
-          [0.42, `rgba(244, 248, 255, ${(0.042 * masterAlpha).toFixed(4)})`],
-          [0.76, `rgba(232, 238, 248, ${(0.008 * masterAlpha).toFixed(4)})`],
-          [1, 'rgba(232, 238, 248, 0)'],
+          [0, rgbaStr(warmWhite, 0.128 * masterAlpha)],
+          [0.42, rgbaStr(beamRgb, 0.052 * masterAlpha)],
+          [0.76, rgbaStr(beamTailRgb, 0.011 * masterAlpha)],
+          [1, rgbaStr(beamTailRgb, 0)],
         ]);
 
         // 3. 3 缕细微呼吸的丁达尔空气透射光丝
         const shafts = [
-          { angle: -0.055, ry: 34, strength: 0.055, phase: 0.2 },
-          { angle: 0.015, ry: 26, strength: 0.07, phase: 1.9 },
-          { angle: 0.07, ry: 38, strength: 0.048, phase: 3.4 },
+          { angle: -0.055, ry: 34, strength: 0.068, phase: 0.2 },
+          { angle: 0.015, ry: 26, strength: 0.084, phase: 1.9 },
+          { angle: 0.07, ry: 38, strength: 0.058, phase: 3.4 },
         ];
         for (const s of shafts) {
-          const breath = prefersReducedMotion ? 1 : 0.78 + 0.22 * Math.sin(t * 0.55 + s.phase);
+          const shaftBreath = prefersReducedMotion ? 1 : 0.78 + 0.22 * Math.sin(t * 0.55 + s.phase);
           ctx.save();
           ctx.rotate(s.angle);
           drawStretchedEllipseGlow(totalLen * 0.46, 0, totalLen * 0.52, s.ry * widthFactor, [
-            [0, `rgba(255, 255, 255, ${(s.strength * breath * masterAlpha).toFixed(4)})`],
-            [0.52, `rgba(242, 246, 255, ${(s.strength * 0.34 * breath * masterAlpha).toFixed(4)})`],
-            [1, 'rgba(242, 246, 255, 0)'],
+            [0, rgbaStr(warmWhite, s.strength * shaftBreath * masterAlpha)],
+            [0.52, rgbaStr(beamRgb, s.strength * 0.34 * shaftBreath * masterAlpha)],
+            [1, rgbaStr(beamRgb, 0)],
           ]);
           ctx.restore();
         }
@@ -301,9 +535,9 @@ export function InteractiveSpotlight({
         // 4. 光束落点漫反射柔光池
         const poolRadius = Math.max(170, width * 0.23) * (st.dragging ? 0.88 : 1);
         const poolGrad = ctx.createRadialGradient(st.fx, st.fy, 0, st.fx, st.fy, poolRadius);
-        poolGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.09 * masterAlpha).toFixed(4)})`);
-        poolGrad.addColorStop(0.45, `rgba(240, 245, 255, ${(0.03 * masterAlpha).toFixed(4)})`);
-        poolGrad.addColorStop(1, 'rgba(240, 245, 255, 0)');
+        poolGrad.addColorStop(0, rgbaStr(warmWhite, 0.105 * masterAlpha));
+        poolGrad.addColorStop(0.45, rgbaStr(beamRgb, 0.036 * masterAlpha));
+        poolGrad.addColorStop(1, rgbaStr(beamRgb, 0));
         ctx.fillStyle = poolGrad;
         ctx.beginPath();
         ctx.arc(st.fx, st.fy, poolRadius, 0, Math.PI * 2);
@@ -347,12 +581,12 @@ export function InteractiveSpotlight({
             const dustAlpha = visibility * twinkle * 0.78;
             if (visibility > 0.45) {
               ctx.beginPath();
-              ctx.fillStyle = `rgba(255, 255, 255, ${(dustAlpha * 0.22).toFixed(4)})`;
+              ctx.fillStyle = `rgba(255, 252, 246, ${(dustAlpha * 0.22).toFixed(4)})`;
               ctx.arc(px, py, m.size * 2.6, 0, Math.PI * 2);
               ctx.fill();
             }
             ctx.beginPath();
-            ctx.fillStyle = `rgba(248, 251, 255, ${dustAlpha.toFixed(4)})`;
+            ctx.fillStyle = `rgba(255, 252, 246, ${dustAlpha.toFixed(4)})`;
             ctx.arc(px, py, m.size, 0, Math.PI * 2);
             ctx.fill();
           }
@@ -368,7 +602,7 @@ export function InteractiveSpotlight({
           const radius = 6 + ease * 38;
           const rAlpha = (1 - age) * 0.42;
           ctx.beginPath();
-          ctx.strokeStyle = `rgba(255, 255, 255, ${rAlpha.toFixed(4)})`;
+          ctx.strokeStyle = `rgba(255, 252, 246, ${rAlpha.toFixed(4)})`;
           ctx.lineWidth = 1;
           ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
           ctx.stroke();
@@ -384,8 +618,13 @@ export function InteractiveSpotlight({
       }
     };
 
+    drawStaticFrameRef.current = () => renderFrame(performance.now());
     resize();
-    lightRafRef.current = requestAnimationFrame(renderFrame);
+    if (prefersReducedMotion) {
+      renderFrame(performance.now());
+    } else {
+      lightRafRef.current = requestAnimationFrame(renderFrame);
+    }
 
     const ro = new ResizeObserver(() => {
       resize();
@@ -396,6 +635,7 @@ export function InteractiveSpotlight({
     ro.observe(canvas);
 
     return () => {
+      drawStaticFrameRef.current = null;
       ro.disconnect();
       if (lightRafRef.current !== null) {
         cancelAnimationFrame(lightRafRef.current);
@@ -407,16 +647,8 @@ export function InteractiveSpotlight({
   // 触发减少动态效果时的单帧静态同步刷新
   useEffect(() => {
     if (!prefersReducedMotion) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    // ResizeObserver 或下一帧由主循环处理；此处通过轻量定时器触发一帧重绘
     const id = requestAnimationFrame(() => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      const { width, height } = sizeRef.current;
-      if (!lampOn && width > 0 && height > 0) {
-        ctx.clearRect(0, 0, width, height);
-      }
+      drawStaticFrameRef.current?.();
     });
     return () => cancelAnimationFrame(id);
   }, [lampOn, prefersReducedMotion]);
@@ -706,10 +938,10 @@ export function InteractiveSpotlight({
 
   return (
     <>
-      {/* 1. 全舞台丁达尔空气光柱 + 穿光显影浮尘 Canvas */}
+      {/* 1. 全舞台封面光晕 + 声学几何微结构 + 丁达尔空气光柱 Canvas */}
       <canvas
         ref={canvasRef}
-        className="pointer-events-none absolute inset-0 z-0 h-full w-full"
+        className="pointer-events-none absolute inset-0 z-[2] h-full w-full"
         aria-hidden="true"
       />
 

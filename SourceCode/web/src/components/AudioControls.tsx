@@ -156,7 +156,7 @@ export function AudioControls({
               type="button"
               disabled={musicUnavailable}
               onClick={handlePrimaryPlay}
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F6F8] px-5 text-sm font-semibold text-[#07080B] shadow-[0_8px_28px_-8px_rgba(255,255,255,0.45)] transition-all hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none disabled:hover:bg-[#F5F6F8]"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F3EF] px-5 text-sm font-semibold text-[#111010] shadow-[0_8px_28px_-8px_rgba(255,255,255,0.45)] transition-all hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none disabled:hover:bg-[#F5F3EF]"
             >
               {isThisEpisode && isPlaying && !musicUnavailable ? (
                 <>
@@ -250,7 +250,7 @@ export function AudioControls({
                 className="h-9 cursor-pointer rounded-full border border-white/10 bg-white/[0.03] px-3 font-mono-tabular text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/25 focus:border-white/50 focus:outline-none"
               >
                 {PLAYBACK_RATES.map((r) => (
-                  <option key={r} value={r} className="bg-[#0D0F14] text-[#F5F6F8]">
+                  <option key={r} value={r} className="bg-[#161514] text-[#F5F3EF]">
                     {r}x
                   </option>
                 ))}
