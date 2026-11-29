@@ -102,21 +102,39 @@ export function TranscriptView({
 
   const renderSentenceText = (sent: Sentence, isActiveSentence: boolean) => {
     if (isActiveSentence && sent.words && sent.words.length > 0 && activePos.wordIndex >= 0) {
-      return sent.words.map((token, idx) => {
-        const passed = idx <= activePos.wordIndex;
-        return (
-          <span
-            key={`${sent.id}-w-${idx}`}
-            className={
-              passed
-                ? 'text-white transition-colors duration-75'
-                : 'text-[#8E95A4] transition-colors duration-75'
-            }
-          >
-            {token.w}
+      const joinedWords = sent.words.map((token) => token.w).join('');
+      if (joinedWords === sent.text) {
+        return sent.words.map((token, idx) => {
+          const passed = idx <= activePos.wordIndex;
+          return (
+            <span
+              key={`${sent.id}-w-${idx}`}
+              className={
+                passed
+                  ? 'text-white transition-colors duration-75'
+                  : 'text-[#8E95A4] transition-colors duration-75'
+              }
+            >
+              {token.w}
+            </span>
+          );
+        });
+      }
+
+      // Hard fallback: never render corrupted/hallucinated ASR tokens instead of canonical script text
+      const chars = Array.from(sent.text);
+      const ratio = Math.min(1, Math.max(0, (activePos.wordIndex + 1) / sent.words.length));
+      const splitIdx = Math.round(chars.length * ratio);
+      return (
+        <>
+          <span className="text-white transition-colors duration-75">
+            {chars.slice(0, splitIdx).join('')}
           </span>
-        );
-      });
+          <span className="text-[#8E95A4] transition-colors duration-75">
+            {chars.slice(splitIdx).join('')}
+          </span>
+        </>
+      );
     }
     return sent.text;
   };

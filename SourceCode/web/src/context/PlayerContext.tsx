@@ -97,6 +97,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audio.loop = isMusic ? isMusicLoopRef.current : false;
     };
 
+    const flushPendingSeek = () => {
+      if (pendingSeekRef.current === null || audio.readyState < 1) return;
+      const target = pendingSeekRef.current;
+      const limit = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : target;
+      const clamped = Math.max(0, Math.min(target, limit || target));
+      pendingSeekRef.current = null;
+      audio.currentTime = clamped;
+      setCurrentTime(clamped);
+      if (currentEpisodeRef.current) {
+        saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, clamped);
+      }
+    };
+
     const onPlay = () => setIsPlaying(true);
     const onPause = () => {
       setIsPlaying(false);
@@ -116,19 +129,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setIsLoadingAudio(false);
       setAudioError(null);
       applyAudioModeSettings();
-      if (pendingSeekRef.current !== null) {
-        audio.currentTime = pendingSeekRef.current;
-        setCurrentTime(pendingSeekRef.current);
-        pendingSeekRef.current = null;
-      }
+      flushPendingSeek();
     };
     const onLoadedMetadata = () => {
       applyAudioModeSettings();
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
       }
+      flushPendingSeek();
     };
     const onTimeUpdate = () => {
+      if (pendingSeekRef.current !== null) return;
       setCurrentTime(audio.currentTime);
       if (audio.getAttribute('src') && currentEpisodeRef.current) {
         saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, audio.currentTime);
@@ -176,7 +187,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (!isPlaying) return;
     let rafId = 0;
     const tick = () => {
-      if (audioRef.current) {
+      if (audioRef.current && pendingSeekRef.current === null) {
         setCurrentTime(audioRef.current.currentTime);
       }
       rafId = requestAnimationFrame(tick);
@@ -277,7 +288,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               ? audio.duration
               : fallbackDuration;
           const clamped = Math.max(0, Math.min(seekTo, limit || seekTo));
-          audio.currentTime = clamped;
+          if (audio.readyState >= 1) {
+            pendingSeekRef.current = null;
+            audio.currentTime = clamped;
+          } else {
+            pendingSeekRef.current = clamped;
+          }
           setCurrentTime(clamped);
           saveTrackPos(episode.slug, mode, clamped);
         }
@@ -418,7 +434,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (!audio || !ep || !audio.getAttribute('src')) return;
       const limit = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
       const clamped = Math.max(0, Math.min(seconds, limit || seconds));
-      audio.currentTime = clamped;
+      if (audio.readyState >= 1) {
+        pendingSeekRef.current = null;
+        audio.currentTime = clamped;
+      } else {
+        pendingSeekRef.current = clamped;
+      }
       setCurrentTime(clamped);
       saveTrackPos(ep.slug, trackModeRef.current, clamped);
     },

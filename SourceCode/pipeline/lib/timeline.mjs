@@ -1,4 +1,183 @@
 const round3 = (n) => Math.round(n * 1000) / 1000;
+const TOKEN_PATTERN = /[A-Za-z0-9]+|./gu;
+const ALIGNABLE_TOKEN_RE = /[\p{L}\p{N}]/u;
+
+function isAlignableToken(tok) {
+  return ALIGNABLE_TOKEN_RE.test(tok);
+}
+
+function normalizeToken(tok) {
+  return tok.normalize('NFKC').toLowerCase();
+}
+
+/**
+ * Align noisy ASR word tokens back onto exact canonical script sentence text,
+ * dropping hallucinations and corrupted punctuation while keeping monotonic timing.
+ */
+export function alignWordsToSentenceText(
+  sentenceText,
+  rawWords,
+  { start = 0, end = start, sceneOffset = 0 } = {}
+) {
+  if (!Array.isArray(rawWords) || rawWords.length === 0) {
+    return [];
+  }
+
+  const displayTokens = String(sentenceText || '').match(TOKEN_PATTERN) || [];
+  if (displayTokens.length === 0) {
+    return [];
+  }
+
+  const winStart = Number.isFinite(start) ? start : 0;
+  const winEnd = Math.max(winStart, Number.isFinite(end) ? end : winStart);
+
+  const targetItems = [];
+  displayTokens.forEach((tok, dispIdx) => {
+    if (isAlignableToken(tok)) {
+      targetItems.push({ dispIdx, norm: normalizeToken(tok) });
+    }
+  });
+
+  if (targetItems.length === 0) {
+    return displayTokens.map((tok) => ({
+      w: tok,
+      s: round3(sceneOffset + winStart),
+      e: round3(sceneOffset + winStart),
+    }));
+  }
+
+  const asrItems = [];
+  for (const w of rawWords) {
+    const wStart = Number(w?.start);
+    const wEnd = Number(w?.end);
+    if (!Number.isFinite(wStart) || !Number.isFinite(wEnd)) continue;
+    // Skip zero/near-zero-duration tail silence hallucinations emitted by ASR
+    if (wStart >= winEnd - 0.15 && wEnd - wStart <= 0.005) continue;
+
+    const pieces = String(w?.word || '').match(TOKEN_PATTERN) || [];
+    const alignPieces = pieces.filter((piece) => isAlignableToken(piece));
+    if (alignPieces.length === 0) continue;
+
+    const totalChars = alignPieces.reduce((acc, p) => acc + p.length, 0) || alignPieces.length;
+    const span = Math.max(0, wEnd - wStart);
+    let cursorChars = 0;
+
+    for (const piece of alignPieces) {
+      const pStart = wStart + (span * cursorChars) / totalChars;
+      cursorChars += piece.length;
+      const pEnd = wStart + (span * cursorChars) / totalChars;
+      asrItems.push({
+        norm: normalizeToken(piece),
+        start: pStart,
+        end: Math.max(pStart, pEnd),
+      });
+    }
+  }
+
+  const N = targetItems.length;
+  const M = asrItems.length;
+  const dp = Array.from({ length: N + 1 }, () => new Int32Array(M + 1));
+
+  for (let i = N - 1; i >= 0; i -= 1) {
+    const tNorm = targetItems[i].norm;
+    for (let j = M - 1; j >= 0; j -= 1) {
+      if (tNorm === asrItems[j].norm) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+
+  const matched = new Array(N).fill(null);
+  let i = 0;
+  let j = 0;
+  let prevI = -1;
+  let prevJ = -1;
+
+  while (i < N && j < M) {
+    if (targetItems[i].norm === asrItems[j].norm && dp[i][j] === dp[i + 1][j + 1] + 1) {
+      const item = asrItems[j];
+      const nearPrevOrInside =
+        prevJ === -1 || j - prevJ <= i - prevI + 4 || item.start <= winEnd - 0.12;
+      if (item.start <= winEnd + 0.05 && nearPrevOrInside) {
+        matched[i] = { s: item.start, e: item.end };
+        prevI = i;
+        prevJ = j;
+      }
+      i += 1;
+      j += 1;
+    } else if (dp[i][j + 1] >= dp[i + 1][j]) {
+      j += 1;
+    } else {
+      i += 1;
+    }
+  }
+
+  const assigned = new Array(N).fill(null);
+  let lastAssignedEnd = winStart;
+
+  for (let idx = 0; idx < N; idx += 1) {
+    if (!matched[idx]) continue;
+    const clampedS = Math.min(winEnd, Math.max(lastAssignedEnd, matched[idx].s));
+    const clampedE = Math.min(winEnd, Math.max(clampedS, matched[idx].e));
+    assigned[idx] = { s: clampedS, e: clampedE };
+    lastAssignedEnd = clampedE;
+  }
+
+  let segStart = 0;
+  while (segStart < N) {
+    if (assigned[segStart]) {
+      segStart += 1;
+      continue;
+    }
+    let segEnd = segStart;
+    while (segEnd + 1 < N && !assigned[segEnd + 1]) {
+      segEnd += 1;
+    }
+    const leftT = segStart > 0 ? assigned[segStart - 1].e : winStart;
+    let nextMatchedIdx = -1;
+    for (let k = segEnd + 1; k < N; k += 1) {
+      if (assigned[k]) {
+        nextMatchedIdx = k;
+        break;
+      }
+    }
+    const rawRightT = nextMatchedIdx !== -1 ? assigned[nextMatchedIdx].s : winEnd;
+    const rightT = rawRightT < leftT ? leftT : rawRightT;
+    const count = segEnd - segStart + 1;
+
+    for (let offset = 0; offset < count; offset += 1) {
+      const s = leftT + ((rightT - leftT) * offset) / count;
+      const e = leftT + ((rightT - leftT) * (offset + 1)) / count;
+      assigned[segStart + offset] = { s, e };
+    }
+    segStart = segEnd + 1;
+  }
+
+  const tokenTimings = new Array(displayTokens.length);
+  targetItems.forEach((item, targetIdx) => {
+    tokenTimings[item.dispIdx] = assigned[targetIdx];
+  });
+
+  let prevEnd = winStart;
+  return displayTokens.map((tok, dispIdx) => {
+    const t = tokenTimings[dispIdx];
+    if (t) {
+      prevEnd = t.e;
+      return {
+        w: tok,
+        s: round3(sceneOffset + t.s),
+        e: round3(sceneOffset + t.e),
+      };
+    }
+    return {
+      w: tok,
+      s: round3(sceneOffset + prevEnd),
+      e: round3(sceneOffset + prevEnd),
+    };
+  });
+}
 
 /**
  * Build an episode-wide transcript timeline from parsed script scenes and TTS outputs.
@@ -64,27 +243,27 @@ export function buildEpisodeTranscript({
         };
         metaCursor += 1;
 
+        const sentenceText = m.text || expectedText;
         const absStart = round3(sceneOffset + m.start);
         const absEnd = round3(sceneOffset + m.end);
 
-        // Attach word tokens whose midpoint falls within this sentence window
-        const sentenceWords = words
-          .filter((w) => {
-            const mid = (w.start + w.end) / 2;
-            return mid >= m.start - 0.15 && mid <= m.end + 0.15;
-          })
-          .map((w) => ({
-            w: w.word,
-            s: round3(sceneOffset + w.start),
-            e: round3(sceneOffset + w.end),
-          }));
+        // Attach word tokens whose midpoint falls within this sentence window, aligned back to script text
+        const rawSentenceWords = words.filter((w) => {
+          const mid = (w.start + w.end) / 2;
+          return mid >= m.start - 0.15 && mid <= m.end + 0.15;
+        });
+        const sentenceWords = alignWordsToSentenceText(sentenceText, rawSentenceWords, {
+          start: m.start,
+          end: m.end,
+          sceneOffset,
+        });
 
         totalSentences += 1;
         totalWords += sentenceWords.length;
 
         const entry = {
           id: `${paraId}-${String(i + 1).padStart(2, '0')}`,
-          text: m.text || expectedText,
+          text: sentenceText,
           start: absStart,
           end: absEnd,
         };
@@ -108,13 +287,27 @@ export function buildEpisodeTranscript({
           const m = meta[metaCursor];
           const absStart = round3(sceneOffset + m.start);
           const absEnd = round3(sceneOffset + m.end);
+          const rawSentenceWords = words.filter((w) => {
+            const mid = (w.start + w.end) / 2;
+            return mid >= m.start - 0.15 && mid <= m.end + 0.15;
+          });
+          const sentenceWords = alignWordsToSentenceText(m.text, rawSentenceWords, {
+            start: m.start,
+            end: m.end,
+            sceneOffset,
+          });
           totalSentences += 1;
-          lastPara.sentences.push({
+          totalWords += sentenceWords.length;
+          const entry = {
             id: `${lastPara.id}-${String(lastPara.sentences.length + 1).padStart(2, '0')}`,
             text: m.text,
             start: absStart,
             end: absEnd,
-          });
+          };
+          if (sentenceWords.length > 0) {
+            entry.words = sentenceWords;
+          }
+          lastPara.sentences.push(entry);
           metaCursor += 1;
         }
       }

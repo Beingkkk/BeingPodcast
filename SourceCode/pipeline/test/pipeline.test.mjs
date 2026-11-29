@@ -13,7 +13,7 @@ import {
   parsePodcastScript,
   splitSentences,
 } from '../lib/script-parser.mjs';
-import { buildEpisodeTranscript } from '../lib/timeline.mjs';
+import { alignWordsToSentenceText, buildEpisodeTranscript } from '../lib/timeline.mjs';
 import { readWavDurationSec, writePcmWav } from '../lib/wav-utils.mjs';
 import { buildCatalogEpisode } from '../sync-site.mjs';
 
@@ -135,11 +135,72 @@ test('buildEpisodeTranscript computes cumulative chapter, sentence, and word off
   assert.equal(res.totalDurationSec, 15.5);
   assert.equal(res.chaptersCount, 2);
   assert.equal(res.sentenceCount, 3);
-  assert.equal(res.wordCount, 3);
+  assert.equal(res.wordCount, 15);
   assert.equal(res.transcript.chapters[0].start, 2.0);
   assert.equal(res.transcript.chapters[1].start, 8.5);
   assert.equal(res.transcript.chapters[1].paragraphs[0].sentences[0].start, 8.7);
   assert.equal(res.transcript.chapters[1].paragraphs[0].sentences[0].words[0].s, 8.7);
+  for (const ch of res.transcript.chapters) {
+    for (const p of ch.paragraphs) {
+      for (const s of p.sentences) {
+        assert.equal(s.words.map((w) => w.w).join(''), s.text);
+      }
+    }
+  }
+});
+
+test('alignWordsToSentenceText strips Whisper hallucinations, corrupted punctuation, and preserves monotonic timing', () => {
+  const sent1 = '这里的「快」，不只是能力又提高了多少。';
+  const raw1 = [
+    { word: '这里', start: 1.0, end: 1.3 },
+    { word: '的', start: 1.3, end: 1.4 },
+    { word: '快，', start: 1.4, end: 1.7 },
+    { word: 'Ｂ', start: 1.7, end: 1.8 },
+    { word: '不只是', start: 1.9, end: 2.3 },
+    { word: '能力', start: 2.3, end: 2.6 },
+    { word: '又', start: 2.6, end: 2.75 },
+    { word: '提高', start: 2.75, end: 3.1 },
+    { word: '了', start: 3.1, end: 3.2 },
+    { word: '多少，', start: 3.2, end: 3.6 },
+    { word: '明', start: 3.6, end: 3.6 },
+    { word: '镜', start: 3.6, end: 3.6 },
+    { word: '需要', start: 3.6, end: 3.62 },
+    { word: '您的支持', start: 3.62, end: 3.65 },
+  ];
+  const aligned1 = alignWordsToSentenceText(sent1, raw1, {
+    start: 1.0,
+    end: 3.7,
+    sceneOffset: 5.0,
+  });
+  assert.equal(aligned1.map((t) => t.w).join(''), sent1);
+  let prev = 5.0;
+  for (const tok of aligned1) {
+    assert.ok(tok.s >= prev - 1e-6 && tok.e >= tok.s && tok.e <= 8.7 + 1e-6);
+    prev = tok.s;
+  }
+
+  const sent2 = '我做现在这些事情，确实有乐趣。';
+  const raw2 = [
+    { word: '我说', start: 10.0, end: 10.4 },
+    { word: '现在', start: 10.4, end: 10.8 },
+    { word: '这些', start: 10.8, end: 11.2 },
+    { word: '事情﹌', start: 11.2, end: 11.7 },
+    { word: '确实', start: 11.8, end: 12.2 },
+    { word: '有', start: 12.2, end: 12.4 },
+    { word: '乐趣，', start: 12.4, end: 12.9 },
+    { word: '优优独播剧场', start: 12.95, end: 13.0 },
+  ];
+  const aligned2 = alignWordsToSentenceText(sent2, raw2, {
+    start: 10.0,
+    end: 13.0,
+    sceneOffset: 0,
+  });
+  assert.equal(aligned2.map((t) => t.w).join(''), sent2);
+  let prev2 = 10.0;
+  for (const tok of aligned2) {
+    assert.ok(tok.s >= prev2 - 1e-6 && tok.e >= tok.s && tok.e <= 13.0 + 1e-6);
+    prev2 = tok.s;
+  }
 });
 
 test('writePcmWav and readWavDurationSec roundtrip matches exact sample duration', () => {
