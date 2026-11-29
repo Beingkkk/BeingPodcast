@@ -10,7 +10,7 @@ import {
   Waveform,
 } from '@phosphor-icons/react';
 import type React from 'react';
-import { PLAYBACK_RATES, usePlayer } from '../context/PlayerContext';
+import { ENABLE_COMPANION_MUSIC, PLAYBACK_RATES, usePlayer } from '../context/PlayerContext';
 import { formatTime } from '../lib/media';
 import type { Chapter, EpisodeItem } from '../types/podcast';
 import { AcousticParticleField } from './AcousticParticleField';
@@ -53,7 +53,7 @@ export function AudioControls({
   } = usePlayer();
 
   const isThisEpisode = currentEpisode?.slug === episode.slug;
-  const isMusicMode = isThisEpisode && trackMode === 'music';
+  const isMusicMode = ENABLE_COMPANION_MUSIC && isThisEpisode && trackMode === 'music';
   const hasPlayableMusic = Boolean(episode.themeSong?.audioUrl);
   const musicUnavailable = isMusicMode && !hasPlayableMusic;
 
@@ -182,46 +182,47 @@ export function AudioControls({
             </button>
 
             {/* 方案 1A：主控条内双态声道切换钮 */}
-            {!isMusicMode ? (
-              <button
-                type="button"
-                onClick={() =>
-                  switchTrackMode('music', { episode, autoplay: hasPlayableMusic })
-                }
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.03] px-3.5 text-xs font-medium text-[#DCE3EE] transition-colors hover:border-white/35 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
-                aria-label="切换至同情绪音乐"
-              >
-                <MusicNotes size={14} weight="bold" />
-                <span>同情绪音乐</span>
-                {episode.themeSong?.title && (
-                  <span className="hidden max-w-[140px] truncate text-[#9AA3B5] sm:inline">
-                    · {episode.themeSong.title}
-                  </span>
-                )}
-              </button>
-            ) : (
-              <div
-                role="group"
-                aria-label="声道切换"
-                className="inline-flex h-9 items-center rounded-full border border-white/15 bg-white/[0.03] p-0.5 text-xs"
-              >
+            {ENABLE_COMPANION_MUSIC &&
+              (!isMusicMode ? (
                 <button
                   type="button"
-                  onClick={() => switchTrackMode('narration', { episode })}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-medium text-[#9AA3B5] transition-colors hover:text-white"
+                  onClick={() =>
+                    switchTrackMode('music', { episode, autoplay: hasPlayableMusic })
+                  }
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.03] px-3.5 text-xs font-medium text-[#DCE3EE] transition-colors hover:border-white/35 hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+                  aria-label="切换至同情绪音乐"
                 >
-                  <Waveform size={13} weight="bold" />
-                  <span>朗读</span>
+                  <MusicNotes size={14} weight="bold" />
+                  <span>同情绪音乐</span>
+                  {episode.themeSong?.title && (
+                    <span className="hidden max-w-[140px] truncate text-[#9AA3B5] sm:inline">
+                      · {episode.themeSong.title}
+                    </span>
+                  )}
                 </button>
-                <span
-                  aria-current="true"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.14] px-3 font-medium text-white"
+              ) : (
+                <div
+                  role="group"
+                  aria-label="声道切换"
+                  className="inline-flex h-9 items-center rounded-full border border-white/15 bg-white/[0.03] p-0.5 text-xs"
                 >
-                  <MusicNotes size={13} weight="fill" />
-                  <span>音乐</span>
-                </span>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => switchTrackMode('narration', { episode })}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-medium text-[#9AA3B5] transition-colors hover:text-white"
+                  >
+                    <Waveform size={13} weight="bold" />
+                    <span>朗读</span>
+                  </button>
+                  <span
+                    aria-current="true"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.14] px-3 font-medium text-white"
+                  >
+                    <MusicNotes size={13} weight="fill" />
+                    <span>音乐</span>
+                  </span>
+                </div>
+              ))}
           </div>
 
           <div className="flex items-center gap-2">

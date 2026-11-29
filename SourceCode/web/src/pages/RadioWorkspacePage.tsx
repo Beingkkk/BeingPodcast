@@ -10,7 +10,7 @@ import { Header } from '../components/Header';
 import { InteractiveSpotlight, type BeamFocusState } from '../components/InteractiveSpotlight';
 import { LyricsView } from '../components/LyricsView';
 import { TranscriptView } from '../components/TranscriptView';
-import { usePlayer } from '../context/PlayerContext';
+import { ENABLE_COMPANION_MUSIC, usePlayer } from '../context/PlayerContext';
 import { useCatalog } from '../hooks/useCatalog';
 import {
   findActivePosition,
@@ -150,7 +150,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   const isThisEpisodePlayingObj = Boolean(
     activeEpisode && currentEpisode?.slug === activeEpisode.slug
   );
-  const isMusicMode = isThisEpisodePlayingObj && trackMode === 'music';
+  const isMusicMode = ENABLE_COMPANION_MUSIC && isThisEpisodePlayingObj && trackMode === 'music';
   const hasPlayableMusic = Boolean(activeEpisode?.themeSong?.audioUrl);
 
   useEffect(() => {
@@ -319,7 +319,11 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                   }`}
                 />
                 <span>
-                  {isPlaying ? (trackMode === 'music' ? 'ON AIR · MUSIC' : 'ON AIR') : 'STANDBY'}
+                  {isPlaying
+                    ? ENABLE_COMPANION_MUSIC && trackMode === 'music'
+                      ? 'ON AIR · MUSIC'
+                      : 'ON AIR'
+                    : 'STANDBY'}
                 </span>
               </span>
 

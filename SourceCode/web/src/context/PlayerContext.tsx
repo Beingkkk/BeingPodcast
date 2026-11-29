@@ -3,6 +3,7 @@ import { resolveMediaUrl } from '../lib/media';
 import type { EpisodeItem } from '../types/podcast';
 
 export const PLAYBACK_RATES = [0.8, 1, 1.25, 1.5, 2] as const;
+export const ENABLE_COMPANION_MUSIC: boolean = false;
 export type TrackMode = 'narration' | 'music';
 
 interface SavedTrackPositions {
@@ -341,6 +342,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const switchTrackMode = useCallback(
     (targetMode: TrackMode, options?: SwitchTrackOptions) => {
+      if (!ENABLE_COMPANION_MUSIC && targetMode === 'music') return;
       const targetEpisode = options?.episode || currentEpisodeRef.current;
       if (!targetEpisode) return;
 
