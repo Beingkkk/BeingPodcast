@@ -88,7 +88,16 @@ node "C:/Users/PC/.agents/skills/gemini-aigc/scripts/gemini-music.mjs" \
   --label bgm --out-dir SourceCode/episodes/ep-03-your-topic/assets
 ```
 
-3. 配套音乐（可选，由用户级 Skill `suno-music` 生成并归档至 `episodes/<slug>/assets/theme-song.{mp3,m4a}` 与 `theme-song.json`）。
+3. 配套音乐（可选）：由用户级 Skill `suno-music` 生成并试听定稿，随后默认通过 WASAPI 系统回环录音归档，不走下载或官网导出。录音期间避免播放其他音视频或系统提示音。
+
+```bash
+node "C:/Users/PC/.agents/skills/suno-music/scripts/suno-record.mjs" \
+  --clip "https://suno.com/song/<clip-uuid>" \
+  --out-dir SourceCode/episodes/ep-03-your-topic/assets \
+  --name theme-song
+```
+
+产物为 `assets/theme-song.mp3` 与 `theme-song.json`，自动完成首尾静音裁切、非静音检查与 MP3 完整解码校验。
 
 ## 第 5 步：混音并生成对齐时间轴
 
@@ -105,7 +114,7 @@ node SourceCode/pipeline/sync-site.mjs
 pnpm --dir SourceCode/web dev
 ```
 
-检查单集播放、电磁波音轨动效、连续文稿跟随与点击跳转、手机竖屏抽屉与专栏筛选无误后，再经确认执行部署：
+检查单集播放、「同情绪音乐」切换与歌词展示、单曲循环、暂停及切回朗读、朗读粒子与音乐频谱双模式动效、连续文稿跟随与点击跳转、手机竖屏抽屉与专栏筛选无误后，再经确认执行部署：
 
 ```bash
 node SourceCode/pipeline/deploy.mjs

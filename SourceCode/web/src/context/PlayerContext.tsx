@@ -3,7 +3,7 @@ import { resolveMediaUrl } from '../lib/media';
 import type { EpisodeItem } from '../types/podcast';
 
 export const PLAYBACK_RATES = [0.8, 1, 1.25, 1.5, 2] as const;
-export const ENABLE_COMPANION_MUSIC: boolean = false;
+export const ENABLE_COMPANION_MUSIC: boolean = true;
 export type TrackMode = 'narration' | 'music';
 
 interface SavedTrackPositions {

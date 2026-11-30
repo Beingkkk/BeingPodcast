@@ -13,7 +13,7 @@ Being 的个人声音播客生产管线与静态官网仓库：把飞书长文�
   - `site.json`：站名、副标题、域名与 Cloudflare 项目配置（`being-podcast` / `podcast.being.net.ai`）。
   - `columns.json`：专栏定义（`human-society`「人机之间」、`tech-philosophy`「技术之思」），增改专栏只改此文件。
 - `SourceCode/episodes/<slug>/`：单集生产目录（`source/`、`script.md`、`episode.json`、`tts/`、`assets/`、`dist/`）。
-- `SourceCode/pipeline/`：Node ESM 生产管线，复用全局技能 `feishu-wiki`、`being-tts`、`gemini-aigc`、`cloudflare-deploy`。
+- `SourceCode/pipeline/`：Node ESM 生产管线，复用全局技能 `feishu-wiki`、`being-tts`、`gemini-aigc`、`suno-music`、`cloudflare-deploy`。
 - `SourceCode/web/`：Vite + React + TypeScript + Tailwind v4 官网源码。
 
 ## 单集生产 6 步流
@@ -21,7 +21,7 @@ Being 的个人声音播客生产管线与静态官网仓库：把飞书长文�
 1. **拉飞书原稿或传入本地正文**：`node SourceCode/pipeline/pull-feishu.mjs <飞书链接> --slug <slug> --column <human-society|tech-philosophy>`（或直接 `prepare-script.mjs --from <file>` 免飞书拉取与免分场输入）。
 2. **自动生成连续口播稿与自检**：`node SourceCode/pipeline/prepare-script.mjs --slug <slug>` → 仅在提示代码/表格时微调 → `--check` 校验。
 3. **克隆音色与对齐**：`node SourceCode/pipeline/run-tts.mjs --slug <slug>`（调用 `being-tts` 的 `clone.py` → `align.py` → `verify.py`）。
-4. **生成封面与 BGM**：按 `gemini-aigc` 铁律先确认费用与参数，再调用 `gemini-image.mjs` / `gemini-music.mjs` 落盘到 `episodes/<slug>/assets/`。
+4. **生成封面、BGM 与配套音乐**：按 `gemini-aigc` 铁律先确认费用与参数，再调用 `gemini-image.mjs` / `gemini-music.mjs` 落盘到 `episodes/<slug>/assets/`；Suno 配套音乐定稿后默认用 `suno-music` 的 `suno-record.mjs` 通过 WASAPI 回环录音，不走下载或官网导出。
 5. **混音与时间轴合成**：`node SourceCode/pipeline/mix-episode.mjs --slug <slug>`（生成 `dist/audio.mp3` 与 `dist/transcript.json`）。
 6. **同步站点并验证**：`node SourceCode/pipeline/sync-site.mjs`，本地预览确认后按需部署。
 

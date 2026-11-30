@@ -87,7 +87,7 @@ export function AudioControls({
 
   return (
     <div className="space-y-3">
-      {/* 盲听态下保持 3D 粒子星尘完全亮起 */}
+      {/* 动效随朗读 / 音乐声道切换，盲听态保持完整亮度 */}
       <AcousticParticleField
         isPlaying={isThisEpisode && isPlaying && !musicUnavailable}
         progressPct={progressPct}

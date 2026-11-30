@@ -20,5 +20,6 @@ Thumbs.db
 .b_workflow/node_modules/
 
 .wrangler/
+.tmp/
 SourceCode/episodes/*/dist/*.wav
 SourceCode/episodes/*/dist/*.mp3

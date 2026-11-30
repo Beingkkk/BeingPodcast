@@ -8,9 +8,9 @@
   - `feishu-wiki`：拉取飞书知识库文章与插图（同时支持 `prepare-script.mjs --from <file>` 直接传入本地原文）。
   - `being-tts`：默认基于本地 `Qwen3-TTS-12Hz-1.7B-Base` 逐句合成 Being 音色，并用 `faster-whisper` 生成词级时间轴；`clone_indextts_colab.py` 保留官方 Colab CLI 上的 `IndexTTS-2.5` 实验入口，但 2026-11-30 同稿试听未通过 Being 的音色与播客气氛验收，不用于正式单集。支持通过 `build-slogans.mjs` 一次合成并复用全站片头/片尾 Slogan 母版；长文章由 `buildContinuousScript()` 内部自动透明切块，对作者无感。
   - `gemini-aigc`：生成 1:1 单集封面与契合情绪的纯音乐 BGM（生成前先确认费用与参数）。
-  - `suno-music`（用户级 Skill）：创作并归档单集配套音乐 `theme-song.{mp3,m4a}` 与 `theme-song.json`，经 `mix-episode.mjs` 统一转码为 `dist/theme-song.mp3` 并透出到 `catalog.json`。
+  - `suno-music`（用户级 Skill）：创作单集配套音乐，定稿后默认通过 Windows WASAPI 系统回环录音归档 `theme-song.mp3` 与 `theme-song.json`（不依赖下载或官网导出），经 `mix-episode.mjs` 统一打包为 `dist/theme-song.mp3` 并透出到 `catalog.json`。
   - `cloudflare-deploy`：将 `SourceCode/web/dist` 发布到独立 Cloudflare Pages 项目 `being-podcast`。
-- **展示侧（`SourceCode/web/`）**：纯白黑白暗房风的一页式纯静态单页应用（桌面端取消横贯顶栏，左栏设放大电台铭牌 + 专栏/文章列表，右侧搭载无灯具自由丁达尔空气光柱与穿光显影浮尘、物理弹簧拉绳盲听开关、3D 声场粒子光幕与霞鹜文楷通透连续文稿；支持同一单集在「文章朗读 / 同情绪音乐」双声道间切换并独立记忆进度、音乐态提供 `歌词 / 原文` 舞台切换、无本地音乐音频时直接以原生暗房提示「这个节目暂没有音乐表达」；切换单集默认静默预加载，不自动播放；手机竖屏通过轻量浮栏呼出抽屉式节目单），读取 `/data/catalog.json` 与每集的 `/media/<slug>/transcript.json` 实现连续文稿实时跟踪、点击跳播与检索。
+- **展示侧（`SourceCode/web/`）**：纯白黑白暗房风的一页式纯静态单页应用（桌面端取消横贯顶栏，左栏设放大电台铭牌 + 专栏/文章列表，右侧搭载无灯具自由丁达尔空气光柱与穿光显影浮尘、物理弹簧拉绳盲听开关、朗读 3D 声场粒子光幕、音乐对称频谱光带与霞鹜文楷通透连续文稿；支持同一单集在「文章朗读 / 同情绪音乐」双声道间切换并独立记忆进度、音乐态提供 `歌词 / 原文` 舞台切换、无本地音乐音频时直接以原生暗房提示「这个节目暂没有音乐表达」；切换单集默认静默预加载，不自动播放；手机竖屏通过轻量浮栏呼出抽屉式节目单），读取 `/data/catalog.json` 与每集的 `/media/<slug>/transcript.json` 实现连续文稿实时跟踪、点击跳播与检索。
 
 ## 2. 数据契约
 
