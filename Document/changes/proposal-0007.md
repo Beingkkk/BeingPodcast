@@ -74,13 +74,42 @@ human_verify:
         status: fail
         note: 原因
 result:
-  proposal-status: { status: "PROPOSED", choice: "PROPOSED", note: "", by: machine }
-  archive-completed: { status: pending, choice: "", note: "", by: machine }
-  proposal-exists: { status: pending, choice: "", note: "", by: machine }
-  regression: { status: pending, choice: "", note: "", by: machine }
-  code-review-passed: { status: pending, choice: "", note: "", by: machine }
-  committed: { status: pending, choice: "", note: "", by: machine }
-  proposal-approved: { status: pending, choice: "", note: "", by: "" }
+  proposal-status:
+    status: APPROVED
+    choice: APPROVED
+    note: ""
+    by: machine
+  archive-completed:
+    status: pending
+    choice: ""
+    note: ""
+    by: machine
+  proposal-exists:
+    status: pass
+    choice: passed
+    note: ""
+    by: machine
+  regression:
+    status: pass
+    choice: passed
+    note: ""
+    by: machine
+  code-review-passed:
+    status: pass
+    choice: passed
+    note: ""
+    by: machine
+  committed:
+    status: fail
+    choice: failed
+    note: "warning: in the working copy of 'Document/changes/proposal-0007.md', LF will be replaced by CRLF the next time Git touches it"
+    by: machine
+  proposal-approved:
+    status: pass
+    choice: pa-approve
+    note: Being 批准并立即实施
+    by: user
+    choice_text: 批准并立即实施
 ```
 
 <!-- END_BWF_STATE -->
