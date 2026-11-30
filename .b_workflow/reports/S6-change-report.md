@@ -36,9 +36,16 @@
   4. [pipeline.test.mjs](../../SourceCode/pipeline/test/pipeline.test.mjs)：补充 Whisper 幻觉剔除、乱码标点还原与单调时间戳回归用例，17 / 17 全绿。
 - **只读自审**：已核对全部改动 diff 与构建产物，无阻塞问题，不涉及 design / 契约修改。
 
+## Type-C 验收反馈留痕（2026-11-30）
+
+- **验收结论**：Being 否决 IndexTTS-2.5 同稿样本，原因是音色不像本人、气氛不适合播客；不进入正式单集，不替换 Qwen，不继续消耗 Colab CCU 换 seed。
+- **处理**：IndexTTS 入口与文档仅保留为实验能力；按 Being 选择回到本地 Qwen，以相同文稿、`--target-rate 0` 生成自然语速对照样本 `Document/research/qwen-podcast-natural/S01.wav`。
+- **验证**：Qwen 样本 27.8 秒、3 句；词级对齐生成 115 个节点，ASR 覆盖率 100%。音色与播客感仍待 Being 试听，不以 ASR 结果代替价值验收。
+- **只读自审**：本轮仅同步技能说明、操作文档与验收记录，未改代码、设计或数据契约，无阻塞问题。
+
 ## 下一步
 
-推进至 `S5`，由 Being 试听 IndexTTS 样本并决定是否在实际单集中选用；未选中时继续保持 Qwen 默认链。
+推进至 `S5`，由 Being 试听 Qwen 同稿自然语速样本；未通过前不修改 Qwen 默认参数。
 
 <!-- BEGIN_BWF_STATE -->
 

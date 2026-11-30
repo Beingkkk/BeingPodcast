@@ -58,7 +58,7 @@ node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic
 node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic --scenes 2 --seed 20240901
 ```
 
-如需对比第二引擎，可显式使用 Colab 上的 `IndexTTS-2.5`（不改变默认 Qwen 链）：
+Colab 上的 `IndexTTS-2.5` 仅保留为实验入口：2026-11-30 Being 同稿试听认为音色不像本人、气氛不适合播客，已否决用于正式单集。以下命令仅供复现实验，不改变默认 Qwen 链：
 
 ```bash
 python "C:/Users/PC/.agents/skills/being-tts/scripts/clone_indextts_colab.py" \
