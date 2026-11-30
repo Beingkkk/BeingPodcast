@@ -1,0 +1,17 @@
+{
+  "model": "IndexTeam/IndexTTS-2.5",
+  "engine_entry": "being-tts/scripts/clone_indextts_colab.py",
+  "job_id": "colab-b71c9f2b45d8489a",
+  "sample_rate": 22050,
+  "channels": 1,
+  "duration_seconds": 30.859,
+  "rms": 0.165563,
+  "peak": 0.848389,
+  "seed": 20240822,
+  "duration_factor": 1.0,
+  "elapsed_seconds": 173.106,
+  "asr_coverage": 1.0,
+  "asr_model": "small",
+  "audio_sha256": "470591beb50b31362cf0aec76c918d7ced9d6d78fdd023e7a50b9bb25c3413ed",
+  "text": "你好，我是 Being。过去一年里，我一直在一线实践 AI Coding，也越来越确定：真正重要的，不是让 Agent 多写几行代码，而是建立一套可以验证、可以复盘、可以持续迭代的开发流程。到了 2026 年，工具仍然变化很快，但一个独立开发者最稀缺的能力，依然是判断什么问题值得解决，以及怎样把一次偶然的成功，变成稳定可靠的交付。"
+}

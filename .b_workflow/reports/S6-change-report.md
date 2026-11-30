@@ -43,7 +43,12 @@
 ```yaml
 verify: []
 human_verify: []
-result: {}
+result:
+  proposal-approved:
+    status: pending
+    choice: pa-approve
+    note: ""
+    by: user
 ```
 
 <!-- END_BWF_STATE -->

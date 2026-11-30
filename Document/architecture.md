@@ -6,7 +6,7 @@
 
 - **生产侧（`SourceCode/pipeline/`）**：纯 Node ESM 脚本，串联本机已配置的四个全局技能：
   - `feishu-wiki`：拉取飞书知识库文章与插图（同时支持 `prepare-script.mjs --from <file>` 直接传入本地原文）。
-  - `being-tts`：基于 `Qwen3-TTS-12Hz-1.7B-Base` 逐句合成 Being 音色，并用 `faster-whisper` 生成词级时间轴；支持通过 `build-slogans.mjs` 一次合成并复用全站片头/片尾 Slogan 母版；长文章由 `buildContinuousScript()` 内部自动透明切块，对作者无感。
+  - `being-tts`：默认基于本地 `Qwen3-TTS-12Hz-1.7B-Base` 逐句合成 Being 音色，并用 `faster-whisper` 生成词级时间轴；也可通过 `clone_indextts_colab.py` 显式选择官方 Colab CLI 上的 `IndexTTS-2.5` 第二引擎，输出相同的分场 WAV 与逐句元数据，对齐和验证链不变。支持通过 `build-slogans.mjs` 一次合成并复用全站片头/片尾 Slogan 母版；长文章由 `buildContinuousScript()` 内部自动透明切块，对作者无感。
   - `gemini-aigc`：生成 1:1 单集封面与契合情绪的纯音乐 BGM（生成前先确认费用与参数）。
   - `suno-music`（用户级 Skill）：创作并归档单集配套音乐 `theme-song.{mp3,m4a}` 与 `theme-song.json`，经 `mix-episode.mjs` 统一转码为 `dist/theme-song.mp3` 并透出到 `catalog.json`。
   - `cloudflare-deploy`：将 `SourceCode/web/dist` 发布到独立 Cloudflare Pages 项目 `being-podcast`。

@@ -58,6 +58,16 @@ node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic
 node SourceCode/pipeline/run-tts.mjs --slug ep-03-your-topic --scenes 2 --seed 20240901
 ```
 
+如需对比第二引擎，可显式使用 Colab 上的 `IndexTTS-2.5`（不改变默认 Qwen 链）：
+
+```bash
+python "C:/Users/PC/.agents/skills/being-tts/scripts/clone_indextts_colab.py" \
+  --script SourceCode/episodes/ep-03-your-topic/script.md \
+  --out-dir SourceCode/episodes/ep-03-your-topic/tts
+```
+
+此入口依赖 `colab-executor` 的官方 CLI 认证，会上传口播稿结构化文本与 Being 参考音频；首次下载模型约 5.5 GB，执行前后检查 CCU 余额。随后按 `being-tts` 文档运行 `align.py` 与 `verify.py`，再进入混音。模型使用 bilibili Model Use License Agreement，主观音色以试听为准。
+
 ## 第 4 步：生成单集封面、纯音乐 BGM 与配套音乐（先确认预算）
 
 1. 封面（1:1，建议先 `1K` 选构图，定稿放到 `episodes/<slug>/assets/cover.png`）：
