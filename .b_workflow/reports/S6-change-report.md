@@ -82,9 +82,9 @@ review-verdict: pass
 
 ## 前端变更实施记录（2026-12-01）
 
-- [proposal-0008](../../Document/changes/proposal-0008.md) 已由 Being 批准。实施结果及验收约定见 [设计基线](../../Document/design-note.md)。
+- [proposal-0008](../../Document/archive/proposal-0008-20261201-merged.md) 已由 Being 批准并归档。实施结果及验收约定见 [设计基线](../../Document/design-note.md)。
 - 提案存在、回归测试和代码审查门禁通过。浏览器验证覆盖五档视口，实际验证记录见提案「代码审查」。
-- 提案状态为 `APPROVED`。S6 的提交验证及归档仍待 Git 提交授权。
+- 提交验证通过，提案状态为 `ARCHIVED`。
 
 ## Type-C 小窗口样式修复（2026-12-01）
 
