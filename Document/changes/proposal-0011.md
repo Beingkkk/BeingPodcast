@@ -90,7 +90,7 @@ result:
   committed:
     status: fail
     choice: failed
-    note: "warning: in the working copy of '.b_workflow/state.yaml', LF will be replaced by CRLF the next time Git touches it"
+    note: "warning: in the working copy of 'Document/changes/proposal-0011.md', LF will be replaced by CRLF the next time Git touches it"
     by: machine
   proposal-approved:
     status: pass
