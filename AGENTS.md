@@ -30,6 +30,7 @@ Being 的个人声音播客生产管线与静态官网仓库：把飞书长文�
 ```bash
 node --test SourceCode/pipeline/test/pipeline.test.mjs
 node SourceCode/pipeline/generate-demo.mjs && node SourceCode/pipeline/sync-site.mjs
+pnpm --dir SourceCode/web run test:e2e
 pnpm --dir SourceCode/web exec tsc --noEmit && pnpm --dir SourceCode/web run build
 ```
 

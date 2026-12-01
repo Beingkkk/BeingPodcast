@@ -232,12 +232,15 @@ export function TranscriptView({
         className="relative flex-1 overflow-y-auto pt-5 pb-10 pr-1 studio-scroll"
       >
         <div
-          className={`max-w-[66ch] font-editorial text-[17px] leading-[2.08] tracking-[0.035em] transition-colors duration-500 sm:text-[17.5px] ${
+          className={`max-w-[66ch] font-editorial text-[17px] leading-[2.08] tracking-normal transition-colors duration-500 sm:text-[17.5px] ${
             lampOn ? 'text-[#CCCAC6]' : 'text-white/[0.15]'
           }`}
         >
           {continuousParagraphs.map((para) => (
-            <p key={para.id} className={para.continuesPrevious ? 'mt-1' : '[&:not(:first-child)]:mt-6'}>
+            <p
+              key={para.id}
+              className={`indent-[2em] ${para.continuesPrevious ? 'mt-1' : '[&:not(:first-child)]:mt-6'}`}
+            >
               {para.sentences.map((sent) => {
                 const isActive = activePos.sentenceId === sent.id;
                 const isMatch = matchIds.has(sent.id);
@@ -262,11 +265,11 @@ export function TranscriptView({
                       }
                     }}
                     title={`点击跳播至 ${formatTime(sent.start)}`}
-                    className={`mr-1 inline cursor-pointer rounded-sm px-1.5 py-0.5 transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-white/40 ${
+                    className={`inline cursor-pointer rounded-sm py-0.5 transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-white/40 ${
                       isActive
                         ? lampOn
-                          ? 'border-l-2 border-white bg-white/[0.07] font-medium text-white'
-                          : 'border-l-2 border-white/80 bg-white/[0.045] font-medium text-white/95'
+                          ? 'bg-white/[0.07] text-white'
+                          : 'bg-white/[0.045] text-white/95'
                         : isMatch
                           ? 'bg-white/20 text-white'
                           : lampOn

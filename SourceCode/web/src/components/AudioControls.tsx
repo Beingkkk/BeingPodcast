@@ -58,6 +58,11 @@ export function AudioControls({
   const musicUnavailable = isMusicMode && !hasPlayableMusic;
 
   const displayTime = isThisEpisode && !musicUnavailable ? currentTime : 0;
+  const primaryPlayLabel = isThisEpisode && isPlaying && !musicUnavailable
+    ? '暂停'
+    : isThisEpisode && displayTime > 0
+      ? '继续'
+      : '播放';
   const total = musicUnavailable
     ? 0
     : (isThisEpisode && duration > 0
@@ -105,7 +110,7 @@ export function AudioControls({
         className="sticky bottom-0 z-[25] order-last -mr-9 shrink-0 border-t border-white/10 bg-[#141313]/90 backdrop-blur-md sm:-mr-6 lg:static lg:order-none lg:mr-0 lg:border-0 lg:bg-transparent lg:backdrop-blur-none"
       >
         <div
-          className={`mx-auto w-full max-w-4xl space-y-2 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-opacity duration-500 sm:px-9 lg:space-y-3 lg:px-12 lg:pt-3 lg:pb-4 ${
+          className={`mx-auto w-full max-w-4xl space-y-1.5 px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-opacity duration-500 sm:px-9 lg:space-y-3 lg:px-12 lg:pt-3 lg:pb-4 ${
             lampOn ? 'opacity-100' : 'opacity-30 hover:opacity-100 focus-within:opacity-100'
           }`}
         >
@@ -150,13 +155,13 @@ export function AudioControls({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div data-testid="playback-actions" className="flex flex-nowrap items-center justify-between gap-1 sm:gap-2">
+            <div className="flex flex-nowrap items-center gap-1 sm:gap-2">
               <button
                 type="button"
                 disabled={musicUnavailable}
                 onClick={() => (isThisEpisode ? seekDelta(-15) : handleSeek(0))}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-white/10 disabled:hover:bg-white/[0.03] disabled:hover:text-[#C9CDD6]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-white/10 disabled:hover:bg-white/[0.03] disabled:hover:text-[#C9CDD6]"
                 aria-label="后退 15 秒"
               >
                 <Rewind size={15} weight="bold" />
@@ -166,26 +171,22 @@ export function AudioControls({
                 type="button"
                 disabled={musicUnavailable}
                 onClick={handlePrimaryPlay}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F3EF] px-3 text-sm font-semibold text-[#111010] shadow-[0_8px_28px_-8px_rgba(255,255,255,0.45)] transition-all hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none disabled:hover:bg-[#F5F3EF] sm:px-5"
+                aria-label={primaryPlayLabel}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full bg-[#F5F3EF] text-sm font-semibold text-[#111010] shadow-[0_8px_28px_-8px_rgba(255,255,255,0.45)] transition-all hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none disabled:hover:bg-[#F5F3EF] sm:h-10 sm:w-auto sm:px-5"
               >
                 {isThisEpisode && isPlaying && !musicUnavailable ? (
-                  <>
-                    <Pause size={15} weight="fill" />
-                    <span>暂停</span>
-                  </>
+                  <Pause size={15} weight="fill" />
                 ) : (
-                  <>
-                    <Play size={15} weight="fill" />
-                    <span>{isThisEpisode && displayTime > 0 ? '继续' : '播放'}</span>
-                  </>
+                  <Play size={15} weight="fill" />
                 )}
+                <span className="hidden sm:inline">{primaryPlayLabel}</span>
               </button>
 
               <button
                 type="button"
                 disabled={musicUnavailable}
                 onClick={() => (isThisEpisode ? seekDelta(15) : handleSeek(15))}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-white/10 disabled:hover:bg-white/[0.03] disabled:hover:text-[#C9CDD6]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-white/10 disabled:hover:bg-white/[0.03] disabled:hover:text-[#C9CDD6]"
                 aria-label="快进 15 秒"
               >
                 <FastForward size={15} weight="bold" />
@@ -199,13 +200,14 @@ export function AudioControls({
                     onClick={() =>
                       switchTrackMode('music', { episode, autoplay: hasPlayableMusic })
                     }
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.03] px-2.5 text-xs font-medium text-[#DCE3EE] transition-colors hover:border-white/35 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] sm:px-3.5"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/[0.03] text-xs font-medium text-[#DCE3EE] transition-colors hover:border-white/35 hover:bg-white/[0.08] hover:text-white active:scale-[0.98] min-[360px]:w-auto min-[360px]:px-2.5 sm:px-3.5"
                     aria-label="切换至同情绪音乐"
                   >
                     <MusicNotes size={14} weight="bold" />
-                    <span>同情绪音乐</span>
+                    <span className="hidden min-[360px]:inline lg:hidden">音乐</span>
+                    <span className="hidden lg:inline">同情绪音乐</span>
                     {episode.themeSong?.title && (
-                      <span className="hidden max-w-[140px] truncate text-[#9AA3B5] sm:inline">
+                      <span className="hidden max-w-[140px] truncate text-[#9AA3B5] lg:inline">
                         · {episode.themeSong.title}
                       </span>
                     )}
@@ -214,19 +216,19 @@ export function AudioControls({
                   <div
                     role="group"
                     aria-label="声道切换"
-                    className="inline-flex h-9 items-center rounded-full border border-white/15 bg-white/[0.03] p-0.5 text-xs"
+                    className="inline-flex h-9 shrink-0 items-center rounded-full border border-white/15 bg-white/[0.03] p-0.5 text-xs"
                   >
                     <button
                       type="button"
                       onClick={() => switchTrackMode('narration', { episode })}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full px-2 font-medium text-[#9AA3B5] transition-colors hover:text-white min-[360px]:px-3"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full px-1.5 font-medium text-[#9AA3B5] transition-colors hover:text-white min-[360px]:px-2"
                     >
                       <Waveform size={13} weight="bold" className="hidden min-[360px]:block" />
                       <span>朗读</span>
                     </button>
                     <span
                       aria-current="true"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.14] px-2 font-medium text-white min-[360px]:px-3"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.14] px-1.5 font-medium text-white min-[360px]:px-2"
                     >
                       <MusicNotes size={13} weight="fill" className="hidden min-[360px]:block" />
                       <span>音乐</span>
@@ -235,7 +237,7 @@ export function AudioControls({
                 ))}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-nowrap items-center gap-1 sm:gap-2">
               {isMusicMode ? (
                 <button
                   type="button"
@@ -244,7 +246,7 @@ export function AudioControls({
                   aria-pressed={isMusicLoop}
                   aria-label={isMusicLoop ? '关闭单曲循环' : '开启单曲循环'}
                   title={isMusicLoop ? '单曲循环已开启' : '单曲循环'}
-                  className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
                     isMusicLoop && !musicUnavailable
                       ? 'border-white/35 bg-white/[0.12] text-white'
                       : 'border-white/10 bg-white/[0.03] text-[#C9CDD6] hover:border-white/30 hover:text-white'
@@ -257,7 +259,7 @@ export function AudioControls({
                   value={playbackRate}
                   onChange={(e) => setPlaybackRate(Number(e.target.value))}
                   aria-label="播放倍速"
-                  className="h-9 cursor-pointer rounded-full border border-white/10 bg-white/[0.03] px-3 font-mono-tabular text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/25 focus:border-white/50 focus:outline-none"
+                  className="h-9 w-12 shrink-0 cursor-pointer rounded-full border border-white/10 bg-white/[0.03] px-1.5 font-mono-tabular text-[11px] font-medium text-[#F5F6F8] transition-colors hover:border-white/25 focus:border-white/50 focus:outline-none sm:w-auto sm:px-3 sm:text-xs"
                 >
                   {PLAYBACK_RATES.map((r) => (
                     <option key={r} value={r} className="bg-[#161514] text-[#F5F3EF]">
@@ -270,7 +272,7 @@ export function AudioControls({
               <button
                 type="button"
                 onClick={toggleMute}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:text-white"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#C9CDD6] transition-colors hover:border-white/30 hover:text-white"
                 aria-label={isMuted ? '取消静音' : '静音'}
               >
                 {isMuted || volume === 0 ? <SpeakerSlash size={15} /> : <SpeakerHigh size={15} />}

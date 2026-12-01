@@ -1,16 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- Being 声场 favicon：保留主站 B 字母与方向 B 底部脉冲基线，统一黑白暗房纯白银色调 -->
   <rect width="64" height="64" rx="14" fill="#0B0D12"/>
-  <g fill="none" stroke="#F5F6F8" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M22 12 V43"/>
-    <path d="M22 12 H30.5 a7.5 7.5 0 0 1 0 15 H22"/>
-    <path d="M22 27 H32.5 a8.5 8.5 0 0 1 0 17 H22"/>
-  </g>
   <path
-    d="M11 53 H21 L25 48 L29 58 L33 49 L37 56 L41 53 H53"
+    d="M7 33 H16 L20 27 L24 39 L29 18 L34 46 L39 23 L44 41 L48 29 L52 33 H57"
     fill="none"
-    stroke="#DCE3EE"
-    stroke-width="2.4"
+    stroke="#F5F6F8"
+    stroke-width="3.4"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
