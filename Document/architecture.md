@@ -139,16 +139,19 @@
 2. 同步或构建时传入 `--media-base-url https://media.being.net.ai`，或设置环境变量 `VITE_MEDIA_BASE_URL=https://media.being.net.ai`。
 3. 前端所有音视频/封面/字幕路径通过 `resolveMediaUrl()` 自动拼接，无需改动任何页面组件。
 
-
 <!-- BEGIN_BWF_DESIGN_STATE -->
 
 ```yaml
-version: 1.0.1
+version: 1.0.2
 changelog:
   - date: "2026-11-30"
     proposal: "0007"
     type: Type-A
     summary: 归档合并 proposal-0007
+  - date: "2026-12-01"
+    proposal: "0009"
+    type: Type-B
+    summary: 归档合并 proposal-0009
 ```
 
 <!-- END_BWF_DESIGN_STATE -->

@@ -97,8 +97,8 @@ review-verdict: pass
 
 ## 歌词跟随实施（2026-12-01）
 
-- [proposal-0009](../../Document/changes/proposal-0009.md) 已由 Being 批准，批准结果通过 BWorkflow CLI 记录。审查及实际浏览器验证见提案，设计与数据契约见 [设计基线](../../Document/design-note.md) 和 [架构](../../Document/architecture.md)。
-- 本地实现及验证完成，提交与归档仍待 Git 提交授权。
+- [proposal-0009](../../Document/archive/proposal-0009-20261201-merged.md) 已由 Being 批准并归档。审查及实际浏览器验证见提案，设计与数据契约见 [设计基线](../../Document/design-note.md) 和 [架构](../../Document/architecture.md)。
+- 提案回归、代码审查和提交门禁全部通过，状态为 `ARCHIVED`。
 
 ## Type-C 播放器窄屏滚动修复（2026-12-01）
 
@@ -107,8 +107,9 @@ review-verdict: pass
 
 ## 换歌与前端整合发布（2026-12-01）
 
-- 整合 Being 选定的 Suno 候选 2。原录音缺少前两句并录入连播，改用独立 Chrome 进程的 WASAPI 回环从头录制。219.92 秒 MP3 全量解码通过，首两句与片尾经复核。新时间轴与发布路径见 [proposal-0009](../../Document/changes/proposal-0009.md)。
+- 整合 Being 选定的 Suno 候选 2。原录音缺少前两句并录入连播，改用独立 Chrome 进程的 WASAPI 回环从头录制。219.92 秒 MP3 全量解码通过，首两句与片尾经复核。新时间轴与发布路径见 [proposal-0009](../../Document/archive/proposal-0009-20261201-merged.md)。
 - 发布范围包括已批准的前端适配及歌词跟随、文稿与播放器修复，以及首集定稿歌曲。生产目标为 Cloudflare Pages 项目 `being-podcast`，沿用 `podcast.being.net.ai`。
+- 打包验证通过，目录、歌词时间轴和录音校验和一致。Edge 生产预览在 390×844 和 1280×900 实测新录音、歌词定位、手动回正与循环。沿用既有构建和部署入口。
 
 <!-- BEGIN_BWF_STATE -->
 

@@ -12,3 +12,4 @@
 | [proposal-0006](proposal-0006-20261129-merged.md) | Type-B | 2026-11-29 | 告别纯黑平涂，升级深夜书房炭墨纵深与哑光黑纸微粒、随每期封面联动环境光晕、右侧声学几何微结构与声场微呼吸 | design-note-v1.0.5.md |
 | [proposal-0007](proposal-0007-20261130-merged.md) | Type-A | 2026-11-30 | 打通官方 Colab CLI 双通道任务链并新增 IndexTTS-2.5 可选音色引擎，保留本地 Qwen 默认与现有对齐验证契约 | architecture-v1.0.0.md |
 | [proposal-0008](proposal-0008-20261201-merged.md) | Type-B | 2026-12-01 | 适配手机布局、固定拉绳、更新关于联系方式并移除订阅入口 | design-note-v1.0.6.md |
+| [proposal-0009](proposal-0009-20261201-merged.md) | Type-B | 2026-12-01 | 为定稿录音加入逐行歌词时间轴、高亮与滚动跟随 | architecture-v1.0.1.md、design-note-v1.0.7.md |
