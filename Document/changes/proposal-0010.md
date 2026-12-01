@@ -61,8 +61,8 @@ human_verify:
         status: fail
 result:
   proposal-status:
-    status: APPROVED
-    choice: APPROVED
+    status: IMPLEMENTED
+    choice: IMPLEMENTED
     note: ""
     by: machine
   archive-completed:
@@ -86,9 +86,9 @@ result:
     note: ""
     by: machine
   committed:
-    status: fail
-    choice: failed
-    note: "warning: in the working copy of '.b_workflow/state.yaml', LF will be replaced by CRLF the next time Git touches it"
+    status: pass
+    choice: passed
+    note: ""
     by: machine
   proposal-approved:
     status: pass
