@@ -958,13 +958,13 @@ export function InteractiveSpotlight({
         onPointerUp={handleCordPointerEnd}
         onPointerCancel={handleCordPointerEnd}
         onKeyDown={handleCordKeyDown}
-        className="group absolute right-5 top-0 z-20 cursor-grab touch-none select-none focus:outline-none active:cursor-grabbing sm:right-8 lg:right-10"
+        className="group fixed right-1 top-16 z-30 w-11 cursor-grab touch-none select-none focus-visible:outline focus-visible:outline-white/60 active:cursor-grabbing lg:right-2 lg:top-0"
       >
         <svg
-          width="64"
+          width="44"
           height="168"
-          viewBox="0 0 64 168"
-          className="overflow-visible"
+          viewBox="10 0 44 168"
+          className="pointer-events-none block overflow-visible"
           aria-hidden="true"
         >
           <circle

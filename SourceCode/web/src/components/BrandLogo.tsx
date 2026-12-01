@@ -17,7 +17,7 @@ export function BrandLogo({
   const maskId = `brand-orbit-mask-${uid}`;
   const waveGradId = `brand-wave-grad-${uid}`;
 
-  const iconClass = size === 'lg' ? 'h-12 w-12 shrink-0' : 'h-10 w-10 shrink-0';
+  const iconClass = size === 'lg' ? 'h-12 w-12 shrink-0' : 'h-8 w-8 shrink-0 sm:h-10 sm:w-10';
   const titleClass =
     size === 'lg'
       ? 'text-[21px] font-medium tracking-[0.025em] text-[#F5F6F8]'
@@ -25,10 +25,10 @@ export function BrandLogo({
   const subClass =
     size === 'lg'
       ? 'mt-1.5 font-mono-tabular text-[10.5px] font-normal uppercase tracking-[0.24em] text-[#9AA3B5]'
-      : 'mt-1 font-mono-tabular text-[9.5px] font-normal uppercase tracking-[0.2em] text-[#9AA3B5]';
+      : 'mt-1 hidden font-mono-tabular text-[9.5px] font-normal uppercase tracking-[0.2em] text-[#9AA3B5] min-[390px]:block';
 
   return (
-    <div className="flex items-center gap-3.5 select-none">
+    <div className="flex items-center gap-1.5 select-none sm:gap-3.5">
       <svg
         xmlns="http://www.w3.org/2000/svg"
         viewBox="0 0 800 800"
@@ -111,7 +111,7 @@ export function BrandLogo({
       </svg>
 
       {!compact && (
-        <div className="flex flex-col leading-none">
+        <div className="flex flex-col whitespace-nowrap leading-none">
           <span className={titleClass}>{title}</span>
           <span className={subClass}>{subtitle}</span>
         </div>

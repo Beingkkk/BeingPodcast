@@ -111,6 +111,7 @@
         "durationSec": 219.88,
         "styleTags": "...",
         "lyrics": "...",
+        "lyricTimings": [[16.12, 20.7], [20.7, 26.38]],
         "sunoUrl": "https://suno.com/song/..."
       }
     }
@@ -119,6 +120,8 @@
 ```
 
 > 说明：若某单集暂无本地 `dist/theme-song.mp3` 但保留 `episode.json` 中的 `themeSong` 歌词元数据，则 `sync-site.mjs` 仍透出 `themeSong` 对象并将 `audioUrl` 设为空字符串 `""`、`audioBytes` 设为 `0`；前端据此呈现歌词与原生提示「这个节目暂没有音乐表达」。
+
+可在单集 `assets/theme-song-timeline.json` 为最终录音附上时间轴，文件包含最终 `dist/theme-song.mp3` 的 `audioSha256`、录音对应的 `lyrics` 及 `lyricTimings`。后一项按歌词行填写 `[起始秒, 结束秒]`，跳过空行和独立的方括号段标。时间范围按播放顺序排列，允许片头、间奏和片尾留白。同步时仅在音频校验和一致、行数和时间范围有效的情况下发布这份歌词和时间轴。其余情况显示单集元数据中的静态歌词。
 
 ## 3. 音频混音链（`mix-episode.mjs`）
 

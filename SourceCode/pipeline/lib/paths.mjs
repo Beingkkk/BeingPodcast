@@ -59,6 +59,14 @@ export function episodeDir(slug) {
   return path.join(EPISODES_DIR, slug);
 }
 
+export function findSourceTextFile(sourceDir) {
+  if (!fs.existsSync(sourceDir)) return null;
+  const file = fs.readdirSync(sourceDir, { withFileTypes: true }).find(
+    (entry) => entry.isFile() && /\.(md|txt)$/.test(entry.name)
+  );
+  return file ? path.join(sourceDir, file.name) : null;
+}
+
 /**
  * Resolve BeingPodcast-specific TTS reference voice and rate settings from site.json.
  */

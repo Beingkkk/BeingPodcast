@@ -1,4 +1,4 @@
-import { ArrowSquareOut, Info, MusicNotes, Rss, Waveform } from '@phosphor-icons/react';
+import { ArrowSquareOut, Crosshair, Info, MusicNotes, Waveform } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AboutModal } from '../components/AboutModal';
@@ -52,6 +52,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   const [aboutOpen, setAboutOpen] = useState(openAboutOnMount);
   const [lampOn, setLampOn] = useState(true);
   const [musicContentView, setMusicContentView] = useState<'lyrics' | 'transcript'>('lyrics');
+  const [followLyrics, setFollowLyrics] = useState(true);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const beamFocusRef = useRef<BeamFocusState>({ xNorm: 0.45, yNorm: 0.35, pinned: false });
@@ -153,10 +154,12 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   );
   const isMusicMode = ENABLE_COMPANION_MUSIC && isThisEpisodePlayingObj && trackMode === 'music';
   const hasPlayableMusic = Boolean(activeEpisode?.themeSong?.audioUrl);
+  const hasTimedLyrics = hasPlayableMusic && Boolean(activeEpisode?.themeSong?.lyricTimings?.length);
 
   useEffect(() => {
     if (isMusicMode) {
       setMusicContentView('lyrics');
+      setFollowLyrics(true);
     }
   }, [isMusicMode, activeEpisode?.slug]);
 
@@ -342,16 +345,6 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                   <Info size={13} weight="bold" />
                   <span>关于</span>
                 </button>
-                <a
-                  href="/rss.xml"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 transition-colors hover:text-white"
-                  aria-label="RSS 订阅"
-                >
-                  <Rss size={13} weight="bold" />
-                  <span>RSS</span>
-                </a>
               </div>
             </div>
           </aside>
@@ -391,15 +384,15 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                 <p className="text-sm text-[#9AA3B5]">当前还没有可播放的单集内容。</p>
               </div>
             ) : (
-              <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-                {/* 通透开放播放主控区 */}
-                <section className="mx-auto w-full max-w-4xl shrink-0 px-5 pt-6 pb-5 sm:px-9 lg:px-12 lg:pt-8">
+              <div className="relative z-10 flex min-h-0 flex-1 flex-col pr-9 sm:pr-6 lg:pr-2">
+                {/* 单集封面与介绍 */}
+                <section className="mx-auto w-full max-w-4xl shrink-0 px-4 pt-5 sm:px-9 sm:pt-6 lg:px-12 lg:pt-8">
                   <div
-                    className={`flex flex-col gap-5 transition-opacity duration-500 sm:flex-row sm:items-center ${
+                    className={`flex items-start gap-3 transition-opacity duration-500 sm:items-center sm:gap-5 ${
                       lampOn ? 'opacity-100' : 'opacity-20 hover:opacity-85'
                     }`}
                   >
-                    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#161514] shadow-[0_20px_50px_-15px_rgba(255,255,255,0.1)]">
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#161514] shadow-[0_20px_50px_-15px_rgba(255,255,255,0.1)] sm:h-24 sm:w-24 sm:rounded-xl">
                       {activeEpisode.coverUrl ? (
                         <img
                           src={resolveMediaUrl(activeEpisode.coverUrl)}
@@ -444,7 +437,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                         )}
                       </div>
 
-                      <h1 className="text-2xl font-medium leading-[1.35] tracking-[0.015em] text-[#F5F6F8] sm:text-[26px] lg:text-[28px]">
+                      <h1 className="break-words text-xl font-medium leading-[1.35] tracking-[0.015em] text-[#F5F6F8] sm:text-[26px] lg:text-[28px]">
                         {activeEpisode.title}
                       </h1>
 
@@ -453,19 +446,17 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                       </p>
                     </div>
                   </div>
-
-                  <div className="mt-5">
-                    <AudioControls
-                      episode={activeEpisode}
-                      beamFocusRef={beamFocusRef}
-                      lampOn={lampOn}
-                    />
-                  </div>
                 </section>
+
+                <AudioControls
+                  episode={activeEpisode}
+                  beamFocusRef={beamFocusRef}
+                  lampOn={lampOn}
+                />
 
                 {/* 细微渐隐分割线 */}
                 <div
-                  className={`mx-auto w-full max-w-4xl shrink-0 px-5 transition-opacity duration-500 sm:px-9 lg:px-12 ${
+                  className={`mx-auto mt-3 w-full max-w-4xl shrink-0 px-4 transition-opacity duration-500 sm:px-9 lg:mt-0 lg:px-12 ${
                     lampOn ? 'opacity-100' : 'opacity-20'
                   }`}
                   aria-hidden="true"
@@ -474,11 +465,11 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                 </div>
 
                 {/* 通透连续文稿区 / 同情绪歌词舞台 */}
-                <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col px-5 pt-2 pb-6 sm:px-9 lg:px-12">
+                <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col px-4 pt-2 pb-6 sm:px-9 lg:px-12">
                   {isMusicMode ? (
                     <div className="relative flex min-h-0 flex-1 flex-col">
                       <div
-                        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] bg-[#111010]/75 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
+                        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:backdrop-blur-none ${
                           lampOn ? 'opacity-100' : 'opacity-20 hover:opacity-95 focus-within:opacity-95'
                         }`}
                       >
@@ -489,33 +480,51 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                           </span>
                         </div>
 
-                        <div
-                          role="group"
-                          aria-label="音乐舞台视图切换"
-                          className="inline-flex items-center rounded-full border border-white/[0.08] bg-white/[0.03] p-0.5 text-xs"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setMusicContentView('lyrics')}
-                            className={`rounded-full px-3 py-1 font-medium transition-colors ${
-                              musicContentView === 'lyrics'
-                                ? 'bg-white/[0.12] text-white'
-                                : 'text-[#7B818E] hover:text-[#C9CDD6]'
-                            }`}
+                        <div className="flex items-center gap-2">
+                          <div
+                            role="group"
+                            aria-label="音乐舞台视图切换"
+                            className="inline-flex items-center rounded-full border border-white/[0.08] bg-white/[0.03] p-0.5 text-xs"
                           >
-                            歌词
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setMusicContentView('transcript')}
-                            className={`rounded-full px-3 py-1 font-medium transition-colors ${
-                              musicContentView === 'transcript'
-                                ? 'bg-white/[0.12] text-white'
-                                : 'text-[#7B818E] hover:text-[#C9CDD6]'
-                            }`}
-                          >
-                            原文
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setMusicContentView('lyrics')}
+                              className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                                musicContentView === 'lyrics'
+                                  ? 'bg-white/[0.12] text-white'
+                                  : 'text-[#7B818E] hover:text-[#C9CDD6]'
+                              }`}
+                            >
+                              歌词
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMusicContentView('transcript')}
+                              className={`rounded-full px-3 py-1 font-medium transition-colors ${
+                                musicContentView === 'transcript'
+                                  ? 'bg-white/[0.12] text-white'
+                                  : 'text-[#7B818E] hover:text-[#C9CDD6]'
+                              }`}
+                            >
+                              原文
+                            </button>
+                          </div>
+                          {musicContentView === 'lyrics' && hasTimedLyrics && (
+                            <button
+                              type="button"
+                              onClick={() => setFollowLyrics((previous) => !previous)}
+                              aria-label={followLyrics ? '暂停歌词跟随' : '回到当前歌词'}
+                              title={followLyrics ? '暂停歌词跟随' : '回到当前歌词'}
+                              className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full border px-2 text-xs transition-colors ${
+                                followLyrics
+                                  ? 'border-white/15 text-[#9AA3B5] hover:text-white'
+                                  : 'border-white/30 bg-white/[0.1] text-white hover:bg-white/20'
+                              }`}
+                            >
+                              <Crosshair size={14} weight="bold" />
+                              {!followLyrics && <span>回到当前歌词</span>}
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -523,8 +532,12 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                         <LyricsView
                           title={activeEpisode.themeSong?.title}
                           lyrics={activeEpisode.themeSong?.lyrics}
+                          lyricTimings={activeEpisode.themeSong?.lyricTimings}
+                          currentTime={currentTime}
+                          following={followLyrics}
                           hasAudio={hasPlayableMusic}
                           lampOn={lampOn}
+                          onFollowingChange={setFollowLyrics}
                           onBackToNarration={() =>
                             switchTrackMode('narration', { episode: activeEpisode })
                           }

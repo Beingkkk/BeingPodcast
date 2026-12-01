@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,7 +85,9 @@ ${items}
  * Build a catalog episode entry from episode.json and dist/ files.
  * Returns null if required audio or transcript files are missing.
  */
-export function buildCatalogEpisode(ep, { distDir, mediaPrefix = '', warn = console.warn }) {
+export function buildCatalogEpisode(ep, {
+  distDir, mediaPrefix = '', lyricTimelinePath, warn = console.warn,
+}) {
   const audioFile = ep.files?.audio || 'audio.mp3';
   const transcriptFile = ep.files?.transcript || 'transcript.json';
   const coverFile = ep.files?.cover || 'cover.svg';
@@ -124,13 +127,16 @@ export function buildCatalogEpisode(ep, { distDir, mediaPrefix = '', warn = cons
   const themeSongFile = ep.files?.themeSong;
   const themeSongPath = themeSongFile ? path.join(distDir, themeSongFile) : null;
   if (themeSongPath && fs.existsSync(themeSongPath)) {
+    const durationSec = ep.themeSong?.durationSec || 0;
+    const timeline = readLyricTimeline(lyricTimelinePath, themeSongPath, durationSec, warn);
     entry.themeSong = {
       title: ep.themeSong?.title || ep.title,
       audioUrl: `${mediaPrefix}${relBase}/${themeSongFile}`,
       audioBytes: fs.statSync(themeSongPath).size,
-      durationSec: ep.themeSong?.durationSec || 0,
+      durationSec,
       styleTags: ep.themeSong?.styleTags || '',
-      lyrics: ep.themeSong?.lyrics || '',
+      lyrics: timeline?.lyrics ?? ep.themeSong?.lyrics ?? '',
+      ...(timeline && { lyricTimings: timeline.lyricTimings }),
       sunoUrl: ep.themeSong?.sunoUrl || '',
     };
   } else if (
@@ -149,6 +155,34 @@ export function buildCatalogEpisode(ep, { distDir, mediaPrefix = '', warn = cons
   }
 
   return entry;
+}
+
+function readLyricTimeline(filePath, audioPath, durationSec, warn) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    const { audioSha256, lyrics, lyricTimings } = readJson(filePath);
+    const lyricLineCount = typeof lyrics === 'string'
+      ? lyrics.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !/^\[[^\]]+\]$/.test(line)).length
+      : 0;
+    let previousEnd = 0;
+    const valid = lyricLineCount > 0 && Array.isArray(lyricTimings) &&
+      lyricLineCount === lyricTimings.length && lyricTimings.every((range) => {
+        if (!Array.isArray(range) || range.length !== 2) return false;
+        const [start, end] = range;
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < previousEnd ||
+            end <= start || (durationSec > 0 && end > durationSec)) return false;
+        previousEnd = end;
+        return true;
+      });
+    if (!valid) throw new Error('行数或起止时间无效');
+
+    const actualHash = createHash('sha256').update(fs.readFileSync(audioPath)).digest('hex');
+    if (actualHash !== audioSha256) throw new Error('录音文件与时间轴的 SHA-256 不匹配');
+    return { lyrics, lyricTimings };
+  } catch (error) {
+    warn(`使用静态歌词（${filePath}）：${error.message}`);
+    return null;
+  }
 }
 
 function main() {
@@ -175,7 +209,11 @@ function main() {
       if (ep.status === 'draft') continue;
 
       const distDir = path.join(epRoot, 'dist');
-      const catalogItem = buildCatalogEpisode(ep, { distDir, mediaPrefix });
+      const catalogItem = buildCatalogEpisode(ep, {
+        distDir,
+        mediaPrefix,
+        lyricTimelinePath: path.join(epRoot, 'assets', 'theme-song-timeline.json'),
+      });
       if (!catalogItem) continue;
 
       if (!args.skipCopy) {

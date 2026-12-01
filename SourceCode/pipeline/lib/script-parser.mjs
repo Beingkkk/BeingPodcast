@@ -272,6 +272,50 @@ export function parsePodcastScript(markdown) {
 }
 
 /**
+ * Restore the original spacing without changing the sentences used by the audio timeline.
+ * Unmatched text keeps the default paragraph spacing.
+ */
+export function applyTranscriptParagraphSpacing(transcript, sourceMarkdown) {
+  let inCode = false;
+  const sourceLines = sourceMarkdown.split(/\r?\n/).map((rawLine) => {
+    const line = rawLine.trim();
+    if (line.startsWith('```')) {
+      inCode = !inCode;
+      return '';
+    }
+    if (inCode || /^#\s|^---+$|^!\[|^\|.*\|$/.test(line)) return '';
+    return cleanInlineMarkdown(line.replace(/^(?:>\s*|##+\s+|[-*]\s+|\d+\.\s+)/, ''))
+      .replace(/\s+/g, '');
+  });
+
+  let sourceIndex = 0;
+  let sourceOffset = 0;
+  let previousLine = -2;
+  for (const chapter of transcript.chapters) {
+    for (const paragraph of chapter.paragraphs) {
+      const text = paragraph.sentences.map((sentence) => sentence.text).join('').replace(/\s+/g, '');
+      const lineIndex = sourceLines.findIndex((line, index) =>
+        index >= sourceIndex && Boolean(text) &&
+        line.startsWith(text, index === sourceIndex ? sourceOffset : 0)
+      );
+      if (lineIndex < 0) {
+        previousLine = -2;
+        continue;
+      }
+      if (lineIndex - previousLine <= 1) paragraph.continuesPrevious = true;
+
+      sourceOffset = (lineIndex === sourceIndex ? sourceOffset : 0) + text.length;
+      sourceIndex = lineIndex;
+      if (sourceOffset === sourceLines[lineIndex].length) {
+        sourceIndex += 1;
+        sourceOffset = 0;
+      }
+      previousLine = lineIndex;
+    }
+  }
+}
+
+/**
  * Inspect script.md for TTS hazards (code blocks, markdown tables, URLs, long sentences).
  */
 export function lintScriptForTTS(markdown) {

@@ -1,17 +1,34 @@
 import { MusicNotes, Waveform } from '@phosphor-icons/react';
+import { useEffect, useMemo, useRef } from 'react';
+import type { ThemeSongInfo } from '../types/podcast';
 
 interface LyricsViewProps {
   title?: string;
   lyrics?: string;
+  lyricTimings?: ThemeSongInfo['lyricTimings'];
+  currentTime: number;
+  following: boolean;
   hasAudio: boolean;
   lampOn?: boolean;
+  onFollowingChange: (following: boolean) => void;
   onBackToNarration: () => void;
 }
 
 interface LyricSection {
   id: string;
   tag?: string;
-  lines: string[];
+  lines: { index: number; text: string }[];
+}
+
+function readLyricScroll(viewport: HTMLDivElement) {
+  return {
+    pageTop: window.scrollY,
+    pageHeight: document.documentElement.scrollHeight,
+    viewportHeight: window.innerHeight,
+    lyricTop: viewport.scrollTop,
+    lyricHeight: viewport.clientHeight,
+    lyricContentHeight: viewport.scrollHeight,
+  };
 }
 
 function parseLyricSections(rawLyrics: string): LyricSection[] {
@@ -21,6 +38,7 @@ function parseLyricSections(rawLyrics: string): LyricSection[] {
   const sections: LyricSection[] = [];
   let current: LyricSection = { id: 'sec-0', lines: [] };
   let idx = 0;
+  let lineIndex = 0;
 
   const pushCurrent = () => {
     if (current.tag || current.lines.length > 0) {
@@ -47,7 +65,7 @@ function parseLyricSections(rawLyrics: string): LyricSection[] {
       continue;
     }
 
-    current.lines.push(line);
+    current.lines.push({ index: lineIndex++, text: line });
   }
 
   pushCurrent();
@@ -57,11 +75,63 @@ function parseLyricSections(rawLyrics: string): LyricSection[] {
 export function LyricsView({
   title,
   lyrics,
+  lyricTimings,
+  currentTime,
+  following,
   hasAudio,
   lampOn = true,
+  onFollowingChange,
   onBackToNarration,
 }: LyricsViewProps) {
-  const sections = parseLyricSections(lyrics || '');
+  const sections = useMemo(() => parseLyricSections(lyrics ?? ''), [lyrics]);
+  const hasTimeline = hasAudio && Boolean(lyricTimings?.length) &&
+    lyricTimings?.length === sections.reduce((count, section) => count + section.lines.length, 0);
+  const activeLine = hasTimeline
+    ? lyricTimings?.findIndex(([start, end]) => currentTime >= start && currentTime < end) ?? -1
+    : -1;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const followedPosition = useRef<ReturnType<typeof readLyricScroll> | null>(null);
+
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    if (!viewport || !hasTimeline || !following) return;
+    followedPosition.current = readLyricScroll(viewport);
+    const handleScroll = () => {
+      const previous = followedPosition.current;
+      const next = readLyricScroll(viewport);
+      followedPosition.current = next;
+      // A buffering message can resize the player and clamp the browser's scroll offset.
+      const layoutChanged = previous && (
+        previous.pageHeight !== next.pageHeight ||
+        previous.viewportHeight !== next.viewportHeight ||
+        previous.lyricHeight !== next.lyricHeight ||
+        previous.lyricContentHeight !== next.lyricContentHeight
+      );
+      if (previous && !layoutChanged &&
+          (previous.pageTop !== next.pageTop || previous.lyricTop !== next.lyricTop)) {
+        onFollowingChange(false);
+      }
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    viewport.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      viewport.removeEventListener('scroll', handleScroll);
+    };
+  }, [hasTimeline, following, onFollowingChange]);
+
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    if (!viewport || !following || activeLine < 0) return;
+    // Save the resulting offset before the scroll event arrives so wheel, touch and
+    // scrollbar movement can detach without treating an automatic scroll as manual.
+    viewport.querySelector('[aria-current="true"]')?.scrollIntoView({
+      behavior: 'instant',
+      block: 'center',
+      inline: 'nearest',
+    });
+    followedPosition.current = readLyricScroll(viewport);
+  }, [activeLine, following]);
 
   if (sections.length === 0) {
     return (
@@ -87,7 +157,12 @@ export function LyricsView({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="relative flex-1 overflow-y-auto pt-5 pb-10 pr-1 studio-scroll">
+      <div
+        ref={scrollRef}
+        role="region"
+        aria-label="歌词正文"
+        className="relative flex-1 overflow-y-auto pt-5 pb-10 pr-1 studio-scroll"
+      >
         {!hasAudio && (
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-xs text-[#9AA3B5]">
             <MusicNotes size={13} />
@@ -108,8 +183,20 @@ export function LyricsView({
                 </div>
               )}
               <div className="space-y-1.5 font-editorial text-[17px] leading-[2.08] tracking-[0.035em] text-[#C9CDD6] sm:text-[17.5px]">
-                {section.lines.map((line, lineIdx) => (
-                  <p key={`${section.id}-${lineIdx}`}>{line}</p>
+                {section.lines.map(({ index, text }) => (
+                  <p
+                    key={index}
+                    aria-current={index === activeLine ? 'true' : undefined}
+                    className={hasTimeline
+                      ? `rounded-sm border-l-2 px-2 transition-colors duration-200 ${
+                          index === activeLine
+                            ? 'border-white/70 bg-white/[0.08] text-[#F5F3EF]'
+                            : 'border-transparent'
+                        }`
+                      : undefined}
+                  >
+                    {text}
+                  </p>
                 ))}
               </div>
             </div>

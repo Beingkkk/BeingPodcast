@@ -1,4 +1,4 @@
-import { ArrowSquareOut, Rss, X } from '@phosphor-icons/react';
+import { ArrowSquareOut, EnvelopeSimple, X } from '@phosphor-icons/react';
 import { useEffect } from 'react';
 import type { SiteConfig } from '../types/podcast';
 
@@ -32,7 +32,7 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
       aria-labelledby="about-modal-title"
     >
       <div
-        className="relative max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#FFF8EE]/10 bg-[#161514]/95 p-7 text-[#F5F3EF] shadow-2xl studio-scroll sm:p-9"
+        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-2xl border border-[#FFF8EE]/10 bg-[#161514]/95 p-5 text-[#F5F3EF] shadow-2xl studio-scroll sm:p-9"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -63,26 +63,30 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
           </p>
         </div>
 
-        <div className="mt-7 flex flex-wrap items-center gap-3 border-t border-white/[0.08] pt-6">
-          <a
-            href={site?.mainSiteUrl || 'https://being.net.ai'}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#F5F3EF] px-5 text-xs font-semibold text-[#111010] transition-colors hover:bg-white"
-          >
-            <span>访问个人主站 being.net.ai</span>
-            <ArrowSquareOut size={15} weight="bold" />
-          </a>
+        <div className="mt-6 flex flex-wrap items-start justify-between gap-5 border-t border-white/[0.08] pt-5">
+          <div className="flex flex-col items-start gap-2">
+            <a
+              href="https://www.being.net.ai/"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#F5F3EF] px-5 text-xs font-semibold text-[#111010] transition-colors hover:bg-white"
+            >
+              <span>访问个人主站</span>
+              <ArrowSquareOut size={15} weight="bold" />
+            </a>
 
-          <a
-            href="/rss.xml"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-full border border-white/15 bg-white/[0.03] px-5 text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/35 hover:bg-white/[0.08]"
-          >
-            <Rss size={15} weight="bold" className="text-[#C9CDD6]" />
-            <span>订阅 Podcast RSS</span>
-          </a>
+            <a
+              href="mailto:15196392867@163.com"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/[0.03] px-5 text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/35 hover:bg-white/[0.08]"
+            >
+              <EnvelopeSimple size={15} weight="bold" className="text-[#C9CDD6]" />
+              <span>15196392867@163.com</span>
+            </a>
+          </div>
+          <figure className="grid justify-items-start gap-2 text-xs text-[#C9CDD6]">
+            <img src="/wx-qr.jpg" alt="Being 的微信公众号二维码" width={132} height={132} className="rounded-md" />
+            <figcaption>微信扫码关注公众号</figcaption>
+          </figure>
         </div>
       </div>
     </div>

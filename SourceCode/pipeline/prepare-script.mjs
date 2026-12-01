@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_DIR, EPISODES_DIR, episodeDir, readJson, writeJson } from './lib/paths.mjs';
+import { CONFIG_DIR, EPISODES_DIR, episodeDir, findSourceTextFile, readJson, writeJson } from './lib/paths.mjs';
 import { buildContinuousScript, lintScriptForTTS } from './lib/script-parser.mjs';
 
 function parseArgs(argv) {
@@ -37,12 +37,6 @@ function nextEpisodeNumber() {
     }
   }
   return max + 1;
-}
-
-function findSourceTextFile(sourceDir) {
-  if (!fs.existsSync(sourceDir)) return null;
-  const files = fs.readdirSync(sourceDir).filter((f) => f.endsWith('.md') || f.endsWith('.txt'));
-  return files.length > 0 ? path.join(sourceDir, files[0]) : null;
 }
 
 function inferTitleFromContent(content, fallback) {

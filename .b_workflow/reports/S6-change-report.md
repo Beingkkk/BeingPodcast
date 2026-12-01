@@ -64,9 +64,51 @@ review-verdict: pass
 
 review-verdict: pass
 
+## Type-C 变更留痕（2026-12-01，《乐观那一步》歌词意象化与正式换歌）
+
+- **分类**：`Type-C`。修订首集主题曲并替换已定稿音频，不改变 `design-note.md`、曲风、歌曲结构、数据契约或播放交互，无需 proposal。
+- **变更**：将「焦虑」「迷茫」「虚无」「拧巴」等直白心理标签与抽象判断改为影子、脚印、鞋带、黑夜与未散的雾等动作和场景；纸张动作版本因过于戏剧化未通过调性判断，最终采用「宽慰听过就放在一旁／远处刻度变化时先写完眼前这一行」。保留「小落脚点」「问号」「门缝」「手边的事」「先走一步」等核心表达。
+- **Suno 生成**：首轮普通 Create 不符合保留原曲旋律的目标。第二轮以原 clip `dba552da-08bc-45fa-a3ee-c162b7027784` 的 `Remix → Cover` 生成，保留原始 Intro／分段演唱提示／End 与 `styleTags`；免费账号 Audio Influence 固定为默认 25%。Being 选定 [候选 2](https://suno.com/song/4090facc-ea65-4cef-9cd9-125b32e9bfd6)。两轮各消耗 10 Credits，最终余额 80 Credits。
+- **定稿录音**：OpenCLI 自动点击未能触发播放后，由 Being 手动点击 Play，使用同一 WASAPI 录音器完成 229 秒原始录音（峰值 0.968005、RMS 0.129392）；按平台源时长 219.88 秒截断以避免自动连播，最终 MP3 为 219.92 秒、5278868 字节，完整解码通过，SHA-256 为 `91833ee4fcf38e7d064e3cf73a975c07dbcf9e6840ce5809ca338e0d93d200b6`。元数据已校正为候选 2 链接、纯净定稿歌词与 `wasapi-loopback`。
+- **回归与验收**：`node --test SourceCode/pipeline/test/pipeline.test.mjs` 19 / 19 通过；TypeScript 检查与生产构建通过；assets、dist 与站点 public 音频哈希一致。生产预览确认第一集音乐实际播放至 00:46、频谱显示、新版歌词展示、暂停及切回朗读均正常。
+- **发布状态**：已重新混音并同步本地站点，未部署线上。旧歌词逐行时间轴因音频哈希不匹配自动回退为静态歌词，未错误复用；若需恢复逐行跟随，须为新录音重新对齐。
+- **只读自审**：本轮仅改变歌词、正式音乐及对应生成产物，未修改管线或前端实现，无阻塞问题。
+
+review-verdict: pass
+
 ## 下一步
 
-本轮 Type-C 机器验证与本地验收均完成，推进至 `S5`；线上部署不在本轮授权范围内。
+本轮歌词修订与正式换歌已完成，Being 已选定候选 2，本地生产预览验证通过；线上部署不在本轮授权范围内。共享 `S6` 仍有 `proposal-0008`、`proposal-0009` 待统一闭环，本轮不单独切换全局阶段。
+
+## 前端变更实施记录（2026-12-01）
+
+- [proposal-0008](../../Document/changes/proposal-0008.md) 已由 Being 批准。实施结果及验收约定见 [设计基线](../../Document/design-note.md)。
+- 提案存在、回归测试和代码审查门禁通过。浏览器验证覆盖五档视口，实际验证记录见提案「代码审查」。
+- 提案状态为 `APPROVED`。S6 的提交验证及归档仍待 Git 提交授权。
+
+## Type-C 小窗口样式修复（2026-12-01）
+
+- [TranscriptView.tsx](../../SourceCode/web/src/components/TranscriptView.tsx) 调整文稿工具栏。Edge 在 480 像素宽度实测背景透明，吸顶定位正常，已核对实际截图。
+
+## Type-C 文稿分组与音乐栏背景修复（2026-12-01）
+
+- 实现与审查见 [文稿间距生成](../../SourceCode/pipeline/lib/script-parser.mjs)、[文稿显示](../../SourceCode/web/src/components/TranscriptView.tsx) 和 [音乐栏](../../SourceCode/web/src/pages/RadioWorkspacePage.tsx)。首集仅补写 12 个段落间距标记，原有句词文本和时间戳逐项一致。
+- 定向管线测试 6 项及生产构建通过。Edge 生产预览在 390、1280 像素宽度下验证段内间距 4 像素、分组间距 24 像素和音乐栏透明，已核对窄屏截图。
+
+## 歌词跟随实施（2026-12-01）
+
+- [proposal-0009](../../Document/changes/proposal-0009.md) 已由 Being 批准，批准结果通过 BWorkflow CLI 记录。审查及实际浏览器验证见提案，设计与数据契约见 [设计基线](../../Document/design-note.md) 和 [架构](../../Document/architecture.md)。
+- 本地实现及验证完成，提交与归档仍待 Git 提交授权。
+
+## Type-C 播放器窄屏滚动修复（2026-12-01）
+
+- [播放器](../../SourceCode/web/src/components/AudioControls.tsx) 和 [单集页面](../../SourceCode/web/src/pages/RadioWorkspacePage.tsx) 调整既有控件组位置。[文稿工具栏](../../SourceCode/web/src/components/TranscriptView.tsx) 提供窄屏回到当前句的入口。
+- 生产构建通过。Edge 实测 320×568、390×844、667×375、768×1024 和 1280×900，核对滚动后控件位置、水平溢出和文章末行可见性。另实测播放、暂停、进度控件、声道切换、循环切换、朗读进度恢复和文稿跟随回正。
+
+## 换歌与前端整合发布（2026-12-01）
+
+- 整合 Being 选定的 Suno 候选 2。原录音缺少前两句并录入连播，改用独立 Chrome 进程的 WASAPI 回环从头录制。219.92 秒 MP3 全量解码通过，首两句与片尾经复核。新时间轴与发布路径见 [proposal-0009](../../Document/changes/proposal-0009.md)。
+- 发布范围包括已批准的前端适配及歌词跟随、文稿与播放器修复，以及首集定稿歌曲。生产目标为 Cloudflare Pages 项目 `being-podcast`，沿用 `podcast.being.net.ai`。
 
 <!-- BEGIN_BWF_STATE -->
 

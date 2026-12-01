@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG_DIR, episodeDir, readJson, resolveFfmpeg, writeJson } from './lib/paths.mjs';
-import { parsePodcastScript } from './lib/script-parser.mjs';
+import { CONFIG_DIR, episodeDir, findSourceTextFile, readJson, resolveFfmpeg, writeJson } from './lib/paths.mjs';
+import { applyTranscriptParagraphSpacing, parsePodcastScript } from './lib/script-parser.mjs';
 import { buildEpisodeTranscript } from './lib/timeline.mjs';
 import { readWavDurationSec } from './lib/wav-utils.mjs';
 
@@ -364,6 +364,10 @@ function main() {
     outroSloganDurationSec: slogans.outroDurationSec,
     sloganGap: effectiveSloganGap,
   });
+  const sourceFile = findSourceTextFile(path.join(epRoot, 'source'));
+  if (sourceFile) {
+    applyTranscriptParagraphSpacing(timelineRes.transcript, fs.readFileSync(sourceFile, 'utf8'));
+  }
 
   fs.mkdirSync(distDir, { recursive: true });
   const transcriptOut = path.join(distDir, 'transcript.json');

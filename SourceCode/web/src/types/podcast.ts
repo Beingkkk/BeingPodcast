@@ -27,6 +27,7 @@ export interface ThemeSongInfo {
   durationSec: number;
   styleTags?: string;
   lyrics?: string;
+  lyricTimings?: [start: number, end: number][];
   sunoUrl?: string;
 }
 
@@ -72,6 +73,7 @@ export interface Sentence {
 export interface Paragraph {
   id: string;
   sentences: Sentence[];
+  continuesPrevious?: boolean;
 }
 
 export interface Chapter {

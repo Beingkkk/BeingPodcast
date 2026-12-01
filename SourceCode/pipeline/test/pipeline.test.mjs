@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { buildSloganScriptMarkdown } from '../build-slogans.mjs';
 import { resolvePodcastTtsConfig } from '../lib/paths.mjs';
 import { buildBgmLoopFilter, buildFfmpegArgs, findAssetThemeSong } from '../mix-episode.mjs';
 import {
+  applyTranscriptParagraphSpacing,
   buildContinuousScript,
   formatSid,
   lintScriptForTTS,
@@ -16,6 +18,31 @@ import {
 import { alignWordsToSentenceText, buildEpisodeTranscript } from '../lib/timeline.mjs';
 import { readWavDurationSec, writePcmWav } from '../lib/wav-utils.mjs';
 import { buildCatalogEpisode } from '../sync-site.mjs';
+
+test('transcript spacing preserves adjacent source lines and falls back for edited paragraphs', () => {
+  const paragraph = (text) => ({ sentences: [{ text, start: 12, end: 13 }] });
+  const transcript = {
+    chapters: [
+      { paragraphs: [paragraph('第一行。'), paragraph('第二行前半。')] },
+      { paragraphs: [
+        paragraph('第二行后半。'),
+        paragraph('第三行。'),
+        paragraph('新的一组。'),
+        paragraph('口播额外补充。'),
+        paragraph('最后一行。'),
+      ] },
+    ],
+  };
+  applyTranscriptParagraphSpacing(
+    transcript,
+    '# 标题\r\n\r\n第一行。\r\n**第二行前半。**第二行后半。\r\n第三行。\r\n\r\n新的一组。\r\n最后一行。'
+  );
+  const paragraphs = transcript.chapters.flatMap((chapter) => chapter.paragraphs);
+  assert.deepEqual(paragraphs.map((entry) => Boolean(entry.continuesPrevious)), [
+    false, true, true, true, false, false, false,
+  ]);
+  assert.deepEqual(paragraphs[2].sentences, [{ text: '第二行后半。', start: 12, end: 13 }]);
+});
 
 test('formatSid pads numeric scene ids and keeps trailing letter', () => {
   assert.equal(formatSid('1'), '01');
@@ -410,6 +437,61 @@ test('buildCatalogEpisode emits themeSong when dist file exists and warns cleanl
     assert.equal(metaOnlyItem.themeSong.audioUrl, '');
     assert.equal(metaOnlyItem.themeSong.audioBytes, 0);
     assert.equal(metaOnlyItem.themeSong.lyrics, '[Verse 1]\n测试歌词');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('buildCatalogEpisode only publishes lyric timings for the matching recording', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-lyrics-'));
+  try {
+    const recording = Buffer.from('test recording');
+    const audioPath = path.join(tmpDir, 'theme-song.mp3');
+    const lyricTimelinePath = path.join(tmpDir, 'theme-song-timeline.json');
+    fs.writeFileSync(path.join(tmpDir, 'audio.mp3'), recording);
+    fs.writeFileSync(path.join(tmpDir, 'transcript.json'), '{}');
+    fs.writeFileSync(audioPath, recording);
+    const timeline = {
+      audioSha256: createHash('sha256').update(recording).digest('hex'),
+      lyrics: '[Verse 1]\r\n第一行\r\n\r\n[Chorus]\r\n第二行',
+      lyricTimings: [[2, 5], [8, 10]],
+    };
+    const warnings = [];
+    const ep = {
+      slug: 'test-lyrics',
+      title: '测试',
+      summary: '测试简介。',
+      files: { themeSong: 'theme-song.mp3' },
+      themeSong: { lyrics: '静态歌词', durationSec: 12 },
+    };
+    const publish = () => buildCatalogEpisode(ep, {
+      distDir: tmpDir, lyricTimelinePath, warn: (msg) => warnings.push(msg),
+    }).themeSong;
+
+    assert.equal(publish().lyricTimings, undefined);
+    fs.writeFileSync(lyricTimelinePath, JSON.stringify(timeline));
+    assert.equal(publish().lyrics, timeline.lyrics);
+    assert.deepEqual(publish().lyricTimings, timeline.lyricTimings);
+    assert.deepEqual(warnings, []);
+
+    for (const lyricTimings of [[[2, 5]], [[2, 5], [4, 8]], [[2, 5], [8, 13]]]) {
+      fs.writeFileSync(lyricTimelinePath, JSON.stringify({ ...timeline, lyricTimings }));
+      const invalid = publish();
+      assert.equal(invalid.lyrics, ep.themeSong.lyrics);
+      assert.equal(invalid.lyricTimings, undefined);
+    }
+    assert.equal(warnings.length, 3);
+    fs.writeFileSync(lyricTimelinePath, JSON.stringify(timeline));
+    fs.writeFileSync(audioPath, 'alternate recording');
+    const changed = publish();
+    assert.equal(changed.lyrics, ep.themeSong.lyrics);
+    assert.equal(changed.lyricTimings, undefined);
+    assert.match(warnings.at(-1), /SHA-256/);
+
+    fs.rmSync(audioPath);
+    const missing = publish();
+    assert.equal(missing.audioUrl, '');
+    assert.equal(missing.lyricTimings, undefined);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

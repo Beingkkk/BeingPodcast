@@ -34,6 +34,7 @@ export function TranscriptView({
   const detachTimerRef = useRef<number | null>(null);
 
   const normalizedQuery = query.trim().toLowerCase();
+  const canRecenter = userDetached && isPlayingThisEpisode && Boolean(activePos.sentenceId);
 
   // 将所有内部合成块扁平化为连续自然流段落，不显示章节分割标题
   const continuousParagraphs = useMemo<Paragraph[]>(() => {
@@ -162,7 +163,7 @@ export function TranscriptView({
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* 极轻通透工具行：盲听态下柔和淡暗，悬停或输入时复明 */}
       <div
-        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] bg-[#111010]/75 py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:bg-transparent lg:backdrop-blur-none ${
+        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:backdrop-blur-none ${
           lampOn ? 'opacity-100' : 'opacity-15 hover:opacity-95 focus-within:opacity-95'
         }`}
       >
@@ -195,6 +196,17 @@ export function TranscriptView({
             </span>
           )}
 
+          {canRecenter && (
+            <button
+              type="button"
+              onClick={handleRecenter}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/[0.1] px-3 py-1 text-xs font-medium text-white lg:hidden"
+            >
+              <Crosshair size={13} weight="bold" />
+              <span>回到当前句</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -202,7 +214,7 @@ export function TranscriptView({
               setAutoFollow(next);
               if (next) setUserDetached(false);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+            className={`items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${canRecenter ? 'hidden lg:inline-flex' : 'inline-flex'} ${
               autoFollow
                 ? 'border-white/30 bg-white/[0.1] text-white'
                 : 'border-white/10 bg-transparent text-[#7B818E] hover:border-white/20 hover:text-[#C9CDD6]'
@@ -220,12 +232,12 @@ export function TranscriptView({
         className="relative flex-1 overflow-y-auto pt-5 pb-10 pr-1 studio-scroll"
       >
         <div
-          className={`max-w-[66ch] space-y-6 font-editorial text-[17px] leading-[2.08] tracking-[0.035em] transition-colors duration-500 sm:text-[17.5px] ${
+          className={`max-w-[66ch] font-editorial text-[17px] leading-[2.08] tracking-[0.035em] transition-colors duration-500 sm:text-[17.5px] ${
             lampOn ? 'text-[#CCCAC6]' : 'text-white/[0.15]'
           }`}
         >
           {continuousParagraphs.map((para) => (
-            <p key={para.id} className="space-y-1">
+            <p key={para.id} className={para.continuesPrevious ? 'mt-1' : '[&:not(:first-child)]:mt-6'}>
               {para.sentences.map((sent) => {
                 const isActive = activePos.sentenceId === sent.id;
                 const isMatch = matchIds.has(sent.id);
@@ -270,8 +282,8 @@ export function TranscriptView({
           ))}
         </div>
 
-        {userDetached && isPlayingThisEpisode && activePos.sentenceId && (
-          <div className="sticky bottom-4 mt-4 flex justify-center pointer-events-none">
+        {canRecenter && (
+          <div className="pointer-events-none sticky bottom-4 mt-4 hidden justify-center lg:flex">
             <button
               type="button"
               onClick={handleRecenter}
