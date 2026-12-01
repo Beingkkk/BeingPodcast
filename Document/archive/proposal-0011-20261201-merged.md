@@ -63,14 +63,14 @@ human_verify:
         status: fail
 result:
   proposal-status:
-    status: APPROVED
-    choice: APPROVED
+    status: ARCHIVED
+    choice: ARCHIVED
     note: ""
     by: machine
   archive-completed:
-    status: pending
-    choice: ""
-    note: ""
+    status: pass
+    choice: archived
+    note: 已归档到 Document\archive\proposal-0011-20261201-merged.md
     by: machine
   proposal-exists:
     status: pass
@@ -88,9 +88,9 @@ result:
     note: ""
     by: machine
   committed:
-    status: fail
-    choice: failed
-    note: "warning: in the working copy of 'Document/changes/proposal-0011.md', LF will be replaced by CRLF the next time Git touches it"
+    status: pass
+    choice: passed
+    note: ""
     by: machine
   proposal-approved:
     status: pass

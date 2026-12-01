@@ -61,14 +61,14 @@ human_verify:
         status: fail
 result:
   proposal-status:
-    status: IMPLEMENTED
-    choice: IMPLEMENTED
+    status: ARCHIVED
+    choice: ARCHIVED
     note: ""
     by: machine
   archive-completed:
-    status: pending
-    choice: ""
-    note: ""
+    status: pass
+    choice: archived
+    note: 已归档到 Document\archive\proposal-0010-20261201-merged.md
     by: machine
   proposal-exists:
     status: pass
