@@ -15,3 +15,4 @@
 | [proposal-0009](proposal-0009-20261201-merged.md) | Type-B | 2026-12-01 | 为定稿录音加入逐行歌词时间轴、高亮与滚动跟随 | architecture-v1.0.1.md、design-note-v1.0.7.md |
 | [proposal-0010](proposal-0010-20261201-merged.md) | Type-B | 2026-12-01 | 修复所有可见文稿段落的首行缩进，并将 favicon 改为无字母 B 的银白电波 | design-note-v1.0.8.md |
 | [proposal-0011](proposal-0011-20261201-merged.md) | Type-B | 2026-12-01 | 小屏播放控件改为单行紧凑布局，并增加真实 Chrome 端到端验证 | design-note-v1.0.9.md |
+| [proposal-0012](proposal-0012-20261206-merged.md) | Type-B | 2026-12-06 | 取消「人机之间 / 技术之思」专栏拆分，默认改为单一节目目录并保留多专栏扩展能力 | design-note-v1.0.10.md、architecture-v1.0.2.md |
