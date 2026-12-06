@@ -16,8 +16,7 @@ node SourceCode/pipeline/build-slogans.mjs
 
 ```bash
 node SourceCode/pipeline/pull-feishu.mjs "https://xxx.feishu.cn/wiki/你的文档token" \
-  --slug ep-03-your-topic \
-  --column human-society
+  --slug ep-03-your-topic
 ```
 
 - **方式 B：直接传入本地文章（`.md` / `.txt`），无需手动分场**
@@ -26,11 +25,10 @@ node SourceCode/pipeline/pull-feishu.mjs "https://xxx.feishu.cn/wiki/你的文�
 node SourceCode/pipeline/prepare-script.mjs \
   --slug ep-03-your-topic \
   --from path/to/article.md \
-  --column human-society \
   --title "单集标题"
 ```
 
-产物位于 `SourceCode/episodes/ep-03-your-topic/source/`，同时会初始化 `episode.json`。
+默认采用单一节目目录（`column` 为空）；仅当后续在 `SourceCode/config/columns.json` 启用多专栏时再按需传入 `--column <columnId>`。产物位于 `SourceCode/episodes/ep-03-your-topic/source/`，同时会初始化 `episode.json`。
 
 ## 第 2 步：自动生成连续口播稿与校验（免手动分场）
 
@@ -114,7 +112,7 @@ node SourceCode/pipeline/sync-site.mjs
 pnpm --dir SourceCode/web dev
 ```
 
-检查单集播放、「同情绪音乐」切换与歌词展示、单曲循环、暂停及切回朗读、朗读粒子与音乐频谱双模式动效、连续文稿跟随与点击跳转、手机竖屏抽屉与专栏筛选无误后，再经确认执行部署：
+检查单集播放、「同情绪音乐」切换与歌词展示、单曲循环、暂停及切回朗读、朗读粒子与音乐频谱双模式动效、连续文稿跟随与点击跳转、手机竖屏抽屉与节目单切换无误后，再经确认执行部署：
 
 ```bash
 node SourceCode/pipeline/deploy.mjs

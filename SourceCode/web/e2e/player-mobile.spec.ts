@@ -49,3 +49,29 @@ for (const width of [320, 390]) {
     await expectCompactRow();
   });
 }
+
+test('renders unified episode catalog without column tabs on desktop and mobile drawer', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  await expect(page.getByText('PROGRAMS', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 EP', { exact: true })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: '专栏筛选' })).toHaveCount(0);
+  await expect(page.getByText('人机之间')).toHaveCount(0);
+  await expect(page.getByText('技术之思')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'AI 很快，我所能确认的落脚点很小' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('desktop-unified-catalog.png') });
+
+  await page.goto('/column/human-society');
+  await expect(page.getByRole('tablist', { name: '专栏筛选' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'AI 很快，我所能确认的落脚点很小' })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '打开节目单' }).click();
+  const drawer = page.getByRole('dialog', { name: '播客节目单' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole('tablist', { name: '专栏筛选' })).toHaveCount(0);
+  await expect(drawer.getByText('AI 很快，我所能确认的落脚点很小')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('mobile-drawer-unified-catalog.png') });
+});

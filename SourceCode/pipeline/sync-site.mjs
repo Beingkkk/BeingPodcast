@@ -111,7 +111,7 @@ export function buildCatalogEpisode(ep, {
     slug: ep.slug,
     episodeNumber: ep.episodeNumber,
     title: ep.title,
-    column: ep.column,
+    column: ep.column || '',
     summary: ep.summary || '',
     publishedAt: ep.publishedAt,
     durationSec: ep.durationSec,
@@ -188,7 +188,11 @@ function readLyricTimeline(filePath, audioPath, durationSec, warn) {
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const site = readJson(path.join(CONFIG_DIR, 'site.json'));
-  const columns = readJson(path.join(CONFIG_DIR, 'columns.json')).sort((a, b) => a.order - b.order);
+  const columnsPath = path.join(CONFIG_DIR, 'columns.json');
+  const rawColumns = fs.existsSync(columnsPath) ? readJson(columnsPath) : [];
+  const columns = Array.isArray(rawColumns)
+    ? rawColumns.slice().sort((a, b) => (a.order || 0) - (b.order || 0))
+    : [];
   const mediaPrefix = args.mediaBaseUrl.replace(/\/$/, '');
 
   const dataOutDir = path.join(WEB_PUBLIC_DIR, 'data');

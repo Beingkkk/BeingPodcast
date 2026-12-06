@@ -86,11 +86,13 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
     return counts;
   }, [catalog]);
 
+  const hasMultipleColumns = Boolean(catalog && catalog.columns.length > 1);
+
   const filteredEpisodes = useMemo(() => {
     if (!catalog) return [];
-    if (!selectedColumnId) return catalog.episodes;
+    if (!hasMultipleColumns || !selectedColumnId) return catalog.episodes;
     return catalog.episodes.filter((ep) => ep.column === selectedColumnId);
-  }, [catalog, selectedColumnId]);
+  }, [catalog, hasMultipleColumns, selectedColumnId]);
 
   const activeEpisode = useMemo(() => {
     if (!catalog || catalog.episodes.length === 0) return null;
@@ -101,7 +103,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   }, [catalog, paramSlug, filteredEpisodes]);
 
   const activeColumnMeta = useMemo(() => {
-    if (!catalog || !activeEpisode) return null;
+    if (!catalog || !activeEpisode || catalog.columns.length <= 1) return null;
     return catalog.columns.find((c) => c.id === activeEpisode.column) || null;
   }, [catalog, activeEpisode]);
 
@@ -248,7 +250,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
       episodes={filteredEpisodes}
       allEpisodeCount={catalog.episodes.length}
       episodeCountsByColumn={episodeCountsByColumn}
-      activeColumnId={selectedColumnId}
+      activeColumnId={hasMultipleColumns ? selectedColumnId : null}
       selectedSlug={activeEpisode?.slug || null}
       playingSlug={currentEpisode?.slug || null}
       isPlaying={isPlaying}

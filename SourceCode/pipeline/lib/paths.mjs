@@ -88,6 +88,27 @@ export function resolvePodcastTtsConfig(configDir = CONFIG_DIR) {
   };
 }
 
+/**
+ * Resolve episode column id against configured columns.
+ * Returns empty string when no columns are configured (single unified catalog).
+ */
+export function resolveEpisodeColumn(requestedColumn, columns = [], warn = console.warn) {
+  const requested = String(requestedColumn || '').trim();
+  if (!Array.isArray(columns) || columns.length === 0) {
+    if (requested) {
+      warn(`当前未启用多专栏，已忽略 --column "${requested}"。`);
+    }
+    return '';
+  }
+
+  const columnIds = new Set(columns.map((c) => c.id));
+  const selected = requested || columns[0].id;
+  if (!columnIds.has(selected)) {
+    throw new Error(`未知专栏 "${selected}"，可选：${Array.from(columnIds).join(', ')}`);
+  }
+  return selected;
+}
+
 export function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }

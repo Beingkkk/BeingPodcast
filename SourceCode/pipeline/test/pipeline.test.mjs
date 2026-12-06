@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildSloganScriptMarkdown } from '../build-slogans.mjs';
-import { resolvePodcastTtsConfig } from '../lib/paths.mjs';
+import { resolveEpisodeColumn, resolvePodcastTtsConfig } from '../lib/paths.mjs';
 import { buildBgmLoopFilter, buildFfmpegArgs, findAssetThemeSong } from '../mix-episode.mjs';
 import {
   applyTranscriptParagraphSpacing,
@@ -568,6 +568,46 @@ test('resolvePodcastTtsConfig reads tts section from site.json', () => {
     assert.equal(cfg.refAudioPath, wavPath);
     assert.equal(cfg.refTextFilePath, txtPath);
     assert.equal(cfg.targetRate, 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('resolveEpisodeColumn handles empty columns config and multi-column validation', () => {
+  const warnings = [];
+  assert.equal(resolveEpisodeColumn('', [], (msg) => warnings.push(msg)), '');
+  assert.equal(warnings.length, 0);
+
+  assert.equal(resolveEpisodeColumn('human-society', [], (msg) => warnings.push(msg)), '');
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].includes('未启用多专栏'));
+
+  const cols = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(resolveEpisodeColumn('', cols), 'a');
+  assert.equal(resolveEpisodeColumn('b', cols), 'b');
+  assert.throws(() => resolveEpisodeColumn('unknown', cols), /未知专栏/);
+});
+
+test('buildCatalogEpisode emits empty string when episode column is missing or empty', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-empty-col-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'audio.mp3'), Buffer.alloc(16));
+    fs.writeFileSync(path.join(tmpDir, 'transcript.json'), '{}');
+
+    const item = buildCatalogEpisode(
+      {
+        slug: 'ep-empty-col',
+        episodeNumber: 1,
+        title: '无专栏单集',
+        publishedAt: '2026-12-06',
+        durationSec: 60,
+        chapterCount: 1,
+        summary: '导语。',
+        files: { audio: 'audio.mp3', transcript: 'transcript.json' },
+      },
+      { distDir: tmpDir, warn: () => {} }
+    );
+    assert.equal(item.column, '');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -11,14 +11,14 @@ Being 的个人声音播客生产管线与静态官网仓库：把飞书长文�
   - [episode-workflow.md](Document/episode-workflow.md)：从飞书链接或本地文章到上线的完整 6 步操作清单。
 - `SourceCode/config/`：站点配置与专栏配置唯一源。
   - `site.json`：站名、副标题、域名与 Cloudflare 项目配置（`being-podcast` / `podcast.being.net.ai`）。
-  - `columns.json`：专栏定义（`human-society`「人机之间」、`tech-philosophy`「技术之思」），增改专栏只改此文件。
+  - `columns.json`：专栏定义（默认 `[]` 单一目录；填入 2 个及以上专栏时自动恢复多专栏筛选），增改专栏只改此文件。
 - `SourceCode/episodes/<slug>/`：单集生产目录（`source/`、`script.md`、`episode.json`、`tts/`、`assets/`、`dist/`）。
 - `SourceCode/pipeline/`：Node ESM 生产管线，复用全局技能 `feishu-wiki`、`being-tts`、`gemini-aigc`、`suno-music`、`cloudflare-deploy`。
 - `SourceCode/web/`：Vite + React + TypeScript + Tailwind v4 官网源码。
 
 ## 单集生产 6 步流
 
-1. **拉飞书原稿或传入本地正文**：`node SourceCode/pipeline/pull-feishu.mjs <飞书链接> --slug <slug> --column <human-society|tech-philosophy>`（或直接 `prepare-script.mjs --from <file>` 免飞书拉取与免分场输入）。
+1. **拉飞书原稿或传入本地正文**：`node SourceCode/pipeline/pull-feishu.mjs <飞书链接> --slug <slug>`（或直接 `prepare-script.mjs --from <file>` 免飞书拉取与免分场输入；启用多专栏时再按需附加 `--column <columnId>`）。
 2. **自动生成连续口播稿与自检**：`node SourceCode/pipeline/prepare-script.mjs --slug <slug>` → 仅在提示代码/表格时微调 → `--check` 校验。
 3. **克隆音色与对齐**：`node SourceCode/pipeline/run-tts.mjs --slug <slug>`（调用 `being-tts` 的 `clone.py` → `align.py` → `verify.py`）。
 4. **生成封面、BGM 与配套音乐**：按 `gemini-aigc` 铁律先确认费用与参数，再调用 `gemini-image.mjs` / `gemini-music.mjs` 落盘到 `episodes/<slug>/assets/`；Suno 配套音乐定稿后默认用 `suno-music` 的 `suno-record.mjs` 通过 WASAPI 回环录音，不走下载或官网导出。

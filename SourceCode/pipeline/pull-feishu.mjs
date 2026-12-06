@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_DIR, EPISODES_DIR, FEISHU_PULL, episodeDir, readJson, writeJson } from './lib/paths.mjs';
+import { CONFIG_DIR, EPISODES_DIR, FEISHU_PULL, episodeDir, readJson, resolveEpisodeColumn, writeJson } from './lib/paths.mjs';
 
 function parseArgs(argv) {
   const out = { url: '', slug: '', column: '' };
@@ -48,11 +48,13 @@ function main() {
     process.exit(2);
   }
 
-  const columns = readJson(path.join(CONFIG_DIR, 'columns.json'));
-  const columnIds = new Set(columns.map((c) => c.id));
-  const selectedColumn = args.column || columns[0].id;
-  if (!columnIds.has(selectedColumn)) {
-    console.error(`未知专栏 "${selectedColumn}"，可选：${Array.from(columnIds).join(', ')}`);
+  const columnsPath = path.join(CONFIG_DIR, 'columns.json');
+  const columns = fs.existsSync(columnsPath) ? readJson(columnsPath) : [];
+  let selectedColumn = '';
+  try {
+    selectedColumn = resolveEpisodeColumn(args.column, columns);
+  } catch (err) {
+    console.error(err.message);
     process.exit(2);
   }
 

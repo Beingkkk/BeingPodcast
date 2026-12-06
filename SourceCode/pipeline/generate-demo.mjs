@@ -9,7 +9,7 @@ const DEMO_EPISODES = [
   {
     slug: 'ep-01-human-agent-boundary',
     episodeNumber: 1,
-    column: 'human-society',
+    column: '',
     publishedAt: '2026-11-26',
     title: '当 Agent 接手执行，人还剩下哪些不可让渡的判断？',
     summary: '在越来越多的业务流程被 Agent 自动化之后，人的核心价值不再是更快地敲代码，而是定义什么是可验收的真实结果。',
@@ -40,7 +40,7 @@ const DEMO_EPISODES = [
   {
     slug: 'ep-02-abstraction-not-vanishing',
     episodeNumber: 2,
-    column: 'tech-philosophy',
+    column: '',
     publishedAt: '2026-11-24',
     title: '代码在变便宜，为什么架构抽象反而更贵了？',
     summary: 'AI 降低了局部实现的边际成本，却放大了边界不清的代价。回到软件工程本质，谈谈抽象层的真正生命周期。',
@@ -66,7 +66,7 @@ const DEMO_EPISODES = [
 
 架构设计的核心从来不是堆砌名词，而是回答一个朴素的问题：当明天需求变化时，究竟有多少个文件必须一起修改？如果一个变化会穿透三层目录引发连锁回归，那无论底层代码是谁写的，这个系统都已经失去了可演进性。
 
-克制的抽象不是过度设计，而是在关键节点保留可替换的接口，让真实交付始终处于可控区间。感谢收听技术之思，下期我们继续拆解真实工程现场。
+克制的抽象不是过度设计，而是在关键节点保留可替换的接口，让真实交付始终处于可控区间。感谢收听 Being 声场，下期我们继续拆解真实工程现场。
 `,
   },
 ];

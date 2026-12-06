@@ -10,7 +10,7 @@
   - `gemini-aigc`：生成 1:1 单集封面与契合情绪的纯音乐 BGM（生成前先确认费用与参数）。
   - `suno-music`（用户级 Skill）：创作单集配套音乐，定稿后默认通过 Windows WASAPI 系统回环录音归档 `theme-song.mp3` 与 `theme-song.json`（不依赖下载或官网导出），经 `mix-episode.mjs` 统一打包为 `dist/theme-song.mp3` 并透出到 `catalog.json`。
   - `cloudflare-deploy`：将 `SourceCode/web/dist` 发布到独立 Cloudflare Pages 项目 `being-podcast`。
-- **展示侧（`SourceCode/web/`）**：纯白黑白暗房风的一页式纯静态单页应用（桌面端取消横贯顶栏，左栏设放大电台铭牌 + 专栏/文章列表，右侧搭载无灯具自由丁达尔空气光柱与穿光显影浮尘、物理弹簧拉绳盲听开关、朗读 3D 声场粒子光幕、音乐对称频谱光带与霞鹜文楷通透连续文稿；支持同一单集在「文章朗读 / 同情绪音乐」双声道间切换并独立记忆进度、音乐态提供 `歌词 / 原文` 舞台切换、无本地音乐音频时直接以原生暗房提示「这个节目暂没有音乐表达」；切换单集默认静默预加载，不自动播放；手机竖屏通过轻量浮栏呼出抽屉式节目单），读取 `/data/catalog.json` 与每集的 `/media/<slug>/transcript.json` 实现连续文稿实时跟踪、点击跳播与检索。
+- **展示侧（`SourceCode/web/`）**：纯白黑白暗房风的一页式纯静态单页应用（桌面端取消横贯顶栏，左栏设放大电台铭牌与单一节目单，支持按 `columns.json` 配置 2 个及以上专栏时扩展多专栏筛选；右侧搭载无灯具自由丁达尔空气光柱与穿光显影浮尘、物理弹簧拉绳盲听开关、朗读 3D 声场粒子光幕、音乐对称频谱光带与霞鹜文楷通透连续文稿；支持同一单集在「文章朗读 / 同情绪音乐」双声道间切换并独立记忆进度、音乐态提供 `歌词 / 原文` 舞台切换、无本地音乐音频时直接以原生暗房提示「这个节目暂没有音乐表达」；切换单集默认静默预加载，不自动播放；手机竖屏通过轻量浮栏呼出抽屉式节目单），读取 `/data/catalog.json` 与每集的 `/media/<slug>/transcript.json` 实现连续文稿实时跟踪、点击跳播与检索。
 
 ## 2. 数据契约
 
@@ -21,7 +21,7 @@
   "slug": "ep-01-human-agent-boundary",
   "episodeNumber": 1,
   "title": "当 Agent 接手执行，人还剩下哪些不可让渡的判断？",
-  "column": "human-society",
+  "column": "",
   "summary": "200 字以内单集导语",
   "publishedAt": "2026-11-26",
   "durationSec": 39.2,
@@ -88,13 +88,13 @@
 {
   "generatedAt": "2026-11-26T09:00:00.000Z",
   "site": { "...来自 site.json" },
-  "columns": [ "...来自 columns.json" ],
+  "columns": [],
   "episodes": [
     {
       "slug": "...",
       "episodeNumber": 1,
       "title": "...",
-      "column": "human-society",
+      "column": "",
       "summary": "...",
       "publishedAt": "2026-11-26",
       "durationSec": 39.2,

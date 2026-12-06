@@ -27,64 +27,75 @@ export function EpisodeListPanel({
   onSelectColumn,
   onSelectEpisode,
 }: EpisodeListPanelProps) {
+  const hasMultipleColumns = columns.length > 1;
   const columnsMap = new Map(columns.map((c) => [c.id, c]));
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* 极简下划线专栏筛选 */}
-      <div className="shrink-0 border-b border-white/[0.06] px-5 pt-4 pb-0">
-        <div className="mb-2.5 flex items-center justify-between font-mono-tabular text-[10.5px] uppercase tracking-[0.18em] text-[#7B818E]">
+      {/* 极简下划线专栏筛选：仅配置 2 个及以上专栏时显示 */}
+      <div
+        className={`shrink-0 border-b border-white/[0.06] ${
+          hasMultipleColumns ? 'px-5 pt-4 pb-0' : 'px-5 py-3.5'
+        }`}
+      >
+        <div
+          className={`flex items-center justify-between font-mono-tabular text-[10.5px] uppercase tracking-[0.18em] text-[#7B818E] ${
+            hasMultipleColumns ? 'mb-2.5' : ''
+          }`}
+        >
           <span>PROGRAMS</span>
           <span>{episodes.length} EP</span>
         </div>
 
-        <div className="flex items-center gap-5 overflow-x-auto" role="tablist" aria-label="专栏筛选">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!activeColumnId}
-            onClick={() => onSelectColumn(null)}
-            className={`whitespace-nowrap border-b-2 pb-2.5 text-xs font-medium transition-colors ${
-              !activeColumnId
-                ? 'border-white text-[#F5F6F8]'
-                : 'border-transparent text-[#7B818E] hover:text-[#C9CDD6]'
-            }`}
-          >
-            全部 ({allEpisodeCount})
-          </button>
+        {hasMultipleColumns && (
+          <div className="flex items-center gap-5 overflow-x-auto" role="tablist" aria-label="专栏筛选">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!activeColumnId}
+              onClick={() => onSelectColumn(null)}
+              className={`whitespace-nowrap border-b-2 pb-2.5 text-xs font-medium transition-colors ${
+                !activeColumnId
+                  ? 'border-white text-[#F5F6F8]'
+                  : 'border-transparent text-[#7B818E] hover:text-[#C9CDD6]'
+              }`}
+            >
+              全部 ({allEpisodeCount})
+            </button>
 
-          {columns.map((col) => {
-            const count = episodeCountsByColumn[col.id] ?? 0;
-            const active = activeColumnId === col.id;
-            return (
-              <button
-                key={col.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onSelectColumn(col.id)}
-                className={`whitespace-nowrap border-b-2 pb-2.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'border-white text-[#F5F6F8]'
-                    : 'border-transparent text-[#7B818E] hover:text-[#C9CDD6]'
-                }`}
-              >
-                {col.name} ({count})
-              </button>
-            );
-          })}
-        </div>
+            {columns.map((col) => {
+              const count = episodeCountsByColumn[col.id] ?? 0;
+              const active = activeColumnId === col.id;
+              return (
+                <button
+                  key={col.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSelectColumn(col.id)}
+                  className={`whitespace-nowrap border-b-2 pb-2.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-white text-[#F5F6F8]'
+                      : 'border-transparent text-[#7B818E] hover:text-[#C9CDD6]'
+                  }`}
+                >
+                  {col.name} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 通透独立滚动节目单：点击仅静默切换，不自动播放 */}
       <div className="flex-1 space-y-1 overflow-y-auto px-3 py-3 studio-scroll">
         {episodes.length === 0 ? (
           <div className="px-4 py-10 text-center text-xs text-[#7B818E]">
-            该专栏暂时还没有已发布单集。
+            {hasMultipleColumns && activeColumnId ? '该专栏暂时还没有已发布单集。' : '暂时还没有已发布单集。'}
           </div>
         ) : (
           episodes.map((ep) => {
-            const col = columnsMap.get(ep.column);
+            const col = hasMultipleColumns ? columnsMap.get(ep.column) : undefined;
             const isSelected = selectedSlug === ep.slug;
             const isThisPlaying = playingSlug === ep.slug && isPlaying;
 

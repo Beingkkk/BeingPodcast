@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_DIR, EPISODES_DIR, episodeDir, findSourceTextFile, readJson, writeJson } from './lib/paths.mjs';
+import { CONFIG_DIR, EPISODES_DIR, episodeDir, findSourceTextFile, readJson, resolveEpisodeColumn, writeJson } from './lib/paths.mjs';
 import { buildContinuousScript, lintScriptForTTS } from './lib/script-parser.mjs';
 
 function parseArgs(argv) {
@@ -101,11 +101,13 @@ function main() {
     fs.copyFileSync(inputPath, destPath);
 
     if (!fs.existsSync(episodeJsonPath)) {
-      const columns = readJson(path.join(CONFIG_DIR, 'columns.json'));
-      const columnIds = new Set(columns.map((c) => c.id));
-      const selectedColumn = args.column || columns[0].id;
-      if (!columnIds.has(selectedColumn)) {
-        console.error(`未知专栏 "${selectedColumn}"，可选：${Array.from(columnIds).join(', ')}`);
+      const columnsPath = path.join(CONFIG_DIR, 'columns.json');
+      const columns = fs.existsSync(columnsPath) ? readJson(columnsPath) : [];
+      let selectedColumn = '';
+      try {
+        selectedColumn = resolveEpisodeColumn(args.column, columns);
+      } catch (err) {
+        console.error(err.message);
         process.exit(2);
       }
       const rawContent = fs.readFileSync(inputPath, 'utf8');
