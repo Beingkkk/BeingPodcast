@@ -30,6 +30,28 @@ interface DustMote {
   size: number;
   phase: number;
   twinkleSpeed: number;
+  glintStartMs: number;
+  glintDurationMs: number;
+  glintSlideX: number;
+  glintSlideY: number;
+}
+
+interface BlindMote {
+  u: number;
+  v: number;
+  size: number;
+  phase: number;
+  speed: number;
+  tintMix: number;
+  useSecondary: boolean;
+}
+
+interface PulseRing {
+  bornAt: number;
+  durationMs: number;
+  startR: number;
+  endR: number;
+  strength: number;
 }
 
 interface Ripple {
@@ -39,6 +61,8 @@ interface Ripple {
 }
 
 const DUST_COUNT = 54;
+const BLIND_MOTE_COUNT = 42;
+const MAX_PULSE_RINGS = 3;
 const PULL_TRIGGER_PX = 30;
 const MAX_STRETCH_PX = 58;
 const MAX_SWAY_PX = 26;
@@ -75,6 +99,32 @@ function createDustMotes(): DustMote[] {
       size: 0.7 + (i % 5) * 0.24,
       phase: r1 * Math.PI * 2,
       twinkleSpeed: 0.9 + r2 * 1.4,
+      glintStartMs: 0,
+      glintDurationMs: 0,
+      glintSlideX: 0,
+      glintSlideY: 0,
+    });
+  }
+  return list;
+}
+
+function createBlindMotes(): BlindMote[] {
+  const list: BlindMote[] = [];
+  for (let i = 0; i < BLIND_MOTE_COUNT; i += 1) {
+    const s1 = Math.sin(i * 19.313 + 2.7183) * 38421.1234;
+    const s2 = Math.sin(i * 53.719 + 8.3145) * 19573.9876;
+    const s3 = Math.sin(i * 91.173 + 5.1415) * 29183.4567;
+    const r1 = s1 - Math.floor(s1);
+    const r2 = s2 - Math.floor(s2);
+    const r3 = s3 - Math.floor(s3);
+    list.push({
+      u: r1,
+      v: r2,
+      size: 0.7 + (i % 4) * 0.22,
+      phase: r3 * Math.PI * 2,
+      speed: 0.0045 + r3 * 0.0055,
+      tintMix: 0.3 + r1 * 0.15,
+      useSecondary: i % 3 === 0,
     });
   }
   return list;
@@ -125,15 +175,34 @@ export function InteractiveSpotlight({
 
   const audioBreathRef = useRef<{
     level: number;
+    fastEnergy: number;
+    slowEnergy: number;
+    nextPulseAllowedAt: number;
     silentFrames: number;
     freqData: Uint8Array<ArrayBuffer> | null;
     timeData: Uint8Array<ArrayBuffer> | null;
   }>({
     level: 0,
+    fastEnergy: 0,
+    slowEnergy: 0,
+    nextPulseAllowedAt: 0,
     silentFrames: 0,
     freqData: null,
     timeData: null,
   });
+
+  const lastFrameMsRef = useRef<number>(0);
+  const pulseRingsRef = useRef<PulseRing[]>([]);
+  const breezeRef = useRef({
+    nextAtMs: 0,
+    activeStartMs: -1,
+    durationMs: 0,
+    dirX: 0.8,
+    dirY: -0.4,
+    strength: 0,
+  });
+  const nextGlintAtRef = useRef<number>(0);
+  const blindMotesRef = useRef<BlindMote[]>(createBlindMotes());
 
   const drawStaticFrameRef = useRef<(() => void) | null>(null);
 
@@ -271,6 +340,11 @@ export function InteractiveSpotlight({
 
       const st = lightStateRef.current;
       const t = nowMs * 0.001;
+      const dt =
+        lastFrameMsRef.current > 0
+          ? clamp((nowMs - lastFrameMsRef.current) / 1000, 0.008, 0.05)
+          : 0.016;
+      lastFrameMsRef.current = nowMs;
 
       const targetLampAlpha = lampOnRef.current ? 1 : 0;
       if (prefersReducedMotion) {
@@ -287,12 +361,13 @@ export function InteractiveSpotlight({
         pal.curSecondary[i] += (pal.targetSecondary[i] - pal.curSecondary[i]) * rgbLerp;
       }
 
-      // 声场微呼吸能量采样与强阻尼平滑
+      // 声场微呼吸能量采样与强阻尼平滑 + 瞬态峰值检测
       const ab = audioBreathRef.current;
       let targetBreath = 0;
+      let rawEnergy = 0;
+      let hasLiveAnalyser = false;
       if (isPlayingRef.current && !prefersReducedMotion) {
         const analyser = analyserPropRef.current?.current ?? null;
-        let rawEnergy = 0;
         if (analyser) {
           if (!ab.freqData || ab.freqData.length !== analyser.frequencyBinCount) {
             ab.freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
@@ -318,6 +393,7 @@ export function InteractiveSpotlight({
           }
           const rms = Math.sqrt(sumSq / td.length);
           rawEnergy = clamp(lowBand * 0.72 + rms * 1.65, 0, 1);
+          hasLiveAnalyser = true;
         }
 
         if (!analyser || rawEnergy < 0.004) {
@@ -337,8 +413,35 @@ export function InteractiveSpotlight({
 
       if (prefersReducedMotion) {
         ab.level = 0;
+        ab.fastEnergy = 0;
+        ab.slowEnergy = 0;
       } else {
         ab.level += (targetBreath - ab.level) * (isPlayingRef.current ? 0.045 : 0.035);
+        if (isPlayingRef.current && hasLiveAnalyser && ab.silentFrames <= 10) {
+          ab.fastEnergy += (rawEnergy - ab.fastEnergy) * 0.32;
+          ab.slowEnergy += (rawEnergy - ab.slowEnergy) * 0.045;
+          if (
+            nowMs >= ab.nextPulseAllowedAt &&
+            rawEnergy > 0.14 &&
+            ab.fastEnergy - ab.slowEnergy > 0.065
+          ) {
+            const baseScale = Math.max(width, height);
+            if (pulseRingsRef.current.length >= MAX_PULSE_RINGS) {
+              pulseRingsRef.current.shift();
+            }
+            pulseRingsRef.current.push({
+              bornAt: nowMs,
+              durationMs: 2400 + Math.random() * 900,
+              startR: 0.11 * baseScale,
+              endR: 0.68 * baseScale,
+              strength: clamp((ab.fastEnergy - ab.slowEnergy) * 1.4, 0.55, 1),
+            });
+            ab.nextPulseAllowedAt = nowMs + 3200 + Math.random() * 2300;
+          }
+        } else {
+          ab.fastEnergy *= 0.9;
+          ab.slowEnergy *= 0.95;
+        }
       }
       const breath = clamp(ab.level, 0, 1);
 
@@ -470,6 +573,33 @@ export function InteractiveSpotlight({
           ctx.arc(sx, sy, 1.1, 0, Math.PI * 2);
           ctx.fill();
         }
+
+        // 瞬态声波扩散环（与同心弧线保持一致的左侧文稿渐隐保护）
+        const activePulseRings: PulseRing[] = [];
+        for (const ring of pulseRingsRef.current) {
+          const age = (nowMs - ring.bornAt) / ring.durationMs;
+          if (age >= 0 && age < 1) {
+            const easeR = 1 - Math.pow(1 - age, 2.4);
+            const curR = ring.startR + (ring.endR - ring.startR) * easeR;
+            const ringAlpha = Math.min(0.09, (0.055 + 0.035 * ring.strength) * Math.pow(1 - age, 2)) * alpha;
+            if (ringAlpha > 0.001) {
+              const pulseGrad = ctx.createLinearGradient(width * 0.18, 0, width * 0.96, 0);
+              pulseGrad.addColorStop(0, rgbaStr(geoRgb, 0.001 * alpha));
+              pulseGrad.addColorStop(0.24, rgbaStr(geoRgb, 0.003 * alpha));
+              pulseGrad.addColorStop(0.58, rgbaStr(geoRgb, ringAlpha * 0.62));
+              pulseGrad.addColorStop(0.86, rgbaStr(geoRgb, ringAlpha));
+              pulseGrad.addColorStop(1, rgbaStr(geoRgb, ringAlpha * 0.4));
+
+              ctx.strokeStyle = pulseGrad;
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.arc(geoX, geoY, curR, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            activePulseRings.push(ring);
+          }
+        }
+        pulseRingsRef.current = activePulseRings;
         ctx.restore();
 
         // Layer C：书房天窗丁达尔斜光 + 54 颗穿光显影浮尘
@@ -543,24 +673,57 @@ export function InteractiveSpotlight({
         ctx.arc(st.fx, st.fy, poolRadius, 0, Math.PI * 2);
         ctx.fill();
 
-        // 5. 54 颗「穿光显影」空气浮尘：暗处隐形，穿入光柱才闪烁显影
+        // 5. 54 颗「穿光显影」空气浮尘 + 偶发深夜微风扰动 + 穿光偶发折光微芒
+        const bz = breezeRef.current;
+        let breezeUx = 0;
+        let breezeVy = 0;
+        if (!prefersReducedMotion) {
+          if (bz.nextAtMs === 0) {
+            bz.nextAtMs = nowMs + 8000 + Math.random() * 14000;
+          }
+          if (bz.activeStartMs < 0 && nowMs >= bz.nextAtMs) {
+            bz.activeStartMs = nowMs;
+            bz.durationMs = 2400 + Math.random() * 1800;
+            const angle = -0.55 + (Math.random() - 0.5) * 0.9;
+            bz.dirX = Math.cos(angle);
+            bz.dirY = Math.sin(angle);
+            bz.strength = 0.00042 + Math.random() * 0.00028;
+          }
+          if (bz.activeStartMs >= 0) {
+            const bProg = (nowMs - bz.activeStartMs) / bz.durationMs;
+            if (bProg >= 1) {
+              bz.activeStartMs = -1;
+              bz.nextAtMs = nowMs + 20000 + Math.random() * 20000;
+            } else {
+              const env = Math.sin(Math.PI * bProg);
+              breezeUx = bz.dirX * bz.strength * env;
+              breezeVy = bz.dirY * bz.strength * env;
+            }
+          }
+          if (nextGlintAtRef.current === 0) {
+            nextGlintAtRef.current = nowMs + 5000 + Math.random() * 8000;
+          }
+        }
+
         const ux = Math.cos(theta);
         const uy = Math.sin(theta);
         const motes = dustRef.current;
+        const dtScale = dt / 0.016;
+        const litMoteIndices: number[] = [];
 
         for (let i = 0; i < motes.length; i += 1) {
           const m = motes[i];
           if (!prefersReducedMotion) {
-            m.u += m.vx + Math.sin(t * 0.25 + m.phase) * 0.000045;
-            m.v += m.vy + Math.cos(t * 0.2 + m.phase) * 0.000035;
+            m.u += (m.vx + breezeUx + Math.sin(t * 0.25 + m.phase) * 0.000045) * dtScale;
+            m.v += (m.vy + breezeVy + Math.cos(t * 0.2 + m.phase) * 0.000035) * dtScale;
             if (m.u < 0) m.u += 1;
             else if (m.u > 1) m.u -= 1;
             if (m.v < 0) m.v += 1;
             else if (m.v > 1) m.v -= 1;
           }
 
-          const px = m.u * width;
-          const py = m.v * height;
+          let px = m.u * width;
+          let py = m.v * height;
           const relX = px - srcX;
           const relY = py - srcY;
           const along = relX * ux + relY * uy;
@@ -573,6 +736,22 @@ export function InteractiveSpotlight({
               : 0;
           const inPool = Math.pow(Math.max(0, 1 - Math.hypot(px - st.fx, py - st.fy) / 220), 1.6) * 0.85;
           const visibility = Math.min(1, (inShaft + inPool) * alpha);
+
+          if (visibility > 0.35 && m.glintStartMs === 0) {
+            litMoteIndices.push(i);
+          }
+
+          let glintEnv = 0;
+          if (!prefersReducedMotion && m.glintStartMs > 0) {
+            const gAge = (nowMs - m.glintStartMs) / m.glintDurationMs;
+            if (gAge >= 1) {
+              m.glintStartMs = 0;
+            } else if (gAge >= 0) {
+              glintEnv = Math.sin(Math.PI * gAge);
+              px += m.glintSlideX * gAge * width;
+              py += m.glintSlideY * gAge * height;
+            }
+          }
 
           if (visibility > 0.025) {
             const twinkle = prefersReducedMotion
@@ -589,8 +768,113 @@ export function InteractiveSpotlight({
             ctx.fillStyle = `rgba(255, 252, 246, ${dustAlpha.toFixed(4)})`;
             ctx.arc(px, py, m.size, 0, Math.PI * 2);
             ctx.fill();
+
+            if (glintEnv > 0.02) {
+              const arm = 4 + glintEnv * 4;
+              const glintAlpha = 0.38 * glintEnv * visibility * alpha;
+              ctx.save();
+              ctx.strokeStyle = `rgba(255, 253, 248, ${glintAlpha.toFixed(4)})`;
+              ctx.lineWidth = 0.65;
+              ctx.beginPath();
+              ctx.moveTo(px - arm, py);
+              ctx.lineTo(px + arm, py);
+              ctx.moveTo(px, py - arm);
+              ctx.lineTo(px, py + arm);
+              ctx.stroke();
+              ctx.restore();
+            }
           }
         }
+
+        if (!prefersReducedMotion && nowMs >= nextGlintAtRef.current) {
+          if (litMoteIndices.length > 0 && alpha > 0.25) {
+            const count = litMoteIndices.length > 1 && Math.random() < 0.45 ? 2 : 1;
+            for (let k = 0; k < count; k += 1) {
+              const chosenIdx =
+                litMoteIndices[Math.floor(Math.random() * litMoteIndices.length)];
+              const targetMote = motes[chosenIdx];
+              targetMote.glintStartMs = nowMs;
+              targetMote.glintDurationMs = 550 + Math.random() * 250;
+              targetMote.glintSlideX = (Math.random() - 0.5) * 0.008;
+              targetMote.glintSlideY = -(0.003 + Math.random() * 0.005);
+            }
+          }
+          nextGlintAtRef.current = nowMs + 12000 + Math.random() * 13000;
+        }
+      }
+
+      // Layer D：熄灯盲听专属星尘慢流（融合当集封面低饱和主 / 次色，绝不令纯黑暗房发灰）
+      const blindAlpha = 1 - alpha;
+      if (blindAlpha > 0.02) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        const mistR = Math.max(width * 0.44, height * 0.46) * (1 + breath * 0.05);
+        const mistX = width * 0.56;
+        const mistY = height * 0.48;
+        const mistGrad = ctx.createRadialGradient(mistX, mistY, 0, mistX, mistY, mistR);
+        mistGrad.addColorStop(0, rgbaStr(pal.curPrimary, (0.042 + breath * 0.013) * blindAlpha));
+        mistGrad.addColorStop(0.5, rgbaStr(pal.curSecondary, (0.02 + breath * 0.006) * blindAlpha));
+        mistGrad.addColorStop(1, rgbaStr(pal.curSecondary, 0));
+        ctx.fillStyle = mistGrad;
+        ctx.beginPath();
+        ctx.arc(mistX, mistY, mistR, 0, Math.PI * 2);
+        ctx.fill();
+
+        const blindMotes = blindMotesRef.current;
+        const baseSilver: RgbTuple = [232, 236, 244];
+        for (let i = 0; i < blindMotes.length; i += 1) {
+          const bm = blindMotes[i];
+          const fieldPhase = t * 0.18 + bm.phase;
+          const flowVx =
+            Math.cos(bm.v * Math.PI * 2.4 + fieldPhase) * bm.speed * 1.1 + bm.speed * 0.35;
+          const flowVy =
+            Math.sin(bm.u * Math.PI * 2.2 - fieldPhase * 0.85) * bm.speed * 0.75 - bm.speed * 0.25;
+
+          if (!prefersReducedMotion) {
+            bm.u += flowVx * dt;
+            bm.v += flowVy * dt;
+            if (bm.u < 0) bm.u += 1;
+            else if (bm.u > 1) bm.u -= 1;
+            if (bm.v < 0) bm.v += 1;
+            else if (bm.v > 1) bm.v -= 1;
+          }
+
+          const edgeFade =
+            Math.min(1, Math.min(bm.u, 1 - bm.u) * 8) *
+            Math.min(1, Math.min(bm.v, 1 - bm.v) * 8);
+          if (edgeFade <= 0.02) continue;
+
+          const px = bm.u * width;
+          const py = bm.v * height;
+          const tintTarget = bm.useSecondary ? pal.curSecondary : pal.curPrimary;
+          const starRgb = mixRgb(baseSilver, tintTarget, bm.tintMix);
+          const twinkle = prefersReducedMotion
+            ? 0.85
+            : 0.68 + 0.32 * Math.sin(t * 0.9 + bm.phase);
+          const starVisibility = edgeFade * twinkle * blindAlpha * (1 + breath * 0.22);
+
+          // 极淡流动流丝拖尾
+          const tailLen = 14 + breath * 10;
+          const normLen = Math.hypot(flowVx, flowVy) || 1;
+          const tx = px - (flowVx / normLen) * tailLen;
+          const ty = py - (flowVy / normLen) * tailLen;
+          const tailGrad = ctx.createLinearGradient(tx, ty, px, py);
+          tailGrad.addColorStop(0, rgbaStr(starRgb, 0));
+          tailGrad.addColorStop(1, rgbaStr(starRgb, Math.min(0.18, 0.14 * starVisibility)));
+          ctx.strokeStyle = tailGrad;
+          ctx.lineWidth = bm.size * 0.85;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(px, py);
+          ctx.stroke();
+
+          ctx.fillStyle = rgbaStr(starRgb, Math.min(0.42, 0.34 * starVisibility));
+          ctx.beginPath();
+          ctx.arc(px, py, bm.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
 
       // 6. 点击定格/解冻瞬间微光涟漪（克制优雅，无弹窗文字）
@@ -641,6 +925,7 @@ export function InteractiveSpotlight({
         cancelAnimationFrame(lightRafRef.current);
         lightRafRef.current = null;
       }
+      lastFrameMsRef.current = 0;
     };
   }, [beamFocusRef, prefersReducedMotion]);
 

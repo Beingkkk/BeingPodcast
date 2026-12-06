@@ -54,6 +54,36 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes coverAuraBreath {
+  0%, 100% {
+    opacity: 0.34;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.56;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes pinpointBreath {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+}
+
+.cover-aura-breathing {
+  animation: coverAuraBreath 3.8s ease-in-out infinite;
+}
+
+.progress-pinpoint-breath {
+  animation: pinpointBreath 2.4s ease-in-out infinite;
+}
+
 /* 极简暖炭暗房滚动条 */
 .studio-scroll::-webkit-scrollbar,
 .transcript-scroll::-webkit-scrollbar {

@@ -13,6 +13,11 @@ import { TranscriptView } from '../components/TranscriptView';
 import { ENABLE_COMPANION_MUSIC, usePlayer } from '../context/PlayerContext';
 import { useCatalog } from '../hooks/useCatalog';
 import {
+  DEFAULT_STUDY_PALETTE,
+  extractCoverPalette,
+  type CoverPalette,
+} from '../lib/coverPalette';
+import {
   findActivePosition,
   flattenSentences,
   formatEpisodeNumber,
@@ -53,6 +58,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   const [lampOn, setLampOn] = useState(true);
   const [musicContentView, setMusicContentView] = useState<'lyrics' | 'transcript'>('lyrics');
   const [followLyrics, setFollowLyrics] = useState(true);
+  const [coverPalette, setCoverPalette] = useState<CoverPalette>(DEFAULT_STUDY_PALETTE);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const beamFocusRef = useRef<BeamFocusState>({ xNorm: 0.45, yNorm: 0.35, pinned: false });
@@ -150,6 +156,19 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
       active = false;
     };
   }, [activeEpisode?.slug, activeEpisode?.transcriptUrl]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const url = activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined;
+    extractCoverPalette(url).then((palette) => {
+      if (!cancelled) {
+        setCoverPalette(palette);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEpisode?.coverUrl]);
 
   const isThisEpisodePlayingObj = Boolean(
     activeEpisode && currentEpisode?.slug === activeEpisode.slug
@@ -354,6 +373,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
           {/* 右侧无框通透深夜书房主空间：纵深底色 + 哑光微粒 + 封面环境光晕 + 声学微结构 + 丁达尔光柱 + 物理弹簧拉绳 */}
           <main
             ref={stageRef}
+            data-lamp-on={lampOn ? 'true' : 'false'}
             className="relative flex min-w-0 flex-1 flex-col bg-[#050506] lg:overflow-hidden"
           >
             <div
@@ -394,18 +414,37 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                       lampOn ? 'opacity-100' : 'opacity-20 hover:opacity-85'
                     }`}
                   >
-                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#161514] shadow-[0_20px_50px_-15px_rgba(255,255,255,0.1)] sm:h-24 sm:w-24 sm:rounded-xl">
-                      {activeEpisode.coverUrl ? (
-                        <img
-                          src={resolveMediaUrl(activeEpisode.coverUrl)}
-                          alt={activeEpisode.title}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[#9AA3B5]">
-                          <Waveform size={32} />
-                        </div>
-                      )}
+                    <div className="relative h-14 w-14 shrink-0 sm:h-24 sm:w-24">
+                      <div
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute -inset-2 rounded-2xl blur-xl transition-opacity duration-500 ${
+                          isThisEpisodePlayingObj && isPlaying
+                            ? 'cover-aura-breathing'
+                            : 'opacity-25'
+                        }`}
+                        style={{
+                          background: `radial-gradient(circle, rgba(${coverPalette.primary[0]}, ${coverPalette.primary[1]}, ${coverPalette.primary[2]}, 0.42) 0%, rgba(${coverPalette.secondary[0]}, ${coverPalette.secondary[1]}, ${coverPalette.secondary[2]}, 0.12) 60%, transparent 100%)`,
+                        }}
+                      />
+                      <div
+                        className={`relative h-full w-full overflow-hidden rounded-lg border bg-[#161514] shadow-[0_20px_50px_-15px_rgba(255,255,255,0.1)] transition-all duration-500 sm:rounded-xl ${
+                          isThisEpisodePlayingObj && isPlaying
+                            ? 'border-white/20 ring-1 ring-inset ring-white/10'
+                            : 'border-white/10'
+                        }`}
+                      >
+                        {activeEpisode.coverUrl ? (
+                          <img
+                            src={resolveMediaUrl(activeEpisode.coverUrl)}
+                            alt={activeEpisode.title}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[#9AA3B5]">
+                            <Waveform size={32} />
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-2">

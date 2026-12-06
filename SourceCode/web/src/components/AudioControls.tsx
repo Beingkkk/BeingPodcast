@@ -123,6 +123,14 @@ export function AudioControls({
                 />
               </div>
 
+              {!musicUnavailable && isThisEpisode && isPlaying && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 h-1.5 w-1.5 rounded-full bg-[#FFFDF8] shadow-[0_0_8px_rgba(255,253,248,0.85)] transition-opacity group-hover:opacity-0 progress-pinpoint-breath"
+                  style={{ left: `${progressPct}%` }}
+                />
+              )}
+
               {!musicUnavailable && (
                 <span
                   className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-opacity group-hover:opacity-100"
