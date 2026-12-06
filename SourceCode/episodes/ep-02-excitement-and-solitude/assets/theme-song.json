@@ -1,0 +1,18 @@
+{
+  "title": "静默热浪",
+  "clipId": "b843b856-d6ef-471c-9ee0-f24681fcfcd6",
+  "sunoUrl": "https://suno.com/song/b843b856-d6ef-471c-9ee0-f24681fcfcd6",
+  "model": "chirp-goose",
+  "instrumental": false,
+  "styleTags": "Art-pop, sweeping low strings and warm French horns swell around an orchestral unison choir, deep analog sub-bass and faint nocturnal synth haze; poised warm clear female alto in roomy, unprocessed half-spoken talk-sing, shifting into brief hushed airy melodic spoken-rap, with stacked hook harmonies and restrained gang-vocal hook shouts; dark spacious cinematic production, a choir-led final chorus and receding string-and-choir decay; fluid rubato feel at 82 BPM with sparse soft percussion.",
+  "negativeTags": "",
+  "lyrics": "[Verse 1]\n风从更高的地方 缓缓吹来\n纠缠许久的线 忽然自己松开\n眼前忽然铺开 一片更宽的海\n掌心一阵微热 静静落满胸怀\n\n没有半分声响 在这静谧的时候\n只是胸口深处 慢慢漫开一股暖流\n像早春的泉水 在泥土下悄悄行走\n还没说出名字 已先润湿了枝头\n\n[Chorus]\n静默的热浪 在胸口缓慢地流淌\n不急着喧哗 只是安静地明亮\n长夜的边缘 浮起一片琥珀色的光\n把眼前的旷野 悄悄照出了模样\n风穿过衣袖 带着未曾走过的远方\n我的鞋尖 已经落向新岸的霜\n\n[Verse 2]\n偶尔抬起头 话到唇边便放进晚风\n远近不同的灯 各自守着各自的秋冬\n掌心那点微烫 本就不必四处递送\n每盏守夜的光 都有属于自己的从容\n\n[Rap Break]\n经年走过的夜 垫稳了脚下的路\n不敢把这一程 轻易交给谁作数\n远方不急落笔 雾里自有去处\n无论山海苍茫 或是一人独步\n掌心微火未凉 热浪在静处暗涌\n不必急着追问 一切已在风中\n\n[Bridge]\n微光轻轻落上双肩\n四下依然静谧无言\n薄雾低低漫过水面\n新风已悄悄拂过眼前\n\n[Final Chorus]\n静默的热浪 在胸口缓慢地流淌\n不急着喧哗 只是安静地明亮\n长夜的边缘 浮起一片琥珀色的光\n把眼前的旷野 悄悄照出了模样\n风穿过衣袖 带着未曾走过的远方\n我的鞋尖 已经落向新岸的霜\n静默的热浪 在胸口缓慢地流淌\n鞋尖已经 落向新岸的霜\n\n[Outro]\n风很清 路还长\n灯在掌心 不声张\n原野会开出怎样的芬芳\n任晚风 落满衣裳",
+  "durationSec": 220.03,
+  "audioFile": "theme-song.mp3",
+  "coverFile": null,
+  "pickedAt": "2026-12-06T08:22:22.252Z",
+  "exportedAt": "2026-12-06T08:22:22.253Z",
+  "exportSource": "wasapi-loopback",
+  "captureMethod": "wasapi-loopback",
+  "capturedAt": "2026-12-06T08:22:22.622Z"
+}
