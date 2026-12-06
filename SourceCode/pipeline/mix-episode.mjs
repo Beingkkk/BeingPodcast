@@ -12,8 +12,11 @@ function parseArgs(argv) {
     slug: '',
     bgm: '',
     introPad: 2.5,
+    introPadSet: false,
     sceneGap: 1.2,
+    sceneGapSet: false,
     outroPad: 4.0,
+    outroPadSet: false,
     sloganGap: 0.8,
     sloganGapSet: false,
     noSlogans: false,
@@ -25,10 +28,16 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--slug') out.slug = argv[++i] || '';
     else if (arg === '--bgm') out.bgm = argv[++i] || '';
-    else if (arg === '--intro-pad') out.introPad = Number(argv[++i]);
-    else if (arg === '--scene-gap') out.sceneGap = Number(argv[++i]);
-    else if (arg === '--outro-pad') out.outroPad = Number(argv[++i]);
-    else if (arg === '--slogan-gap') {
+    else if (arg === '--intro-pad') {
+      out.introPad = Number(argv[++i]);
+      out.introPadSet = true;
+    } else if (arg === '--scene-gap') {
+      out.sceneGap = Number(argv[++i]);
+      out.sceneGapSet = true;
+    } else if (arg === '--outro-pad') {
+      out.outroPad = Number(argv[++i]);
+      out.outroPadSet = true;
+    } else if (arg === '--slogan-gap') {
       out.sloganGap = Number(argv[++i]);
       out.sloganGapSet = true;
     } else if (arg === '--no-slogans') out.noSlogans = true;
@@ -37,6 +46,28 @@ function parseArgs(argv) {
     else if (arg === '--dry-run') out.dryRun = true;
   }
   return out;
+}
+
+/**
+ * Resolve mix padding/gap timings: explicit CLI flag > episode.json mixOptions > site/default fallback.
+ */
+export function resolveMixTimings(args, epMixOptions = null, siteSloganGap = 0.8) {
+  const pick = (cliVal, cliSet, epVal, fallback) => {
+    if (cliSet && Number.isFinite(cliVal)) return cliVal;
+    if (typeof epVal === 'number' && Number.isFinite(epVal)) return epVal;
+    return fallback;
+  };
+  return {
+    introPad: pick(args?.introPad, args?.introPadSet, epMixOptions?.introPad, 2.5),
+    sceneGap: pick(args?.sceneGap, args?.sceneGapSet, epMixOptions?.sceneGap, 1.2),
+    outroPad: pick(args?.outroPad, args?.outroPadSet, epMixOptions?.outroPad, 4.0),
+    sloganGap: pick(
+      args?.sloganGap,
+      args?.sloganGapSet,
+      epMixOptions?.sloganGap,
+      Number.isFinite(siteSloganGap) ? siteSloganGap : 0.8
+    ),
+  };
 }
 
 function findAssetBgm(assetsDir) {
@@ -348,21 +379,22 @@ function main() {
     });
   }
 
+  const existingEp = fs.existsSync(episodeJsonPath) ? readJson(episodeJsonPath) : null;
   const slogans = args.noSlogans
     ? { introPath: null, introDurationSec: 0, outroPath: null, outroDurationSec: 0, sloganGap: 0.8 }
     : resolveSloganMasters(CONFIG_DIR);
-  const effectiveSloganGap = args.sloganGapSet ? args.sloganGap : slogans.sloganGap;
+  const timings = resolveMixTimings(args, existingEp?.mixOptions, slogans.sloganGap);
 
   const timelineRes = buildEpisodeTranscript({
     slug: args.slug,
     scenes,
     sceneFiles,
-    introPad: args.introPad,
-    sceneGap: args.sceneGap,
-    outroPad: args.outroPad,
+    introPad: timings.introPad,
+    sceneGap: timings.sceneGap,
+    outroPad: timings.outroPad,
     introSloganDurationSec: slogans.introDurationSec,
     outroSloganDurationSec: slogans.outroDurationSec,
-    sloganGap: effectiveSloganGap,
+    sloganGap: timings.sloganGap,
   });
   const sourceFile = findSourceTextFile(path.join(epRoot, 'source'));
   if (sourceFile) {
@@ -388,11 +420,11 @@ function main() {
       bgmDurationSec,
       introSloganPath: slogans.introPath,
       outroSloganPath: slogans.outroPath,
-      sloganGap: effectiveSloganGap,
+      sloganGap: timings.sloganGap,
       outAudioPath,
-      introPad: args.introPad,
-      sceneGap: args.sceneGap,
-      outroPad: args.outroPad,
+      introPad: timings.introPad,
+      sceneGap: timings.sceneGap,
+      outroPad: timings.outroPad,
       bgmVol: args.bgmVol,
       totalDurationSec: timelineRes.totalDurationSec,
       bitrate: args.bitrate,

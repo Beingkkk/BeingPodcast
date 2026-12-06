@@ -33,16 +33,29 @@ function formatDurationClock(sec) {
     : `${m}:${String(r).padStart(2, '0')}`;
 }
 
-function copyDirClean(src, dest) {
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.mkdirSync(dest, { recursive: true });
-  for (const name of fs.readdirSync(src)) {
-    const from = path.join(src, name);
-    const to = path.join(dest, name);
-    if (fs.statSync(from).isFile()) {
-      fs.copyFileSync(from, to);
+/**
+ * Copy only web-facing episode files (audio, transcript, cover, optional themeSong)
+ * to public/media/, skipping large local exports such as recorded .mp4 videos.
+ */
+export function copyEpisodeWebFiles(ep, srcDir, destDir) {
+  fs.rmSync(destDir, { recursive: true, force: true });
+  fs.mkdirSync(destDir, { recursive: true });
+  const fileNames = [
+    ep.files?.audio || 'audio.mp3',
+    ep.files?.transcript || 'transcript.json',
+    ep.files?.cover || 'cover.svg',
+    ep.files?.themeSong,
+  ].filter(Boolean);
+
+  const copied = [];
+  for (const name of new Set(fileNames)) {
+    const from = path.join(srcDir, name);
+    if (fs.existsSync(from) && fs.statSync(from).isFile()) {
+      fs.copyFileSync(from, path.join(destDir, name));
+      copied.push(name);
     }
   }
+  return copied;
 }
 
 function buildRssXml({ site, episodes }) {
@@ -221,7 +234,7 @@ function main() {
       if (!catalogItem) continue;
 
       if (!args.skipCopy) {
-        copyDirClean(distDir, path.join(mediaOutDir, ep.slug));
+        copyEpisodeWebFiles(ep, distDir, path.join(mediaOutDir, ep.slug));
       }
       episodes.push(catalogItem);
     }

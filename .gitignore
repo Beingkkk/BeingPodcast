@@ -23,3 +23,5 @@ Thumbs.db
 .tmp/
 SourceCode/episodes/*/dist/*.wav
 SourceCode/episodes/*/dist/*.mp3
+SourceCode/episodes/*/dist/*.mp4
+SourceCode/episodes/*/assets/bgm.*

@@ -18,6 +18,10 @@
     "transcript": "transcript.json",
     "themeSong": "theme-song.mp3"
   },
+  "mixOptions": {
+    "sceneGap": 0,
+    "sloganGap": 0.3
+  },
   "themeSong": {
     "title": "静默热浪",
     "styleTags": "Art-pop, sweeping low strings and warm French horns swell around an orchestral unison choir, deep analog sub-bass and faint nocturnal synth haze; poised warm clear female alto in roomy, unprocessed half-spoken talk-sing, shifting into brief hushed airy melodic spoken-rap, with stacked hook harmonies and restrained gang-vocal hook shouts; dark spacious cinematic production, a choir-led final chorus and receding string-and-choir decay; fluid rubato feel at 82 BPM with sparse soft percussion.",

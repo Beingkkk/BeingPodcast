@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildSloganScriptMarkdown } from '../build-slogans.mjs';
 import { resolveEpisodeColumn, resolvePodcastTtsConfig } from '../lib/paths.mjs';
-import { buildBgmLoopFilter, buildFfmpegArgs, findAssetThemeSong } from '../mix-episode.mjs';
+import { buildBgmLoopFilter, buildFfmpegArgs, findAssetThemeSong, resolveMixTimings } from '../mix-episode.mjs';
 import {
   applyTranscriptParagraphSpacing,
   buildContinuousScript,
@@ -17,7 +17,7 @@ import {
 } from '../lib/script-parser.mjs';
 import { alignWordsToSentenceText, buildEpisodeTranscript } from '../lib/timeline.mjs';
 import { readWavDurationSec, writePcmWav } from '../lib/wav-utils.mjs';
-import { buildCatalogEpisode } from '../sync-site.mjs';
+import { buildCatalogEpisode, copyEpisodeWebFiles } from '../sync-site.mjs';
 
 test('transcript spacing preserves adjacent source lines and falls back for edited paragraphs', () => {
   const paragraph = (text) => ({ sentences: [{ text, start: 12, end: 13 }] });
@@ -611,4 +611,68 @@ test('buildCatalogEpisode emits empty string when episode column is missing or e
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('copyEpisodeWebFiles only copies web media files and skips local video exports', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-copy-web-'));
+  try {
+    const srcDir = path.join(tmpDir, 'src');
+    const destDir = path.join(tmpDir, 'dest');
+    fs.mkdirSync(srcDir, { recursive: true });
+    for (const name of [
+      'audio.mp3',
+      'transcript.json',
+      'cover.png',
+      'theme-song.mp3',
+      'article-video.mp4',
+      'theme-song-video.mp4',
+    ]) {
+      fs.writeFileSync(path.join(srcDir, name), Buffer.from(name));
+    }
+
+    const copied = copyEpisodeWebFiles(
+      {
+        files: {
+          audio: 'audio.mp3',
+          transcript: 'transcript.json',
+          cover: 'cover.png',
+          themeSong: 'theme-song.mp3',
+        },
+      },
+      srcDir,
+      destDir
+    );
+
+    assert.deepEqual(copied.sort(), ['audio.mp3', 'cover.png', 'theme-song.mp3', 'transcript.json']);
+    assert.deepEqual(fs.readdirSync(destDir).sort(), ['audio.mp3', 'cover.png', 'theme-song.mp3', 'transcript.json']);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('resolveMixTimings prioritizes CLI flags over episode.json mixOptions and defaults', () => {
+  assert.deepEqual(
+    resolveMixTimings(
+      { introPad: 2.5, introPadSet: false, sceneGap: 1.2, sceneGapSet: false, outroPad: 4.0, outroPadSet: false, sloganGap: 0.8, sloganGapSet: false },
+      { sceneGap: 0, sloganGap: 0.3 },
+      0.8
+    ),
+    { introPad: 2.5, sceneGap: 0, outroPad: 4.0, sloganGap: 0.3 }
+  );
+
+  assert.deepEqual(
+    resolveMixTimings(
+      { introPad: 1.0, introPadSet: true, sceneGap: 0.6, sceneGapSet: true, outroPad: 2.0, outroPadSet: true, sloganGap: 0.5, sloganGapSet: true },
+      { introPad: 3.0, sceneGap: 0, outroPad: 5.0, sloganGap: 0.3 },
+      0.8
+    ),
+    { introPad: 1.0, sceneGap: 0.6, outroPad: 2.0, sloganGap: 0.5 }
+  );
+
+  assert.deepEqual(resolveMixTimings({}, null, 0.9), {
+    introPad: 2.5,
+    sceneGap: 1.2,
+    outroPad: 4.0,
+    sloganGap: 0.9,
+  });
 });
