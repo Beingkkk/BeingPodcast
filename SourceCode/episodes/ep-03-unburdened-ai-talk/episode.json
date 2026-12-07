@@ -1,0 +1,32 @@
+{
+  "slug": "ep-03-unburdened-ai-talk",
+  "episodeNumber": 3,
+  "title": "和 AI 无负担聊起来的乐趣",
+  "column": "",
+  "summary": "卸下顾及他人情绪的心理包袱后，和 AI 随时摊开半成品念头、看着想法一步步长成实物，让思考重新变得轻盈好玩。独处时尽兴折腾，抬头回到人群里，依然期待与真实灵魂意料之外的碰撞。",
+  "publishedAt": "2026-12-07",
+  "durationSec": 424.689,
+  "chapterCount": 5,
+  "feishuUrl": "https://ccnz3jgnolv7.feishu.cn/wiki/XVo6wYc9HiM533kYAlzcl0v9nzh",
+  "isDemo": false,
+  "status": "published",
+  "bgmNotes": "Minimalist warm indie chamber ambient with gentle acoustic clarity, unhurried, light-hearted yet thoughtful late-afternoon desk atmosphere, crisp soft felt upright piano chords leaving wide breathing room, warm delicate nylon-string acoustic guitar arpeggios, subtle buoyant pizzicato and smooth sustained cello undertones, a very light airy harmonic sparkle in the middle section suggesting ideas clicking into place, steady relaxed 88 BPM gentle forward sway with calm open resolved ending, instrumental only, no vocals, no heavy drums, no harsh high frequencies, clean midrange space for spoken narration",
+  "coverPrompt": "Minimalist editorial fine-art still life photography, 1:1 square composition, bright airy sunlit studio corner with soft warm alabaster-ivory plaster wall and smooth pale limestone desk, a clear precision optical glass prism and two small luminous faceted crystal spheres catching a vivid diagonal beam of golden afternoon sunlight, blooming into buoyant sparkling warm-amber caustics and a crisp delicate rainbow prism arc dancing gracefully across the sunlit surface, tiny shimmering sunbeams and luminous dust motes suspended in warm open air, joyful unburdened lighthearted warmth and quiet creative delight, crisp tactile glass and mineral grain, generous airy negative space, shallow depth of field, medium format film photography, no text, no letters, no watermark, no people",
+  "mixOptions": {
+    "sceneGap": 0,
+    "sloganGap": 0.3
+  },
+  "files": {
+    "audio": "audio.mp3",
+    "cover": "cover.jpg",
+    "transcript": "transcript.json",
+    "themeSong": "theme-song.mp3"
+  },
+  "themeSong": {
+    "title": "摊开的小晴天",
+    "styleTags": "Minimalist indie acoustic folk, single clean fingerpicked steel-string guitar with delicate natural harmonics and spacious pauses; pristine hi-fi intimate studio mix; high, light female upper-register half-spoken talk-sing with crisp Mandarin diction, plain casual storytelling, tiny whimsical turns and smiling lifts; steady unhurried 72 BPM.",
+    "lyrics": "[Verse 1]\n风撞开半扇窗\n碎玻璃把日光 拆成七八道亮\n念头在桌上 踩着光斑乱逛\n东一块 西一块\n还没想好 叫什么模样\n\n[Pre-Chorus]\n没画完 又怎样\n歪一点 又何妨\n趁太阳 刚好滚烫\n先摊开 再去想\n\n[Chorus]\n摊开这一片 小晴天\n让白日梦 撒着欢往外跑\n看纸上的风 吹醒指尖的岛\n想写就写 想唱就唱\n谁也不必讨好\n摊开这一片 小晴天\n连发呆都在发光 都在笑\n原来尽兴 可以这么轻巧\n\n[Verse 2]\n温热茶杯 停在书页旁边\n灵感掉进杯里 晃出好看的圈\n手里一团彩线 一抖铺满窗前\n脚下铺开小路\n走一步 就多一分甜\n\n[Pre-Chorus]\n走不通 就拐弯\n玩尽兴 就散场\n趁微风 还在发烫\n推开门 去逛逛\n\n[Chorus]\n摊开这一片 小晴天\n让白日梦 撒着欢往外跑\n看纸上的风 吹醒指尖的岛\n想写就写 想唱就唱\n谁也不必讨好\n摊开这一片 小晴天\n连发呆都在发光 都在笑\n原来尽兴 可以这么轻巧\n\n[Bridge]\n晚风拂过街角\n树影晃着灯火\n人海里忽然 撞见发亮的眼波\n你递来一阵 陌生的风\n我接住意外的烟火\n原来世界这么大\n随手一碰 就擦出新颜色\n\n[Final Chorus]\n摊开这一片 小晴天\n独处时 撒着欢往外跑\n看纸上的风 吹醒指尖的岛\n走回人群 撞见笑声\n接住新的热闹\n摊开这一片 小晴天\n一个人发着光 两个人也在笑\n这两件小小快乐\n够我一路 哼到老\n\n[Outro]\n日光还亮着\n风也吹得正好\n这片小晴天\n刚刚好",
+    "durationSec": 198.32,
+    "sunoUrl": "https://suno.com/song/28842567-c603-45b2-8db3-90eac9243823"
+  }
+}
