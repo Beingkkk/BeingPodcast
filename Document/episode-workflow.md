@@ -68,11 +68,16 @@ python "C:/Users/PC/.agents/skills/being-tts/scripts/clone_indextts_colab.py" \
 
 ## 第 4 步：生成单集封面、纯音乐 BGM 与配套音乐（先确认预算）
 
-1. 封面（1:1，建议先 `1K` 选构图，定稿放到 `episodes/<slug>/assets/cover.png`）：
+1. 封面（`1:1` 方形，统一画风基线，定稿放到 `episodes/<slug>/assets/cover.jpg`）：
+   - **全站封面画风基线**：**手绘水彩 + 细墨线 · 小行星小王子绘本风 · 无角色纯景**（严禁写实摄影、3D 渲染或出现人物/动物/文字）。
+   - **固定媒介起手式**：`Hand-painted watercolor and delicate warm-sepia ink line illustration on textured cold-press cotton paper, poetic The Little Prince storybook aesthetic, 1:1 square composition`
+   - **核心构图原则**：弧面小行星 + 贴合文章情绪的单一核心物件隐喻 + 星空/云霞留白 + 随单集情绪调节色温（以联动官网封面环境漫射光晕）。
+   - **固定负面约束**：`strictly non-photorealistic, no 3D render, no glossy digital art, no people, no figures, no characters, no animals, no text, no letters, no watermark`
+   - **可选生成通道**：优先使用 Google Flow（`Nano Banana 2.1`，`1:1` 原始尺寸，0 点数）；或按确认单走 Gemini API：
 
 ```bash
 node "C:/Users/PC/.agents/skills/gemini-aigc/scripts/gemini-image.mjs" \
-  --prompt "<围绕文章主题的克制建筑/几何视觉隐喻，深夜台灯氛围，无文字>" \
+  --prompt "Hand-painted watercolor and delicate warm-sepia ink line illustration on textured cold-press cotton paper, poetic The Little Prince storybook aesthetic, 1:1 square composition, <小行星与单一核心物件隐喻>, <随文章情绪调整的星空或云霞色调与留白>, strictly non-photorealistic, no 3D render, no glossy digital art, no people, no figures, no characters, no animals, no text, no letters, no watermark" \
   --model gemini-nano-banana-2.1 --ratio 1:1 --size 1K \
   --label ep-03-cover --out-dir SourceCode/episodes/ep-03-your-topic/assets
 ```

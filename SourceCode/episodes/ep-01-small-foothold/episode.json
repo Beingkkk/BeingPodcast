@@ -11,7 +11,7 @@
   "isDemo": false,
   "status": "published",
   "bgmNotes": "Minimalist modern chamber ambient, introspective yet quietly grounded and unhurried warmth, sparse felt upright piano chords leaving wide breathing space and warm sustained cello legato with subtle gentle acoustic plucked texture underneath, steady slow 72 BPM pulse with very soft gradual emotional lift and calm resolved ending, instrumental only, no vocals, no heavy drums, no harsh high frequencies",
-  "coverPrompt": "Minimalist architectural still life in a pitch-black darkroom, 1:1 square composition, expansive deep obsidian slate plane fading into darkness, faint blurred silver light trails sweeping rapidly across the upper background, while in the lower-left foreground rests a single small solid matte basalt stepping stone block anchored steady and still, illuminated by one quiet narrow beam of warm ivory-amber light angling from top left, crisp tactile stone grain, vast negative space, shallow depth of field, restrained editorial photography, no text, no letters, no watermark, no people",
+  "coverPrompt": "Hand-painted watercolor and delicate warm-sepia ink line illustration on textured cold-press cotton paper, poetic The Little Prince storybook aesthetic, 1:1 square composition, expansive deep indigo and Prussian blue night sky with swift sweeping silver-white dry-brush shooting star trails rushing across the upper sky, below floats a tiny modest round ochre-stone asteroid planet just big enough to hold a single small warm glowing paper lantern resting on a quiet flat stepping stone and one tiny sprouting green leaf beside it, soft warm amber lantern glow illuminating only the small patch of curved ground around it, hand-drawn tiny stars, organic watercolor pigment blooms, generous quiet negative space, strictly non-photorealistic, no 3D render, no glossy digital art, no people, no figures, no characters, no animals, no text, no letters, no watermark",
   "themeSong": {
     "title": "乐观那一步",
     "styleTags": "Acoustic chamber folk-rock, crisp fingerpicked acoustic guitar, warm upright piano, expressive cello and clean airy electric guitar; open-air one-take room texture, upfront lead with a touch of slapback echo and distant chorus-peak harmonies; unhurried loose rubato, drumless verses; youthful female alto with a clear bright boyish tone, solid chest-mixed power belt, conversational phrasing and lingering tails.",
@@ -21,7 +21,7 @@
   },
   "files": {
     "audio": "audio.mp3",
-    "cover": "cover.png",
+    "cover": "cover.jpg",
     "transcript": "transcript.json",
     "themeSong": "theme-song.mp3"
   }
