@@ -1,0 +1,32 @@
+{
+  "slug": "ep-04-open-road-ahead",
+  "episodeNumber": 4,
+  "title": "前路开阔，管它坎坷",
+  "column": "",
+  "summary": "工程里的反复打磨依然枯燥，但把结构理顺、把边界立稳之后，Coding Agent 腾出的空余让我得以并行经营自己的表达世界。手上有稳住底盘的能力，日常里又留得住热气与余地，前路开阔，管它坎坷。",
+  "publishedAt": "2026-12-08",
+  "durationSec": 256.145,
+  "chapterCount": 3,
+  "feishuUrl": "https://ccnz3jgnolv7.feishu.cn/wiki/OkeAwXr3Ii8j0vkdN4cc8HwNnKN",
+  "isDemo": false,
+  "status": "published",
+  "bgmNotes": "Minimalist warm chamber ambient with gentle acoustic clarity, quietly grounded and steady morning atmosphere gradually opening into spacious warmth, crisp soft felt upright piano chords leaving wide breathing room, warm delicate nylon-string acoustic guitar arpeggios, smooth sustained cello undertones with subtle airy harmonic shimmer in the second half, steady unhurried 86 BPM forward pulse with calm wide resolved ending, instrumental only, no vocals, no heavy drums, no harsh high frequencies, clean midrange space for spoken narration",
+  "coverPrompt": "Hand-painted watercolor and delicate warm-sepia ink line illustration on textured cold-press cotton paper, poetic The Little Prince storybook aesthetic, 1:1 square composition, expansive dawn sky blending clear morning cerulean blue into soft warm apricot-amber horizon glow, on the gentle curved ridge of a grounded mossy stone asteroid planet runs an open winding cobblestone path toward the wide horizon, beside the path rest a single open brass compass and an open linen sketchbook with tiny delicate wildflower sprigs and faint golden dust motes rising freely into the open morning air, quiet grounded confidence and unhurried spacious freedom, delicate ink nib lines and luminous watercolor washes, generous airy negative space, strictly non-photorealistic, no 3D render, no glossy digital art, no people, no figures, no characters, no animals, no text, no letters, no watermark",
+  "mixOptions": {
+    "sceneGap": 0,
+    "sloganGap": 0.3
+  },
+  "files": {
+    "audio": "audio.mp3",
+    "cover": "cover.jpg",
+    "transcript": "transcript.json",
+    "themeSong": "theme-song.mp3"
+  },
+  "themeSong": {
+    "title": "管它坎坷",
+    "styleTags": "Minimalist indie acoustic folk, unhurried 76 BPM; pristine hi-fi sunlit open-air mix with spacious pauses; high, light female upper-register Mandarin half-spoken talk-sing, crisp diction, playful lifts, dry and up-front, stacked hook harmonies, brief smiling hum; clean fingerpicked steel-string guitar with delicate natural harmonics, occasional soft guitar-body wood taps, opening into airy resonant open-chord strumming, subtle warm sustained chorus cello.",
+    "lyrics": "[Verse 1]\n清晨把桌角 慢慢收干净\n缠住的线头 一根根松了手\n退半步 听见窗外刚起风\n路顺着坡顶 一直拐向日出\n人还没走到 风先跑来打招呼\n\n[Pre-Chorus]\n光落上手背\n风吹过发梢\n天色这么亮\n走出去 刚刚好\n\n[Chorus]\n前路开阔 管它坎坷\n走着走着 天就自己高起来\n刚亮起的念头 顺手留下来\n写几行字 哼半句调\n先让自己 满心自在\n前路开阔 管它坎坷\n抬头望 远方正慢慢亮开\n脚下的石子 也踩出清脆节拍\n\n[Verse 2]\n翻开的纸页 留着半边空白\n昨天的句子 今天自己开了窗\n几笔颜色 轻轻碰出好声响\n刚落笔的这一行\n又温柔牵出 下一程晴朗\n\n[Pre-Chorus]\n路分出好几条\n每条都向着光\n换个方向抬头望\n世界原来 这么宽敞\n\n[Chorus]\n前路开阔 管它坎坷\n走着走着 天就自己高起来\n刚亮起的念头 顺手留下来\n写几行字 哼半句调\n先让自己 满心自在\n前路开阔 管它坎坷\n抬头望 远方正慢慢亮开\n脚下的石子 也踩出清脆节拍\n\n[Bridge]\n远处的路 还弯弯绕绕\n山坡那头 太阳正慢慢升高\n心里那点热气 正暖暖往上冒\n步子不慌不忙\n抬头看 云都往高处飘\n\n[Final Chorus]\n前路开阔 管它坎坷\n走着走着 天就自己高起来\n刚亮起的念头 顺手留下来\n写几行字 哼半句调\n先让自己 满心自在\n前路开阔 管它坎坷\n抬头望 远方正慢慢亮开\n脚下的石子 也踩出清脆节拍\n前路开阔 管它坎坷\n迎着风 笑着往更远处迈开\n\n[Outro]\n天正亮着\n路正宽着\n前路开阔\n管它坎坷",
+    "durationSec": 215.01,
+    "sunoUrl": "https://suno.com/song/b2b60656-3e98-4cab-b54b-fdce8ab23670"
+  }
+}
