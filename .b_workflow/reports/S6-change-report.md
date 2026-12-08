@@ -111,6 +111,13 @@ review-verdict: pass
 - 发布范围包括已批准的前端适配及歌词跟随、文稿与播放器修复，以及首集定稿歌曲。生产目标为 Cloudflare Pages 项目 `being-podcast`，沿用 `podcast.being.net.ai`。
 - 打包验证通过，目录、歌词时间轴和录音校验和一致。Edge 生产预览在 390×844 和 1280×900 实测新录音、歌词定位、手动回正与循环。沿用既有构建和部署入口。
 
+## Type-C 「关于」弹层文案与站点简介统一（2026-12-08）
+
+- **分类**：`Type-C`。更新 [AboutModal.tsx](../../SourceCode/web/src/components/AboutModal.tsx) 的弹层介绍文案与移动端响应式间距，并按同一调性同步 [site.json](../../SourceCode/config/site.json)（`tagline` / `description`）与 [index.html](../../SourceCode/web/index.html)（页面 / OG / Twitter 描述），保留 `design-note.md` 锁定的个人定位、制作形态简介、主站链接、邮箱、公众号二维码及滚动结构，无需 proposal。
+- **验证与自审**：已执行 `sync-site.mjs` 同步 `catalog.json` 与 `rss.xml`，管线单测、`tsc --noEmit` 与 `vite build` 通过；生产预览真实 Chrome 在 `1280×800` 与 `390×844` 核对截图，确认新版三段文案渲染正确、无水平溢出且移动端整屏完整显示无底部裁切，并核对 `dist/index.html`、`catalog.json` 与 `rss.xml` 元数据一致。只读自审 diff 无阻塞问题，临时验证脚本与截图已清理，未部署线上。
+
+review-verdict: pass
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml

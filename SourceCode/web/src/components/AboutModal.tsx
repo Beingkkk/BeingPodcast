@@ -54,16 +54,19 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
           {site?.title || 'Being 声场'}
         </h2>
 
-        <div className="mt-5 space-y-4 font-editorial text-[16px] leading-[1.95] tracking-[0.03em] text-[#C9CDD6]">
+        <div className="mt-4 space-y-3 font-editorial text-[15px] leading-[1.85] tracking-[0.03em] text-[#C9CDD6] sm:mt-5 sm:space-y-4 sm:text-[16px] sm:leading-[1.95]">
           <p>
-            懂业务、能拆解、会架构——用 AI 放大工程落地能力，交付可信、可靠的结果。这里是 Being 的个人声音播客与对齐文字稿档案库，把深度长文转化为可听、可检索、可实时跟随阅读的深夜声音现场。
+            AI 走得很快，让人兴奋，也偶尔让人找不到落脚点。这里不急着给时代下宏大结论，只是诚实记下我与 AI 并肩做事时的思考、微光、孤独与乐趣。
           </p>
-          <p className="text-[15px] text-[#9AA3B5]">
-            每期内容源自一手沉淀的工程与思考长文，经听觉化口语打磨后，由个人克隆音色合成旁白并生成词级时间轴，搭配契合情绪的纯音乐 BGM 与侧链闪避混音输出，支持点击任意一句精准跳播。
+          <p>
+            每一期从一篇亲手写下的文字出发，用我的声音轻轻读出来，再配一首接住文字之外余韵的同情绪歌曲。你可以开着灯随文字慢慢看，也可以随时拉灭书房的灯，在安静的声场里听一会儿。
+          </p>
+          <p className="text-[14px] text-[#9AA3B5] sm:text-[15px]">
+            我是 Being，平时写架构、做工程落地，空余时间在这里养着自己的表达世界。期待下篇再遇，一起探索 AI 时代的乐趣。
           </p>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-start justify-between gap-5 border-t border-white/[0.08] pt-5">
+        <div className="mt-5 flex flex-wrap items-start justify-between gap-4 border-t border-white/[0.08] pt-4 sm:mt-6 sm:gap-5 sm:pt-5">
           <div className="flex flex-col items-start gap-2">
             <a
               href="https://www.being.net.ai/"
