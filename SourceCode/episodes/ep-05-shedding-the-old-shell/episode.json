@@ -1,0 +1,32 @@
+{
+  "slug": "ep-05-shedding-the-old-shell",
+  "episodeNumber": 5,
+  "title": "不想再来第二个今年，但旧壳子确实剥掉了",
+  "column": "",
+  "summary": "过去这一年累且不适，AI 像催化剂把跨越提前推到眼前，迫使我离开「埋头干活、等被看见」的隐蔽舒适区。剥掉旧壳子之后，带着工程判断走进技术与市场的缝隙里，不设限，边走边看。",
+  "publishedAt": "2026-12-11",
+  "durationSec": 346.64,
+  "chapterCount": 5,
+  "feishuUrl": "https://ccnz3jgnolv7.feishu.cn/wiki/R2g8wYqV5ij4tRkJ8NicKB3onjg",
+  "isDemo": false,
+  "status": "published",
+  "bgmNotes": "Minimalist modern chamber ambient with gentle warm acoustic clarity, honest reflective steadiness gradually shedding quiet weight into clear-headed spacious ease, grounded and unhurried rather than mournful, crisp soft felt upright piano chords leaving wide breathing room, warm sustained solo cello undertones giving calm structural depth, delicate fingerpicked acoustic guitar harmonics softly entering in the middle section over translucent airy ambient string pads, steady poised 80 BPM pulse gradually opening into lucid warm breadth with a calm unhurried resolved ending, instrumental only, no vocals, no heavy drums, no harsh high frequencies, clean midrange space for spoken narration",
+  "coverPrompt": "Hand-painted watercolor and delicate warm-sepia ink line illustration on textured cold-press cotton paper, poetic The Little Prince storybook aesthetic, 1:1 square composition, clearing post-storm sky blending rain-washed muted slate-violet and soft misty lavender clouds parting into crisp pale warm-amber and pearl-cream horizon light, on the curved ridge of a quiet hand-drawn stone-and-moss asteroid planet rests a single weathered hollow pale-ceramic and glass dome shell cleanly cracked open into two empty halves left quietly behind, from the opened space a delicate slender hand-drawn brass-and-stone stepping arc with a fine shimmering golden constellation thread reaches outward across an open starry gap toward a warm distant little planet glowing softly across the clearing sky, quiet post-molt clarity and unhurried open horizon, visible organic watercolor pigment washes and delicate ink nib lines, generous airy negative space, strictly non-photorealistic, no 3D render, no glossy digital art, no people, no figures, no characters, no animals, no text, no letters, no watermark",
+  "mixOptions": {
+    "sceneGap": 0,
+    "sloganGap": 0.3
+  },
+  "files": {
+    "audio": "audio.mp3",
+    "cover": "cover.jpg",
+    "transcript": "transcript.json",
+    "themeSong": "theme-song.mp3"
+  },
+  "themeSong": {
+    "title": "风穿过肩膀",
+    "styleTags": "Chamber recording, pure unplugged two-track hi-fi studio-clean transparency; high, light female upper register with intimate upfront lead and soft call-and-response backing voices, crystal-clear straight-tone, Mandarin syllabic one-note-per-syllable delivery; unhurried 80 BPM; bright acoustic grand piano with warm major-key open chords and crisp clear arpeggios, airy room resonance.",
+    "lyrics": "[Verse 1]\n刚下过的雨 留在身后很远\n推开那扇门 街角清透微暖\n走过的底气 稳稳揣在身边\n带着新念头 出门去聊聊天\n\n呼出一口气 心里多了余地\n晚风吹过来 带着雨后气息\n每一段路口 都藏着点新意\n顺着光往前 新一程刚开启\n\n[Chorus]\n风穿过肩膀 呼吸这么舒畅\n心里腾出空 装满傍晚的光\n手边有分寸 脚步踩得稳当\n把想法放风里 听真实回响\n往前多走几步 看火花点亮\n前路这么长 边走边看晴朗\n\n[Verse 2]\n没写完的页 也能摊开看看\n把新鲜灵感 晒在阳光下面\n走进人群里 轻松聊上一圈\n一来一回间 路就越聊越宽\n\n心里的踏实 一直垫在脚底\n两边的空白 正好透出缝隙\n把想法聊开 拉近一点距离\n顺着风去走 故事才刚开启\n\n[Chorus]\n风穿过肩膀 呼吸这么舒畅\n心里腾出空 装满傍晚的光\n手边有分寸 脚步踩得稳当\n把想法放风里 听真实回响\n往前多走几步 看火花点亮\n前路这么长 边走边看晴朗\n\n[Bridge]\n回头看一眼 雨云轻轻后退\n路口的光景 透着新鲜滋味\n把地图折起 让晚风迎面吹\n未知的风景 边走边去体会\n\n[Chorus]\n风穿过肩膀 呼吸这么舒畅\n心里腾出空 装满傍晚的光\n手边有分寸 脚步踩得稳当\n把想法放风里 听真实回响\n往前多走几步 看火花点亮\n前路这么长 边走边看晴朗\n\n[Outro]\n风正穿过肩膀\n眼里装满晚光\n前面路还很长\n边走边看晴朗",
+    "durationSec": 221.52,
+    "sunoUrl": "https://suno.com/song/a0a5d889-6502-46d0-afc0-edf1aae97cae"
+  }
+}
