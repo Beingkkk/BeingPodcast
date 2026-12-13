@@ -5,6 +5,13 @@ export interface CoverPalette {
   secondary: RgbTuple;
 }
 
+export interface CoverEdgeColors {
+  top: [RgbTuple, RgbTuple, RgbTuple];
+  right: [RgbTuple, RgbTuple, RgbTuple];
+  bottom: [RgbTuple, RgbTuple, RgbTuple];
+  left: [RgbTuple, RgbTuple, RgbTuple];
+}
+
 export const DEFAULT_STUDY_PALETTE: CoverPalette = {
   primary: [188, 180, 168],
   secondary: [140, 146, 158],
@@ -12,7 +19,10 @@ export const DEFAULT_STUDY_PALETTE: CoverPalette = {
 
 const paletteCache = new Map<string, CoverPalette>();
 const inflightCache = new Map<string, Promise<CoverPalette>>();
+const edgeCache = new Map<string, CoverEdgeColors>();
+const edgeInflightCache = new Map<string, Promise<CoverEdgeColors>>();
 const SAMPLE_SIZE = 24;
+const EDGE_SAMPLE_SIZE = 32;
 const HUE_BUCKETS = 12;
 
 function clamp(val: number, min: number, max: number): number {
@@ -230,4 +240,144 @@ async function computeCoverPalette(coverUrl: string): Promise<CoverPalette> {
 
   paletteCache.set(coverUrl, palette);
   return palette;
+}
+
+function conditionPigmentTone(rgb: RgbTuple): RgbTuple {
+  const [h, s, l] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+  const boostedSat = s < 0.05 ? s : clamp(s * 1.16, 0.18, 0.64);
+  const darkroomLight = clamp(l < 0.34 ? 0.34 + (l / 0.34) * 0.12 : l, 0.36, 0.66);
+  return hslToRgb(h, boostedSat, darkroomLight);
+}
+
+export function buildFallbackEdgeColors(palette: CoverPalette = DEFAULT_STUDY_PALETTE): CoverEdgeColors {
+  const p = conditionPigmentTone(palette.primary);
+  const s = conditionPigmentTone(palette.secondary);
+  const mid: RgbTuple = [
+    Math.round((p[0] + s[0]) * 0.5),
+    Math.round((p[1] + s[1]) * 0.5),
+    Math.round((p[2] + s[2]) * 0.5),
+  ];
+  return {
+    top: [p, mid, s],
+    right: [s, p, mid],
+    bottom: [mid, p, s],
+    left: [p, s, mid],
+  };
+}
+
+function sampleEdgePatch(
+  pixels: Uint8ClampedArray,
+  size: number,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  fallback: RgbTuple
+): RgbTuple {
+  let rSum = 0;
+  let gSum = 0;
+  let bSum = 0;
+  let wSum = 0;
+
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const idx = (y * size + x) * 4;
+      const a = pixels[idx + 3];
+      if (a < 128) continue;
+      const r = pixels[idx];
+      const g = pixels[idx + 1];
+      const b = pixels[idx + 2];
+      const [, s, l] = rgbToHsl(r, g, b);
+      if ((l < 0.06 && Math.max(r, g, b) < 22) || l > 0.97) continue;
+
+      const weight = 0.25 + s * 1.75 + (1 - Math.abs(l - 0.5) * 0.7) * 0.35;
+      rSum += r * weight;
+      gSum += g * weight;
+      bSum += b * weight;
+      wSum += weight;
+    }
+  }
+
+  if (wSum <= 0) return conditionPigmentTone(fallback);
+  return conditionPigmentTone([rSum / wSum, gSum / wSum, bSum / wSum]);
+}
+
+/**
+ * 采样单集封面图上、右、下、左四条边缘带的 12 个真实颜料锚点色：
+ * 用于朗读态「四边真色水彩漫洇」，完整保留每幅画作上下左右各自独特的真实色温。
+ */
+export function extractCoverEdgeColors(
+  coverUrl?: string,
+  fallbackPalette: CoverPalette = DEFAULT_STUDY_PALETTE
+): Promise<CoverEdgeColors> {
+  if (!coverUrl) return Promise.resolve(buildFallbackEdgeColors(fallbackPalette));
+  const cached = edgeCache.get(coverUrl);
+  if (cached) return Promise.resolve(cached);
+  const inflight = edgeInflightCache.get(coverUrl);
+  if (inflight) return inflight;
+
+  const task = computeCoverEdgeColors(coverUrl, fallbackPalette).finally(() => {
+    edgeInflightCache.delete(coverUrl);
+  });
+  edgeInflightCache.set(coverUrl, task);
+  return task;
+}
+
+async function computeCoverEdgeColors(
+  coverUrl: string,
+  fallbackPalette: CoverPalette
+): Promise<CoverEdgeColors> {
+  const fallback = buildFallbackEdgeColors(fallbackPalette);
+  const img = await loadImage(coverUrl);
+  if (!img || typeof document === 'undefined') {
+    return fallback;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = EDGE_SAMPLE_SIZE;
+  canvas.height = EDGE_SAMPLE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return fallback;
+
+  let pixels: Uint8ClampedArray;
+  try {
+    ctx.drawImage(img, 0, 0, EDGE_SAMPLE_SIZE, EDGE_SAMPLE_SIZE);
+    pixels = ctx.getImageData(0, 0, EDGE_SAMPLE_SIZE, EDGE_SAMPLE_SIZE).data;
+  } catch {
+    return fallback;
+  }
+
+  // 每条边切分 3 段局部采样区间（避开最外 1px 抗锯齿黑边），精确还原构图各方位真实颜料色
+  const segs: [number, number][] = [
+    [2, 11],
+    [11, 20],
+    [20, 29],
+  ];
+  const s = EDGE_SAMPLE_SIZE;
+
+  const result: CoverEdgeColors = {
+    top: [
+      sampleEdgePatch(pixels, s, segs[0][0], segs[0][1], 1, 5, fallback.top[0]),
+      sampleEdgePatch(pixels, s, segs[1][0], segs[1][1], 1, 5, fallback.top[1]),
+      sampleEdgePatch(pixels, s, segs[2][0], segs[2][1], 1, 5, fallback.top[2]),
+    ],
+    right: [
+      sampleEdgePatch(pixels, s, s - 6, s - 2, segs[0][0], segs[0][1], fallback.right[0]),
+      sampleEdgePatch(pixels, s, s - 6, s - 2, segs[1][0], segs[1][1], fallback.right[1]),
+      sampleEdgePatch(pixels, s, s - 6, s - 2, segs[2][0], segs[2][1], fallback.right[2]),
+    ],
+    bottom: [
+      sampleEdgePatch(pixels, s, segs[0][0], segs[0][1], s - 6, s - 2, fallback.bottom[0]),
+      sampleEdgePatch(pixels, s, segs[1][0], segs[1][1], s - 6, s - 2, fallback.bottom[1]),
+      sampleEdgePatch(pixels, s, segs[2][0], segs[2][1], s - 6, s - 2, fallback.bottom[2]),
+    ],
+    left: [
+      sampleEdgePatch(pixels, s, 1, 5, segs[0][0], segs[0][1], fallback.left[0]),
+      sampleEdgePatch(pixels, s, 1, 5, segs[1][0], segs[1][1], fallback.left[1]),
+      sampleEdgePatch(pixels, s, 1, 5, segs[2][0], segs[2][1], fallback.left[2]),
+    ],
+  };
+
+  edgeCache.set(coverUrl, result);
+  return result;
 }

@@ -69,14 +69,33 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
     await page.screenshot({ path: testInfo.outputPath('desktop-cinema-home-ep03.png') });
   }
 
-  // 验证首页触发整辑连播：暗房唱机条升起且不挤爆视口
+  // 验证首页触发整辑连播：暗房唱机条升起、首页巨幕黑胶开启节奏洒光且不挤爆视口
   await page.getByTestId('play-full-ep-btn').click();
   const floatingBar = page.getByTestId('album-floating-bar');
   await expect(floatingBar).toBeVisible();
   if (ordered[0].themeSong?.title) {
     await expect(floatingBar.getByText(`《${ordered[0].themeSong.title}》`)).toBeVisible();
   }
-  await page.waitForTimeout(850);
+  const homeLightCanvas = page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas');
+  await expect(homeLightCanvas).toHaveAttribute('data-rhythm-mode', 'music');
+  await expect(homeLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
+  await page.waitForTimeout(650);
+  const homeFrameA = await homeLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  await page.waitForTimeout(380);
+  const homeFrameB = await homeLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  expect(homeFrameA).not.toBe(homeFrameB);
+  const homeHasLitPixels = await homeLightCanvas.evaluate((el) => {
+    const c = el as HTMLCanvasElement;
+    const ctx = c.getContext('2d');
+    if (!ctx || !c.width || !c.height) return false;
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    let lit = 0;
+    for (let i = 3; i < data.length; i += 16) {
+      if (data[i] > 10) lit += 1;
+    }
+    return lit > 30;
+  });
+  expect(homeHasLitPixels).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('desktop-cinema-home-playing.png') });
 
   // 3. 点击右上角「全部小世界」进入第二页 /worlds，验证全部正序画墙与旋转黑胶
@@ -112,26 +131,55 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   await expect(leftPage).toBeVisible();
   await expect(rightPage).toBeVisible();
   await expect(rightPage.getByRole('heading', { level: 1, name: secondEp.title })).toBeVisible();
-  await expect(rightPage.getByRole('article', { name: '文章正文' })).toBeVisible();
-  await expect(leftPage.getByRole('region', { name: '歌词正文' })).toBeVisible();
+
+  // 带原声曲进入单篇：左页呈现唯一统一双轨控台与旋转洒光黑胶，右侧自动切至舒展「同情绪歌词」
+  await expect(leftPage.getByTestId('unified-track-console')).toBeVisible();
   await expect(leftPage.locator('[data-vinyl-state="spinning"]')).toHaveCount(1);
   await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+  await expect(rightPage.getByTestId('lyrics-stage-panel')).toBeVisible();
+  await expect(rightPage.getByRole('region', { name: '歌词正文' })).toBeVisible();
 
+  const spreadLightCanvas = leftPage.getByTestId('rhythm-light-canvas');
+  await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-mode', 'music');
+  await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
+  await page.waitForTimeout(550);
+  const spreadMusicFrameA = await spreadLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  await page.waitForTimeout(360);
+  const spreadMusicFrameB = await spreadLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  expect(spreadMusicFrameA).not.toBe(spreadMusicFrameB);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-music.png') });
 
-  // 5. 右页点击朗读，验证音频互斥切回朗读态且左页黑胶平稳停转
-  await rightPage.getByRole('button', { name: '播放朗读' }).click();
-  await expect(rightPage.getByRole('button', { name: '暂停朗读' })).toBeVisible();
-  await expect(leftPage.locator('[data-vinyl-state="resting"]')).toHaveCount(1);
-  await expect(leftPage.getByRole('button', { name: '播放原声曲' })).toBeVisible();
+  // 4b. 听歌期间一键切回「文章正文」：边听歌边读文不断流，黑胶持续旋转
+  await rightPage.getByTestId('content-tab-article').click();
+  await expect(rightPage.getByRole('article', { name: '文章正文' })).toBeVisible();
+  await expect(leftPage.locator('[data-vinyl-state="spinning"]')).toHaveCount(1);
+  await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-music-reading.png') });
 
-  // 6. 翻到下一篇，验证静默切换不自动播放
+  // 5. 在左页统一控台切至「听我读」并开播：音频互斥切回朗读态，黑胶收拢停转，画作四边呈现真色水彩漫洇
+  await leftPage.getByTestId('console-tab-narration').click();
+  await leftPage.getByRole('button', { name: '播放朗读' }).click();
+  await expect(leftPage.getByRole('button', { name: '暂停朗读' })).toBeVisible();
+  await expect(leftPage.locator('[data-vinyl-state="resting"]')).toHaveCount(1);
+  await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-mode', 'narration');
+  await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
+  await expect(spreadLightCanvas).toHaveAttribute('data-narration-style', 'watercolor-bleed');
+  await page.waitForTimeout(750);
+  const spreadNarrationFrameA = await spreadLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  await page.waitForTimeout(420);
+  const spreadNarrationFrameB = await spreadLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  expect(spreadNarrationFrameA).not.toBe(spreadNarrationFrameB);
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-narration.png') });
+
+  // 6. 翻到下一篇，验证静默切换不自动播放且默认回到「文章正文」
   const thirdEp = ordered[2];
   if (thirdEp) {
     await rightPage.getByRole('button', { name: new RegExp(thirdEp.title) }).click();
     await expect(page).toHaveURL(new RegExp(`/episode/${thirdEp.slug}$`));
-    await expect(rightPage.getByRole('button', { name: '播放朗读' })).toBeVisible();
+    await expect(leftPage.getByRole('button', { name: '播放朗读' })).toBeVisible();
     await expect(leftPage.locator('[data-vinyl-state="resting"]')).toHaveCount(1);
+    await expect(rightPage.getByRole('article', { name: '文章正文' })).toBeVisible();
   }
 
   expect(errors).toEqual([]);
@@ -155,6 +203,10 @@ test('degrades vinyl spin and aura animation cleanly under prefers-reduced-motio
     .first()
     .evaluate((el) => window.getComputedStyle(el).animationName);
   expect(animationName).toBe('none');
+  await expect(page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas')).toHaveAttribute(
+    'data-rhythm-state',
+    'reduced'
+  );
   expect(errors).toEqual([]);
 });
 
@@ -262,9 +314,11 @@ test('supports Scheme A cover lightbox, clickable vinyl, canvas echo, God-throws
   await page.waitForTimeout(160);
   await page.screenshot({ path: testInfo.outputPath('desktop-dive-iris-open.png') });
   await expect(page).toHaveURL(/\/episode\//);
+  await expect(divePortal).toHaveCount(0, { timeout: 2500 });
+  // 此时原声曲续播中，右侧自动停在歌词舞台；点击「文章正文」不断流切回正文，双击抄录金句仍不打断音乐
+  await page.getByTestId('content-tab-article').click();
   const article = page.getByRole('article', { name: '文章正文' });
   await expect(article).toBeVisible();
-  await expect(divePortal).toHaveCount(0, { timeout: 2500 });
   await article.locator('span[role="button"]').first().dblclick();
   await expect(page.getByTestId('quote-copied-toast')).toContainText('已抄录这一句');
   await expect(page.getByTestId('spread-left-page').locator('[data-vinyl-state="spinning"]')).toHaveCount(1);
@@ -533,16 +587,15 @@ test('enforces review regression guards: coin early dismiss, modal isolation, sh
   await expect(page).toHaveURL(/\/episode\//);
   await expect(page.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 2500 });
   const leftPage = page.getByTestId('spread-left-page');
-  const rightPage = page.getByTestId('spread-right-page');
   await expect(leftPage).toBeVisible();
-  await rightPage.getByRole('button', { name: '播放朗读' }).click();
-  await rightPage.getByRole('button', { name: '暂停朗读' }).click();
+  await leftPage.getByRole('button', { name: '播放朗读' }).click();
+  await leftPage.getByRole('button', { name: '暂停朗读' }).click();
 
   await leftPage.getByTestId('sleeve-cover-trigger').click();
   await expect(page.getByTestId('artwork-lightbox')).toBeVisible();
   await page.keyboard.press('Space');
   await page.waitForTimeout(180);
-  await expect(rightPage.getByRole('button', { name: /^(播放朗读|继续朗读)$/ })).toBeVisible();
+  await expect(leftPage.getByRole('button', { name: /^(播放朗读|继续朗读)$/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('artwork-lightbox')).toHaveCount(0);
 
@@ -594,17 +647,21 @@ test('keeps lyrics following music playback across seeks, intro wrap, manual det
 
   await page.goto(`/episode/${timedEp!.slug}`);
   const leftPage = page.getByTestId('spread-left-page');
+  const rightPage = page.getByTestId('spread-right-page');
   await expect(leftPage).toBeVisible();
+  await expect(rightPage).toBeVisible();
 
+  await leftPage.getByTestId('console-tab-music').click();
   await leftPage.getByRole('button', { name: '播放原声曲' }).click();
   await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+  await expect(rightPage.getByTestId('lyrics-stage-panel')).toBeVisible();
 
   const range = leftPage.locator('input[aria-label="拖动原声曲进度"]');
-  const pauseFollowBtn = leftPage.getByRole('button', { name: '暂停歌词跟随' });
-  const recenterBtn = leftPage.getByRole('button', { name: '回到当前歌词' });
+  const pauseFollowBtn = rightPage.getByRole('button', { name: '暂停歌词跟随' });
+  const recenterBtn = rightPage.getByRole('button', { name: '回到当前歌词' });
 
   const readLyricsState = () =>
-    leftPage.locator('[aria-label="歌词正文"]').evaluate((viewport) => {
+    rightPage.locator('[aria-label="歌词正文"]').evaluate((viewport) => {
       const active = viewport.querySelector('[aria-current="true"]');
       const vpRect = viewport.getBoundingClientRect();
       const activeRect = active?.getBoundingClientRect();
@@ -639,7 +696,7 @@ test('keeps lyrics following music playback across seeks, intro wrap, manual det
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-lyrics-following.png') });
 
   // 2. 手动滚轮滚离当前唱词后自动暂停跟随，点击「回正」恢复居中并继续保持跟随
-  const lyricsRegion = leftPage.locator('[aria-label="歌词正文"]');
+  const lyricsRegion = rightPage.locator('[aria-label="歌词正文"]');
   const box = await lyricsRegion.boundingBox();
   expect(box).toBeTruthy();
   if (box) {
@@ -673,6 +730,16 @@ test('keeps lyrics following music playback across seeks, intro wrap, manual det
     .poll(async () => (await readLyricsState()).scrollTop, { timeout: 3000 })
     .toBeLessThanOrEqual(2);
   await expect(pauseFollowBtn).toBeVisible();
+
+  // 4. 在暖色调篇章（EP06）切至朗读态截取对照截图，验证四边真色水彩漫洇随画作色温自然切换
+  await leftPage.getByTestId('console-tab-narration').click();
+  await leftPage.getByRole('button', { name: '播放朗读' }).click();
+  await expect(leftPage.getByTestId('rhythm-light-canvas')).toHaveAttribute(
+    'data-narration-style',
+    'watercolor-bleed'
+  );
+  await page.waitForTimeout(850);
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-narration-ep06.png') });
 
   expect(errors).toEqual([]);
 });

@@ -20,6 +20,7 @@ import { BrandLogoButton } from '../components/BrandLogoButton';
 import { CoinOracleOverlay, type CoinOriginRect } from '../components/CoinOracleOverlay';
 import { CraftVinylDisc } from '../components/CraftVinylDisc';
 import { MagneticSurface } from '../components/MagneticSurface';
+import { RhythmLightStage } from '../components/RhythmLightStage';
 import { usePlayer } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
@@ -89,7 +90,9 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const coverClickTimerRef = useRef<number | null>(null);
   const echoTimerRef = useRef<number | null>(null);
+  const cinemaStageWrapRef = useRef<HTMLDivElement | null>(null);
   const cinemaArtRef = useRef<HTMLButtonElement | null>(null);
+  const cinemaVinylRef = useRef<HTMLButtonElement | null>(null);
   const lastSyncedMusicSlugRef = useRef<string | null>(null);
   const consumedLocationKeyRef = useRef<string | null>(
     initialPreserveSlug ? location.key : null
@@ -593,16 +596,27 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
               className="flex flex-1 items-center py-4 sm:py-6 lg:py-2"
             >
               <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:gap-12 xl:gap-16">
-                {/* 左侧：满幅水彩真迹（单击赏画灯箱 / 双击快门播歌）+ 可点击精工暗房黑胶 */}
+                {/* 左侧：满幅水彩真迹（单击赏画灯箱 / 双击快门播歌）+ 可点击精工暗房黑胶 + 音乐节奏洒光 */}
                 <div className="flex items-center justify-center">
                   <div
+                    ref={cinemaStageWrapRef}
                     className="sleeve-perspective group/art relative w-[78vw] max-w-[330px] pr-[17%] sm:max-w-[400px] lg:w-[min(47vw,52vh,504px)] lg:max-w-none"
                     onPointerMove={handleFrameMove}
                     onPointerLeave={handleFrameLeave}
                   >
+                    <RhythmLightStage
+                      mode={isFocusedMusicPlaying ? 'music' : 'idle'}
+                      active={isFocusedMusicPlaying}
+                      palette={palette}
+                      scope="cinema"
+                      coverElRef={cinemaArtRef}
+                      vinylElRef={cinemaVinylRef}
+                      cssTargetRef={cinemaStageWrapRef}
+                      className="-inset-x-[34%] -inset-y-[30%]"
+                    />
                     <motion.div
                       style={reduced ? undefined : { rotateX, rotateY, transformStyle: 'preserve-3d' }}
-                      className="relative w-full"
+                      className="relative z-10 w-full"
                     >
                       {/* 画框四角极细建筑测绘 L 取景角标：Hover 时向外轻扩 4px 模拟相机半按快门锁焦 */}
                       <span
@@ -622,11 +636,11 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         className="pointer-events-none absolute -bottom-3 -right-3 z-20 h-3.5 w-3.5 border-b border-r border-[#F5F2EB]/24 transition-all duration-300 ease-out group-hover/art:translate-x-1 group-hover/art:translate-y-1 group-hover/art:border-[#D4AF6A]/68"
                       />
 
-                      {/* 播放态极克制侧光晕染 */}
+                      {/* 静默态极克制侧光晕染（播歌时交由 RhythmLightStage 实时节拍洒光接管） */}
                       <div
                         aria-hidden="true"
                         className={`pointer-events-none absolute -inset-6 rounded-2xl blur-3xl transition-opacity duration-700 ${
-                          isFocusedMusicPlaying ? 'watercolor-aura-breathing' : 'opacity-26'
+                          isFocusedMusicPlaying ? 'opacity-0' : 'opacity-26'
                         }`}
                         style={{
                           background: `radial-gradient(60% 60% at 50% 50%, ${rgbStr(
@@ -639,6 +653,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                       {/* 可直接点击落针的暗房精工黑胶唱片 */}
                       {Boolean(song) && (
                         <button
+                          ref={cinemaVinylRef}
                           type="button"
                           onClick={() => hasPlayableSong && handlePlayFocusedSong(focusedEpisode)}
                           disabled={!hasPlayableSong}
@@ -653,7 +668,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                           title={isFocusedMusicPlaying ? '点击黑胶暂停原声曲' : '点击黑胶落针试听原声曲'}
                           className={`absolute top-[3.5%] bottom-[3.5%] right-[-17%] z-0 aspect-square cursor-pointer rounded-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/75 ${
                             isFocusedMusicPlaying
-                              ? 'translate-x-[7%] hover:translate-x-[13%]'
+                              ? 'translate-x-[11%] hover:translate-x-[17%]'
                               : 'translate-x-[-1%] group-hover/art:translate-x-[6%] hover:!translate-x-[14%]'
                           }`}
                         >
@@ -661,6 +676,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                             palette={palette}
                             episodeNumber={focusedEpisode.episodeNumber}
                             isSpinning={isFocusedMusicPlaying}
+                            reactive
                           />
                         </button>
                       )}

@@ -80,9 +80,9 @@ for (const width of [320, 390]) {
     await expect(page.getByRole('heading', { level: 1, name: targetEpisode.title })).toBeVisible();
     const dualDeck = page.getByTestId('mobile-dual-track-deck');
     await expect(dualDeck).toBeVisible();
-    await expect(dualDeck.getByRole('button', { name: /听我读/ }).first()).toBeVisible();
+    await expect(dualDeck.getByRole('tab', { name: /听我读/ })).toBeVisible();
     if (targetEpisode.themeSong?.title) {
-      await expect(dualDeck.getByText(`《${targetEpisode.themeSong.title}》`).first()).toBeVisible();
+      await expect(dualDeck.getByRole('tab', { name: new RegExp(`《${targetEpisode.themeSong.title}》`) })).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
       true
@@ -91,32 +91,38 @@ for (const width of [320, 390]) {
     // Narration track controls:首屏不重复显示底部迷你条，滚入正文后自动浮现
     await dualDeck.getByRole('button', { name: '播放朗读' }).click();
     await expect(dualDeck.getByRole('button', { name: '暂停朗读' })).toBeVisible();
+    if (width === 390) {
+      await page.waitForTimeout(550);
+      await page.screenshot({ path: testInfo.outputPath('mobile-390-spread-narration.png') });
+    }
     await expect(page.getByTestId('mobile-mini-player')).toHaveCount(0);
-    await page.evaluate(() => window.scrollTo(0, 560));
+    await page.evaluate(() => window.scrollTo(0, 960));
     await expect(page.getByTestId('mobile-mini-player')).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await dualDeck.getByRole('button', { name: '暂停朗读' }).click();
     await expect(dualDeck.getByRole('button', { name: /^(播放朗读|继续朗读)$/ })).toBeVisible();
 
-    // Switch mobile deck to companion original song
-    await dualDeck
-      .getByRole('button')
-      .filter({
-        hasText: targetEpisode.themeSong?.title ? `《${targetEpisode.themeSong.title}》` : '原声曲',
-      })
-      .first()
-      .click();
-    const songCard = dualDeck.getByTestId('companion-track-card');
-    await expect(songCard).toBeVisible();
-    await songCard.getByRole('button', { name: '播放原声曲' }).click();
-    await expect(songCard.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+    // Switch unified mobile console to companion original song -> auto switches to lyrics view
+    await dualDeck.getByTestId('console-tab-music').click();
+    await dualDeck.getByRole('button', { name: '播放原声曲' }).click();
+    await expect(dualDeck.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
 
     if (targetEpisode.themeSong?.lyrics) {
+      await expect(page.getByTestId('lyrics-stage-panel')).toBeVisible();
       const firstLine = getFirstLyricLine(targetEpisode.themeSong.lyrics);
       if (firstLine) {
-        await expect(dualDeck.getByText(firstLine, { exact: true })).toBeVisible();
+        await expect(page.getByTestId('lyrics-stage-panel').getByText(firstLine, { exact: true })).toBeVisible();
       }
     }
+    if (width === 390) {
+      await page.waitForTimeout(550);
+      await page.screenshot({ path: testInfo.outputPath('mobile-390-spread-music.png') });
+    }
+
+    // 听歌时一键切回文章正文，音乐不断流
+    await page.getByTestId('content-tab-article').click();
+    await expect(page.getByRole('article', { name: '文章正文' })).toBeVisible();
+    await expect(dualDeck.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
       true

@@ -124,6 +124,18 @@ review-verdict: pass
 - 门禁与验证：管线单测 27/27、TypeScript 检查与生产构建、Playwright Chrome 端到端 10/10（含回首页满屏无黑边与 `transform: none` 硬断言、WebGL 居中真迹 × 环绕星盘旋涡穿越、14 篇溢出徕卡滑动刻度尺、真实鼠标双击 Logo 硬币与 slogan、新版双邮箱关于弹层及手机 320px/390px 零溢出）全绿，并完成逐帧真机视觉验收。
 - 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），无需调整部署形态；线上部署等待单独指令。
 
+## 单篇播放页结构统一与黑胶／画作实时节奏洒光归档（2026-12-13）
+
+- [proposal-0015](../../Document/archive/proposal-0015-20261213-merged.md)（`Type-B`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.14`，旧快照 [design-note-v1.0.13.md](../../Document/archive/design-note-v1.0.13.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建、Playwright Chrome 端到端 11/11（覆盖同源音频零预拉取、首页与单篇黑胶／画作 Canvas 动态像素变化、统一双轨控台、播歌自动切舒展歌词与不断流切回正文、歌词跨段跟随／回正／回顶、`prefers-reduced-motion` 静态降级与 `320px/390px` 零溢出）全绿，并逐帧核验桌面与移动端真机截图。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），无需调整部署形态；本地提交与线上部署等待单独指令。
+
+## 文章朗读封面「四边真色水彩漫洇 × 微幅暗房显影」归档（2026-12-13）
+
+- [proposal-0016](../../Document/archive/proposal-0016-20261213-merged.md)（`Type-B`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.15`，旧快照 [design-note-v1.0.14.md](../../Document/archive/design-note-v1.0.14.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建、Playwright Chrome 端到端 11/11 全绿，逐帧对比审阅冷色调 EP02 朗读态、暖色调 EP06 朗读态、`390px` 移动端朗读态及 EP02 音乐态真机截图，确认四边真色水彩漫洇与湿边水痕潮汐自然护眼、零金光残留与零裁切。
+- 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变；本地提交与线上部署等待单独指令。
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml

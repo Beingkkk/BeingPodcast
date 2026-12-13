@@ -155,6 +155,24 @@
   background-color: rgba(245, 242, 235, 0.34);
 }
 
+/* 舒展歌词舞台上下柔焦渐隐遮罩 */
+.lyrics-stage-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 5%,
+    #000 90%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 5%,
+    #000 90%,
+    transparent 100%
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vinyl-spinning,
   .watercolor-aura-breathing,

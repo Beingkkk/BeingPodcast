@@ -1,10 +1,16 @@
 import { MusicNotes } from '@phosphor-icons/react';
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSpatialTransition, type RectBox } from '../context/SpatialTransitionContext';
-import type { CoverPalette } from '../lib/coverPalette';
-import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
+import {
+  buildFallbackEdgeColors,
+  DEFAULT_STUDY_PALETTE,
+  extractCoverEdgeColors,
+  type CoverEdgeColors,
+  type CoverPalette,
+} from '../lib/coverPalette';
 import { CraftVinylDisc } from './CraftVinylDisc';
+import { RhythmLightStage, type RhythmLightMode } from './RhythmLightStage';
 
 interface VinylSleeveArtProps {
   coverUrl?: string;
@@ -12,7 +18,9 @@ interface VinylSleeveArtProps {
   palette?: CoverPalette;
   episodeNumber?: number;
   isPlayingMusic?: boolean;
+  isPlayingNarration?: boolean;
   isActiveAudio?: boolean;
+  enableRhythmLight?: boolean;
   hasSong?: boolean;
   variant?: 'card' | 'spread' | 'mini';
   tone?: 'light' | 'dark';
@@ -42,7 +50,9 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
   palette = DEFAULT_STUDY_PALETTE,
   episodeNumber = 1,
   isPlayingMusic = false,
+  isPlayingNarration = false,
   isActiveAudio = false,
+  enableRhythmLight = false,
   hasSong = true,
   variant = 'card',
   tone = 'dark',
@@ -61,7 +71,24 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
   const secondary = palette.secondary;
   const isDark = tone === 'dark';
   const coverClickTimerRef = useRef<number | null>(null);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const coverFrameRef = useRef<HTMLElement | null>(null);
+  const vinylNodeRef = useRef<HTMLElement | null>(null);
+  const [edgeColors, setEdgeColors] = useState<CoverEdgeColors>(() =>
+    buildFallbackEdgeColors(palette)
+  );
+
+  useEffect(() => {
+    if (!enableRhythmLight) return;
+    let cancelled = false;
+    setEdgeColors(buildFallbackEdgeColors(palette));
+    extractCoverEdgeColors(coverUrl, palette).then((sampled) => {
+      if (!cancelled) setEdgeColors(sampled);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enableRhythmLight, coverUrl, palette]);
 
   const isLandingHere = Boolean(artworkTargetKey && activeTargetKey === artworkTargetKey);
 
@@ -145,7 +172,13 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
   }
 
   const isSpread = variant === 'spread';
-  const showAura = isPlayingMusic || isActiveAudio;
+  const rhythmActive = enableRhythmLight && (isPlayingMusic || isPlayingNarration);
+  const rhythmMode: RhythmLightMode = isPlayingMusic
+    ? 'music'
+    : isPlayingNarration
+      ? 'narration'
+      : 'idle';
+  const showStaticAura = !enableRhythmLight && (isPlayingMusic || isActiveAudio);
   const coverInteractive = Boolean(onCoverClick || onCoverDoubleClick);
   const vinylInteractive = Boolean(hasSong && onVinylClick);
 
@@ -158,6 +191,14 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
       loading={priority ? 'eager' : 'lazy'}
       decoding="async"
       fetchPriority={priority ? 'high' : 'auto'}
+      style={
+        isPlayingNarration && enableRhythmLight
+          ? {
+              filter:
+                'brightness(calc(1 + var(--rhythm-voice, 0) * 0.05)) saturate(calc(1 + var(--rhythm-voice, 0) * 0.08))',
+            }
+          : undefined
+      }
       className="h-full w-full object-cover"
     />
   ) : (
@@ -180,19 +221,38 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
 
   return (
     <div
+      ref={stageWrapRef}
+      data-stage-mode={rhythmMode}
       className={`relative select-none ${
-        isSpread ? 'w-full pr-[17%]' : 'w-full pr-[18%]'
+        isSpread ? 'w-full pr-[18%]' : 'w-full pr-[18%]'
       }`}
     >
-      {/* 播放态极克制封面水彩呼吸微光 */}
+      {/* 实时音频声画舞台（播歌：黑胶香槟节拍洒光；朗读：画作四边真色水彩漫洇） */}
+      {enableRhythmLight && (
+        <RhythmLightStage
+          mode={rhythmMode}
+          active={rhythmActive}
+          palette={palette}
+          edgeColors={edgeColors}
+          scope="spread"
+          coverElRef={coverFrameRef}
+          vinylElRef={vinylNodeRef}
+          cssTargetRef={stageWrapRef}
+          className="-inset-x-[42%] -inset-y-[36%]"
+        />
+      )}
+
+      {/* 静默与画墙卡片的克制水彩微光 */}
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -inset-4 rounded-2xl blur-2xl transition-opacity duration-700 ${
-          showAura
+          showStaticAura
             ? 'watercolor-aura-breathing'
-            : isDark
-              ? 'opacity-15 group-hover:opacity-42'
-              : 'opacity-0'
+            : rhythmActive
+              ? 'opacity-0'
+              : isDark
+                ? 'opacity-18 group-hover:opacity-42'
+                : 'opacity-0'
         }`}
         style={{
           background: `radial-gradient(62% 62% at 46% 52%, ${rgbStr(
@@ -202,10 +262,13 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
         }}
       />
 
-      {/* 半抽暗房精工黑胶唱片：支持直接点击落针播/停，Hover 优雅多探出 */}
+      {/* 半抽暗房精工黑胶唱片：播歌滑出演奏并随节奏律动，朗读静默收拢将主角交还画作 */}
       {hasSong &&
         (vinylInteractive ? (
           <button
+            ref={(node) => {
+              vinylNodeRef.current = node;
+            }}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -222,35 +285,61 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
             title={isPlayingMusic ? '点击黑胶暂停原声曲' : '点击黑胶直接落针试听'}
             className={`absolute top-[4%] bottom-[4%] right-[1%] z-0 aspect-square cursor-pointer rounded-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/70 ${
               isPlayingMusic
-                ? 'translate-x-[7%] hover:translate-x-[12%]'
-                : 'translate-x-[-2%] group-hover:translate-x-[6%] hover:!translate-x-[13%]'
+                ? isSpread
+                  ? 'translate-x-[13%] hover:translate-x-[18%]'
+                  : 'translate-x-[7%] hover:translate-x-[12%]'
+                : isPlayingNarration && isSpread
+                  ? 'translate-x-[-7%] group-hover:translate-x-[1%] hover:!translate-x-[8%]'
+                  : 'translate-x-[-2%] group-hover:translate-x-[6%] hover:!translate-x-[13%]'
             }`}
           >
             <CraftVinylDisc
               palette={palette}
               episodeNumber={episodeNumber}
               isSpinning={isPlayingMusic}
+              reactive={enableRhythmLight}
             />
           </button>
         ) : (
           <div
+            ref={(node) => {
+              vinylNodeRef.current = node;
+            }}
             aria-hidden="true"
             data-vinyl-state={isPlayingMusic ? 'spinning' : 'resting'}
             className={`pointer-events-none absolute top-[4%] bottom-[4%] right-[1%] z-0 aspect-square transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isPlayingMusic
-                ? 'translate-x-[6%]'
-                : 'translate-x-[-2%] group-hover:translate-x-[6%]'
+                ? isSpread
+                  ? 'translate-x-[12%]'
+                  : 'translate-x-[6%]'
+                : isPlayingNarration && isSpread
+                  ? 'translate-x-[-7%]'
+                  : 'translate-x-[-2%] group-hover:translate-x-[6%]'
             }`}
           >
             <CraftVinylDisc
               palette={palette}
               episodeNumber={episodeNumber}
               isSpinning={isPlayingMusic}
+              reactive={enableRhythmLight}
             />
           </div>
         ))}
 
-      {/* 1:1 满幅水彩真迹画框（支持跨页空间画幅拉入无缝交接） */}
+      {/* 单篇四角沉静暗房测绘取景角标（朗读态保持中性象牙细线，零金色发光干扰水彩漫洇） */}
+      {isSpread && isDark && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 bottom-0 left-0 right-[18%] z-20"
+        >
+          <span className="absolute -top-2.5 -left-2.5 h-3 w-3 border-t border-l border-[#F5F2EB]/22" />
+          <span className="absolute -top-2.5 -right-2.5 h-3 w-3 border-t border-r border-[#F5F2EB]/18" />
+          <span className="absolute -bottom-2.5 -left-2.5 h-3 w-3 border-b border-l border-[#F5F2EB]/22" />
+          <span className="absolute -bottom-2.5 -right-2.5 h-3 w-3 border-b border-r border-[#F5F2EB]/18" />
+        </div>
+      )}
+
+      {/* 1:1 满幅水彩真迹画框（支持跨页空间画幅拉入无缝交接；朗读态零亮白灯带框，仅画作本体微幅显影呼吸） */}
       {coverHref ? (
         <Link
           ref={setCoverFrameNode}

@@ -5,6 +5,7 @@ import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 interface CraftVinylDiscProps {
   palette?: CoverPalette;
   isSpinning?: boolean;
+  reactive?: boolean;
   hoverRotate?: boolean;
   episodeNumber?: number;
   className?: string;
@@ -25,6 +26,7 @@ function rgbStr(c: [number, number, number], a: number): string {
 export const CraftVinylDisc = memo(function CraftVinylDisc({
   palette = DEFAULT_STUDY_PALETTE,
   isSpinning = false,
+  reactive = false,
   hoverRotate = true,
   episodeNumber = 1,
   className = '',
@@ -181,26 +183,66 @@ export const CraftVinylDisc = memo(function CraftVinylDisc({
         </svg>
       </div>
 
-      {/* 静止顶光层：真实黑胶在美术馆顶射灯下永恒稳定的「双蝶翼绸缎折射高光」（不随唱片自转，极度逼真！） */}
+      {/* 静止顶光层：真实黑胶在美术馆顶射灯下永恒稳定的「双蝶翼绸缎折射高光」（播歌态随音乐节奏轻摆呼吸） */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-full"
+        className="pointer-events-none absolute inset-0 rounded-full will-change-transform"
         style={{
+          transform: reactive && isSpinning ? 'rotate(var(--rhythm-sheen-deg, 0deg))' : undefined,
+          opacity:
+            reactive && isSpinning
+              ? 'calc(0.78 + var(--rhythm-energy, 0) * 0.14 + var(--rhythm-beat, 0) * 0.08)'
+              : 1,
           background: `conic-gradient(
             from 18deg,
-            rgba(255, 250, 240, 0.22) 0deg,
-            rgba(${p[0]}, ${p[1]}, ${p[2]}, 0.14) 18deg,
-            transparent 44deg,
-            transparent 158deg,
-            rgba(255, 250, 240, 0.18) 186deg,
-            rgba(${s[0]}, ${s[1]}, ${s[2]}, 0.12) 206deg,
-            transparent 234deg,
-            transparent 338deg,
-            rgba(255, 250, 240, 0.22) 360deg
+            rgba(255, 250, 240, ${reactive && isSpinning ? '0.32' : '0.22'}) 0deg,
+            rgba(${p[0]}, ${p[1]}, ${p[2]}, ${reactive && isSpinning ? '0.24' : '0.14'}) 18deg,
+            transparent 46deg,
+            transparent 156deg,
+            rgba(255, 246, 224, ${reactive && isSpinning ? '0.28' : '0.18'}) 186deg,
+            rgba(${s[0]}, ${s[1]}, ${s[2]}, ${reactive && isSpinning ? '0.2' : '0.12'}) 206deg,
+            transparent 236deg,
+            transparent 336deg,
+            rgba(255, 250, 240, ${reactive && isSpinning ? '0.32' : '0.22'}) 360deg
           )`,
           mixBlendMode: 'screen',
         }}
       />
+
+      {/* 音乐节拍响应层：微音槽光泽脉动 + 香槟金外缘倒角亮环（仅在播歌实时律动态激活） */}
+      {reactive && isSpinning && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full"
+            style={{
+              opacity: 'calc(0.14 + var(--rhythm-beat, 0) * 0.62 + var(--rhythm-energy, 0) * 0.24)',
+              background: `radial-gradient(
+                circle at center,
+                transparent 30%,
+                rgba(245, 224, 178, 0.22) 34%,
+                transparent 40%,
+                rgba(${p[0]}, ${p[1]}, ${p[2]}, 0.16) 62%,
+                transparent 74%,
+                rgba(248, 232, 196, 0.28) 95%,
+                rgba(${p[0]}, ${p[1]}, ${p[2]}, 0.44) 100%
+              )`,
+              mixBlendMode: 'screen',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-[2px] rounded-full"
+            style={{
+              opacity: 'calc(0.18 + var(--rhythm-beat, 0) * 0.68 + var(--rhythm-energy, 0) * 0.14)',
+              boxShadow: `inset 0 0 10px 1px rgba(248, 232, 196, 0.55), 0 0 24px 2px ${rgbStr(
+                p,
+                0.55
+              )}, 0 0 42px -4px rgba(245, 224, 178, 0.42)`,
+            }}
+          />
+        </>
+      )}
     </div>
   );
 });

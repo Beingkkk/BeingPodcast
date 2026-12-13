@@ -130,7 +130,9 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
   await page.waitForTimeout(350);
   expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
 
-  await page.getByTestId('spread-left-page').getByRole('button', { name: '播放原声曲' }).click();
-  await expect(page.getByTestId('spread-left-page').getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+  const leftPage = page.getByTestId('spread-left-page');
+  await leftPage.getByTestId('console-tab-music').click();
+  await leftPage.getByRole('button', { name: '播放原声曲' }).click();
+  await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
   expect(requests.some((u) => /\/theme-song\.mp3(\?|$)/i.test(u))).toBe(true);
 });

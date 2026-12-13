@@ -10,6 +10,7 @@ interface LyricsViewProps {
   isMusicActive: boolean;
   following: boolean;
   hasAudio: boolean;
+  variant?: 'compact' | 'stage';
   onFollowingChange: (following: boolean) => void;
   onSeekLyric?: (startSec: number) => void;
   className?: string;
@@ -88,6 +89,7 @@ export const LyricsView = memo(function LyricsView({
   isMusicActive,
   following,
   hasAudio,
+  variant = 'stage',
   onFollowingChange,
   onSeekLyric,
   className = '',
@@ -264,6 +266,8 @@ export const LyricsView = memo(function LyricsView({
     );
   }
 
+  const isStage = variant === 'stage';
+
   return (
     <div
       ref={scrollRef}
@@ -272,21 +276,33 @@ export const LyricsView = memo(function LyricsView({
       className={`gallery-scroll relative overflow-y-auto pr-2 ${className}`}
     >
       {!hasAudio && (
-        <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] text-[#F5F2EB]/60">
+        <div className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] text-[#F5F2EB]/60">
           <MusicNotes size={12} />
           <span>这一篇暂时没有配套原声曲音频</span>
         </div>
       )}
 
-      <div className="space-y-5 pb-6">
+      <div className={isStage ? 'space-y-7 pt-2 pb-16' : 'space-y-5 pb-6'}>
         {sections.map((section) => (
-          <div key={section.id} className="space-y-1.5">
+          <div key={section.id} className={isStage ? 'space-y-2' : 'space-y-1.5'}>
             {section.tag && (
-              <div className="font-num-tabular text-[10px] font-medium uppercase tracking-[0.22em] text-[#D4AF6A]/68">
+              <div
+                className={`font-num-tabular uppercase text-[#D4AF6A]/68 ${
+                  isStage
+                    ? 'pl-3.5 text-[10.5px] font-medium tracking-[0.24em]'
+                    : 'text-[10px] font-medium tracking-[0.22em]'
+                }`}
+              >
                 {section.tag}
               </div>
             )}
-            <div className="space-y-1 font-editorial text-[14.5px] font-normal leading-[1.95] tracking-[0.025em] text-[#F5F2EB]/56">
+            <div
+              className={`font-editorial font-normal ${
+                isStage
+                  ? 'space-y-1.5 text-[16.5px] leading-[2.12] tracking-[0.03em] text-[#F5F2EB]/48 sm:text-[18px]'
+                  : 'space-y-1 text-[14.5px] leading-[1.95] tracking-[0.025em] text-[#F5F2EB]/56'
+              }`}
+            >
               {section.lines.map(({ index, text }) => {
                 const isCurrent = index === activeLine;
                 const startSec = hasTimeline ? lyricTimings?.[index]?.[0] : undefined;
@@ -304,11 +320,13 @@ export const LyricsView = memo(function LyricsView({
                           }
                         : undefined
                     }
-                    className={`rounded-[4px] border-l-2 px-2.5 py-0.5 transition-colors duration-200 ${
+                    className={`rounded-[6px] border-l-2 transition-all duration-200 ${
+                      isStage ? 'px-3.5 py-1.5' : 'px-2.5 py-0.5'
+                    } ${
                       isCurrent
-                        ? 'border-[#D4AF6A] bg-white/[0.07] font-medium text-[#F8F6F0]'
+                        ? 'border-[#D4AF6A] bg-white/[0.065] font-medium text-[#FAF8F2]'
                         : 'border-transparent'
-                    } ${clickable ? 'cursor-pointer hover:bg-white/[0.05] hover:text-[#F5F2EB]/92' : ''}`}
+                    } ${clickable ? 'cursor-pointer hover:bg-white/[0.045] hover:text-[#F5F2EB]/92' : ''}`}
                   >
                     {text}
                   </p>
