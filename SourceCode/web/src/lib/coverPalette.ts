@@ -11,6 +11,7 @@ export const DEFAULT_STUDY_PALETTE: CoverPalette = {
 };
 
 const paletteCache = new Map<string, CoverPalette>();
+const inflightCache = new Map<string, Promise<CoverPalette>>();
 const SAMPLE_SIZE = 24;
 const HUE_BUCKETS = 12;
 
@@ -99,11 +100,21 @@ function clampStudyTone(
 }
 
 /** 从单集封面提取克制的深夜书房氛围主/次色，失败或灰度图回落默认中性色 */
-export async function extractCoverPalette(coverUrl?: string): Promise<CoverPalette> {
-  if (!coverUrl) return DEFAULT_STUDY_PALETTE;
+export function extractCoverPalette(coverUrl?: string): Promise<CoverPalette> {
+  if (!coverUrl) return Promise.resolve(DEFAULT_STUDY_PALETTE);
   const cached = paletteCache.get(coverUrl);
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
+  const inflight = inflightCache.get(coverUrl);
+  if (inflight) return inflight;
 
+  const task = computeCoverPalette(coverUrl).finally(() => {
+    inflightCache.delete(coverUrl);
+  });
+  inflightCache.set(coverUrl, task);
+  return task;
+}
+
+async function computeCoverPalette(coverUrl: string): Promise<CoverPalette> {
   const img = await loadImage(coverUrl);
   if (!img || typeof document === 'undefined') {
     return DEFAULT_STUDY_PALETTE;

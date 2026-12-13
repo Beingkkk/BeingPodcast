@@ -8,8 +8,8 @@
   --ink-body: #CCCAC6;
   --ink-muted: #84817D;
   --border-hairline: rgba(255, 250, 242, 0.075);
-  --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", sans-serif;
-  --font-editorial: "LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti", "Noto Serif SC", serif;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-editorial: "LXGW WenKai Screen", "LXGW WenKai", "Kaiti SC", "STKaiti", "Songti SC", "Noto Serif SC", serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -43,6 +43,13 @@
   background-repeat: repeat;
   background-size: 180px 180px;
   mix-blend-mode: overlay;
+}
+
+@media (max-width: 1023px) {
+  .study-grain {
+    background-image: none;
+    mix-blend-mode: normal;
+  }
 }
 
 .font-editorial {

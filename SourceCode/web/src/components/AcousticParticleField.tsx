@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { BeamFocusState } from './InteractiveSpotlight';
 
 interface AcousticParticleFieldProps {
@@ -58,7 +58,7 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-export function AcousticParticleField({
+export const AcousticParticleField = memo(function AcousticParticleField({
   isPlaying,
   progressPct,
   analyserRef,
@@ -129,19 +129,28 @@ export function AcousticParticleField({
       }
     };
 
+    let isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2);
       canvas.width = Math.round(rect.width * dpr);
       canvas.height = Math.round(rect.height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sizeRef.current = { width: rect.width, height: rect.height };
     };
 
-    const renderFrame = (nowMs: number = performance.now()) => {
+    let lastDrawMs = 0;
+    const renderFrame = (nowMs: number = performance.now(), force = false) => {
       const { width, height } = sizeRef.current;
       if (width <= 0 || height <= 0) return;
+
+      if (!force && !prefersReducedMotion && isMobileViewport && lastDrawMs > 0 && nowMs - lastDrawMs < 32) {
+        rafRef.current = requestAnimationFrame(renderFrame);
+        return;
+      }
+      lastDrawMs = nowMs;
 
       const dt =
         lastTimeRef.current > 0
@@ -541,14 +550,14 @@ export function AcousticParticleField({
       }
     };
 
-    drawFrameRef.current = () => renderFrame(performance.now());
+    drawFrameRef.current = () => renderFrame(performance.now(), true);
     resize();
-    renderFrame(performance.now());
+    renderFrame(performance.now(), true);
 
     const ro = new ResizeObserver(() => {
       resize();
       if (rafRef.current === null) {
-        renderFrame(performance.now());
+        renderFrame(performance.now(), true);
       }
     });
     ro.observe(canvas);
@@ -577,4 +586,4 @@ export function AcousticParticleField({
       <canvas ref={canvasRef} className="block h-full w-full" />
     </div>
   );
-}
+});

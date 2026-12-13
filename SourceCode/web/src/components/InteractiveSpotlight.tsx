@@ -1,8 +1,9 @@
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_STUDY_PALETTE,
   extractCoverPalette,
+  type CoverPalette,
   type RgbTuple,
 } from '../lib/coverPalette';
 
@@ -18,6 +19,7 @@ interface InteractiveSpotlightProps {
   stageRef: React.RefObject<HTMLElement | null>;
   beamFocusRef: React.MutableRefObject<BeamFocusState>;
   coverUrl?: string;
+  coverPalette?: CoverPalette;
   analyserRef?: React.RefObject<AnalyserNode | null>;
   onToggleLamp: () => void;
 }
@@ -139,12 +141,13 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   );
 }
 
-export function InteractiveSpotlight({
+export const InteractiveSpotlight = memo(function InteractiveSpotlight({
   lampOn,
   isPlaying,
   stageRef,
   beamFocusRef,
   coverUrl,
+  coverPalette,
   analyserRef,
   onToggleLamp,
 }: InteractiveSpotlightProps) {
@@ -268,10 +271,10 @@ export function InteractiveSpotlight({
     };
   }, []);
 
-  // 随当前单集封面提取并更新深夜书房氛围色
+  // 随当前单集封面提取并更新深夜书房氛围色（优先使用构建期预计算色板，避免重复拉图）
   useEffect(() => {
     let cancelled = false;
-    extractCoverPalette(coverUrl).then((palette) => {
+    const applyPalette = (palette: CoverPalette) => {
       if (cancelled) return;
       paletteRef.current.targetPrimary = [...palette.primary];
       paletteRef.current.targetSecondary = [...palette.secondary];
@@ -280,11 +283,18 @@ export function InteractiveSpotlight({
         paletteRef.current.curSecondary = [...palette.secondary];
         drawStaticFrameRef.current?.();
       }
-    });
+    };
+
+    if (coverPalette) {
+      applyPalette(coverPalette);
+    } else {
+      extractCoverPalette(coverUrl).then(applyPalette);
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [coverUrl, prefersReducedMotion]);
+  }, [coverUrl, coverPalette, prefersReducedMotion]);
 
   // 主舞台封面环境光晕 + 声学几何微结构 + 丁达尔空气光柱 + 穿光显影浮尘渲染循环
   useEffect(() => {
@@ -293,10 +303,12 @@ export function InteractiveSpotlight({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    let isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.25 : 2);
       canvas.width = Math.round(rect.width * dpr);
       canvas.height = Math.round(rect.height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -329,14 +341,26 @@ export function InteractiveSpotlight({
       ctx.restore();
     };
 
-    const renderFrame = (nowMs: number) => {
+    let lastDrawMs = 0;
+    let isLoopActive = false;
+    const renderFrame = (nowMs: number, force = false) => {
+      if (!force && typeof document !== 'undefined' && document.hidden) {
+        lightRafRef.current = null;
+        return;
+      }
       const { width, height } = sizeRef.current;
       if (width <= 0 || height <= 0) {
-        if (!prefersReducedMotion) {
+        if (!prefersReducedMotion && isLoopActive) {
           lightRafRef.current = requestAnimationFrame(renderFrame);
         }
         return;
       }
+
+      if (!force && !prefersReducedMotion && isMobileViewport && lastDrawMs > 0 && nowMs - lastDrawMs < 32) {
+        lightRafRef.current = requestAnimationFrame(renderFrame);
+        return;
+      }
+      lastDrawMs = nowMs;
 
       const st = lightStateRef.current;
       const t = nowMs * 0.001;
@@ -518,19 +542,21 @@ export function InteractiveSpotlight({
         const focusAng = Math.atan2(st.fy - geoY, st.fx - geoX);
 
         ctx.save();
+        const baseRingAlpha = (0.048 + breath * 0.016) * alpha;
+        const ringMaskGrad = ctx.createLinearGradient(width * 0.18, 0, width * 0.96, 0);
+        ringMaskGrad.addColorStop(0, rgbaStr(geoRgb, 0.002 * alpha));
+        ringMaskGrad.addColorStop(0.22, rgbaStr(geoRgb, 0.004 * alpha));
+        ringMaskGrad.addColorStop(0.55, rgbaStr(geoRgb, baseRingAlpha * 0.58));
+        ringMaskGrad.addColorStop(0.85, rgbaStr(geoRgb, baseRingAlpha));
+        ringMaskGrad.addColorStop(1, rgbaStr(geoRgb, baseRingAlpha * 0.42));
+        const highlightRgb = mixRgb([255, 252, 246], pal.curPrimary, 0.18);
+
         for (let i = 0; i < ringRatios.length; i += 1) {
           const ringR = ringRatios[i] * baseScale + breath * (1.8 + i * 0.55);
           const ringFade = 1 - i * 0.095;
-          const baseStrokeAlpha = (0.048 + breath * 0.016) * ringFade * alpha;
 
-          const maskGrad = ctx.createLinearGradient(width * 0.18, 0, width * 0.96, 0);
-          maskGrad.addColorStop(0, rgbaStr(geoRgb, 0.002 * alpha));
-          maskGrad.addColorStop(0.22, rgbaStr(geoRgb, 0.004 * alpha));
-          maskGrad.addColorStop(0.55, rgbaStr(geoRgb, baseStrokeAlpha * 0.58));
-          maskGrad.addColorStop(0.85, rgbaStr(geoRgb, baseStrokeAlpha));
-          maskGrad.addColorStop(1, rgbaStr(geoRgb, baseStrokeAlpha * 0.42));
-
-          ctx.strokeStyle = maskGrad;
+          ctx.globalAlpha = ringFade;
+          ctx.strokeStyle = ringMaskGrad;
           ctx.lineWidth = 0.75;
           ctx.beginPath();
           ctx.arc(geoX, geoY, ringR, 0, Math.PI * 2);
@@ -540,16 +566,15 @@ export function InteractiveSpotlight({
           const distDelta = Math.abs(ringR - focusDist);
           if (distDelta < baseScale * 0.11) {
             const closeness = 1 - distDelta / (baseScale * 0.11);
-            ctx.strokeStyle = rgbaStr(
-              mixRgb([255, 252, 246], pal.curPrimary, 0.18),
-              0.028 * closeness * alpha
-            );
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = rgbaStr(highlightRgb, 0.028 * closeness * alpha);
             ctx.lineWidth = 1.05;
             ctx.beginPath();
             ctx.arc(geoX, geoY, ringR, focusAng - 0.38, focusAng + 0.38);
             ctx.stroke();
           }
         }
+        ctx.globalAlpha = 1;
 
         const radialAngles = [-0.35, 0.42, 1.18];
         const rStart = 0.13 * baseScale + breath * 1.8;
@@ -895,32 +920,60 @@ export function InteractiveSpotlight({
       }
       ripplesRef.current = activeRipples;
 
-      if (!prefersReducedMotion) {
+      if (!prefersReducedMotion && isLoopActive) {
         lightRafRef.current = requestAnimationFrame(renderFrame);
       } else {
         lightRafRef.current = null;
       }
     };
 
-    drawStaticFrameRef.current = () => renderFrame(performance.now());
+    drawStaticFrameRef.current = () => renderFrame(performance.now(), true);
     resize();
-    if (prefersReducedMotion) {
-      renderFrame(performance.now());
-    } else {
-      lightRafRef.current = requestAnimationFrame(renderFrame);
+    renderFrame(performance.now(), true);
+
+    let startLoopTimer: number | null = null;
+    const ensureLoopRunning = () => {
+      if (prefersReducedMotion || (typeof document !== 'undefined' && document.hidden)) return;
+      isLoopActive = true;
+      if (lightRafRef.current === null) {
+        lastFrameMsRef.current = 0;
+        lightRafRef.current = requestAnimationFrame(renderFrame);
+      }
+    };
+
+    if (!prefersReducedMotion) {
+      // 首屏先画单帧静态光场，待挂载与排版稳定后再启动连续动画循环，避免首屏抢占主线程
+      startLoopTimer = window.setTimeout(ensureLoopRunning, 350);
     }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (lightRafRef.current !== null) {
+          cancelAnimationFrame(lightRafRef.current);
+          lightRafRef.current = null;
+        }
+      } else if (isLoopActive) {
+        ensureLoopRunning();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     const ro = new ResizeObserver(() => {
       resize();
-      if (prefersReducedMotion) {
-        renderFrame(performance.now());
+      if (prefersReducedMotion || !isLoopActive) {
+        renderFrame(performance.now(), true);
       }
     });
     ro.observe(canvas);
+    window.addEventListener('resize', resize, { passive: true });
 
     return () => {
+      isLoopActive = false;
+      if (startLoopTimer !== null) window.clearTimeout(startLoopTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       drawStaticFrameRef.current = null;
       ro.disconnect();
+      window.removeEventListener('resize', resize);
       if (lightRafRef.current !== null) {
         cancelAnimationFrame(lightRafRef.current);
         lightRafRef.current = null;
@@ -1223,10 +1276,10 @@ export function InteractiveSpotlight({
 
   return (
     <>
-      {/* 1. 全舞台封面光晕 + 声学几何微结构 + 丁达尔空气光柱 Canvas */}
+      {/* 1. 全舞台封面光晕 + 声学几何微结构 + 丁达尔空气光柱 Canvas（移动端固定单屏视口，桌面端贴合主舞台） */}
       <canvas
         ref={canvasRef}
-        className="pointer-events-none absolute inset-0 z-[2] h-full w-full"
+        className="pointer-events-none fixed inset-0 z-[2] h-[100dvh] w-full lg:absolute lg:h-full"
         aria-hidden="true"
       />
 
@@ -1294,4 +1347,4 @@ export function InteractiveSpotlight({
       </div>
     </>
   );
-}
+});

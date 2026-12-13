@@ -1,6 +1,6 @@
 import { ArrowDown, Crosshair, MagnifyingGlass, X } from '@phosphor-icons/react';
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { formatTime } from '../lib/media';
 import type { ActiveTranscriptPosition, Paragraph, Sentence, TranscriptData } from '../types/podcast';
 
@@ -15,7 +15,7 @@ interface TranscriptViewProps {
   onSeekSentence: (startTime: number) => void;
 }
 
-export function TranscriptView({
+export const TranscriptView = memo(function TranscriptView({
   transcript,
   loading,
   error,
@@ -142,25 +142,31 @@ export function TranscriptView({
 
   if (loading) {
     return (
-      <div className="space-y-4 py-6">
-        <div className="h-4 w-32 animate-pulse rounded bg-white/10" />
-        <div className="h-4 w-full animate-pulse rounded bg-white/[0.06]" />
-        <div className="h-4 w-5/6 animate-pulse rounded bg-white/[0.06]" />
-        <div className="h-4 w-4/5 animate-pulse rounded bg-white/[0.06]" />
+      <div key="transcript-loading" className="relative flex min-h-[480px] flex-1 flex-col">
+        <div className="flex h-[57px] shrink-0 items-center justify-between border-b border-[#FFF8EE]/[0.07] py-3">
+          <div className="h-8 w-48 animate-pulse rounded-full bg-white/[0.05]" />
+          <div className="h-7 w-20 animate-pulse rounded-full bg-white/[0.05]" />
+        </div>
+        <div className="flex-1 space-y-4 pt-5 pb-10">
+          <div className="h-4 w-32 animate-pulse rounded bg-white/10" />
+          <div className="h-4 w-full animate-pulse rounded bg-white/[0.06]" />
+          <div className="h-4 w-5/6 animate-pulse rounded bg-white/[0.06]" />
+          <div className="h-4 w-4/5 animate-pulse rounded bg-white/[0.06]" />
+        </div>
       </div>
     );
   }
 
   if (error || !transcript) {
     return (
-      <div className="py-8 text-sm text-[#9AA3B5]">
+      <div key="transcript-error" className="min-h-[240px] py-8 text-sm text-[#9AA3B5]">
         {error || '暂未找到对齐文字稿。'}
       </div>
     );
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div key="transcript-ready" className="relative flex min-h-0 flex-1 flex-col">
       {/* 极轻通透工具行：盲听态下柔和淡暗，悬停或输入时复明 */}
       <div
         className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:backdrop-blur-none ${
@@ -300,4 +306,4 @@ export function TranscriptView({
       </div>
     </div>
   );
-}
+});

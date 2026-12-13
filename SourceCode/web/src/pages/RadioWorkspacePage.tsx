@@ -1,5 +1,5 @@
 import { ArrowSquareOut, Crosshair, Info, MusicNotes, Waveform } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AboutModal } from '../components/AboutModal';
 import { AudioControls } from '../components/AudioControls';
@@ -24,7 +24,14 @@ import {
   formatTime,
   resolveMediaUrl,
 } from '../lib/media';
-import type { EpisodeItem, TranscriptData } from '../types/podcast';
+import type { ActiveTranscriptPosition, EpisodeItem, TranscriptData } from '../types/podcast';
+
+const EMPTY_ACTIVE_POS: ActiveTranscriptPosition = {
+  chapterId: null,
+  paragraphId: null,
+  sentenceId: null,
+  wordIndex: -1,
+};
 
 interface RadioWorkspacePageProps {
   openAboutOnMount?: boolean;
@@ -47,6 +54,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
     playEpisode,
     selectEpisode,
     loadEpisodeOnly,
+    warmUpCurrentTrack,
     switchTrackMode,
     togglePlay,
     seekDelta,
@@ -59,6 +67,20 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   const [musicContentView, setMusicContentView] = useState<'lyrics' | 'transcript'>('lyrics');
   const [followLyrics, setFollowLyrics] = useState(true);
   const [coverPalette, setCoverPalette] = useState<CoverPalette>(DEFAULT_STUDY_PALETTE);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    setIsDesktop(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const beamFocusRef = useRef<BeamFocusState>({ xNorm: 0.45, yNorm: 0.35, pinned: false });
@@ -158,6 +180,10 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
   }, [activeEpisode?.slug, activeEpisode?.transcriptUrl]);
 
   useEffect(() => {
+    if (activeEpisode?.coverPalette) {
+      setCoverPalette(activeEpisode.coverPalette);
+      return;
+    }
     let cancelled = false;
     const url = activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined;
     extractCoverPalette(url).then((palette) => {
@@ -168,7 +194,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
     return () => {
       cancelled = true;
     };
-  }, [activeEpisode?.coverUrl]);
+  }, [activeEpisode?.coverUrl, activeEpisode?.coverPalette]);
 
   const isThisEpisodePlayingObj = Boolean(
     activeEpisode && currentEpisode?.slug === activeEpisode.slug
@@ -184,10 +210,41 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
     }
   }, [isMusicMode, activeEpisode?.slug]);
 
-  const activePos = useMemo(
-    () => findActivePosition(transcript, isThisEpisodePlayingObj && !isMusicMode ? currentTime : 0),
-    [transcript, isThisEpisodePlayingObj, isMusicMode, currentTime]
-  );
+  const activePosRef = useRef<ActiveTranscriptPosition>(EMPTY_ACTIVE_POS);
+  const activePos = useMemo(() => {
+    const next = findActivePosition(
+      transcript,
+      isThisEpisodePlayingObj && !isMusicMode ? currentTime : 0
+    );
+    const prev = activePosRef.current;
+    if (
+      prev.chapterId === next.chapterId &&
+      prev.paragraphId === next.paragraphId &&
+      prev.sentenceId === next.sentenceId &&
+      prev.wordIndex === next.wordIndex
+    ) {
+      return prev;
+    }
+    activePosRef.current = next;
+    return next;
+  }, [transcript, isThisEpisodePlayingObj, isMusicMode, currentTime]);
+
+  // 首屏及文稿稳定 2 秒后静默预热当前音轨元数据与连接，兼顾首屏 0 阻塞与点播秒出声
+  useEffect(() => {
+    if (!activeEpisode || !transcript || transcriptLoading || isPlaying) return;
+    if (currentEpisode?.slug !== activeEpisode.slug) return;
+    const timer = window.setTimeout(() => {
+      warmUpCurrentTrack();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeEpisode?.slug,
+    currentEpisode?.slug,
+    transcript,
+    transcriptLoading,
+    isPlaying,
+    warmUpCurrentTrack,
+  ]);
 
   // 电台快捷键：仅主动按空格或方向键切句时才触发播放
   useEffect(() => {
@@ -247,21 +304,59 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
     activePos.sentenceId,
   ]);
 
-  const handleSelectColumn = (colId: string | null) => {
-    setSelectedColumnId(colId);
-    navigate(colId ? `/column/${colId}` : '/');
-  };
+  const handleSelectColumn = useCallback(
+    (colId: string | null) => {
+      setSelectedColumnId(colId);
+      navigate(colId ? `/column/${colId}` : '/');
+    },
+    [navigate]
+  );
 
   // 点击列表或抽屉切集时静默切换、暂停原声，绝不自动播放
-  const handleSelectEpisode = (ep: EpisodeItem) => {
-    setDrawerOpen(false);
-    if (currentEpisode?.slug !== ep.slug) {
-      selectEpisode(ep);
+  const handleSelectEpisode = useCallback(
+    (ep: EpisodeItem) => {
+      setDrawerOpen(false);
+      if (currentEpisode?.slug !== ep.slug) {
+        selectEpisode(ep);
+      }
+      if (paramSlug !== ep.slug) {
+        navigate(`/episode/${ep.slug}`);
+      }
+    },
+    [currentEpisode?.slug, paramSlug, selectEpisode, navigate]
+  );
+
+  const handleSeekSentence = useCallback(
+    (time: number) => {
+      if (activeEpisode) {
+        playEpisode(activeEpisode, time);
+      }
+    },
+    [activeEpisode, playEpisode]
+  );
+
+  const handleBackToNarration = useCallback(() => {
+    if (activeEpisode) {
+      switchTrackMode('narration', { episode: activeEpisode });
     }
-    if (paramSlug !== ep.slug) {
-      navigate(`/episode/${ep.slug}`);
-    }
-  };
+  }, [activeEpisode, switchTrackMode]);
+
+  const handleToggleLamp = useCallback(() => {
+    setLampOn((prev) => !prev);
+  }, []);
+
+  const handleOpenDrawer = useCallback(() => {
+    setDrawerOpen(true);
+  }, []);
+
+  const handleOpenAbout = useCallback(() => {
+    setAboutOpen(true);
+  }, []);
+
+  const activeCoverUrl = useMemo(
+    () => (activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined),
+    [activeEpisode?.coverUrl]
+  );
 
   const listPanel = catalog ? (
     <EpisodeListPanel
@@ -286,8 +381,8 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
         columns={catalog?.columns}
         episodeCount={catalog?.episodes.length || 0}
         isPlaying={isPlaying}
-        onOpenDrawer={() => setDrawerOpen(true)}
-        onOpenAbout={() => setAboutOpen(true)}
+        onOpenDrawer={handleOpenDrawer}
+        onOpenAbout={handleOpenAbout}
       />
 
       {catalogLoading ? (
@@ -308,67 +403,69 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
         </div>
       ) : (
         <>
-          {/* 桌面端左侧通栏：深夜书房炭墨底色与哑光微粒，盲听态柔和退暗，悬停复明 */}
-          <aside
-            className={`relative hidden lg:flex lg:w-[324px] xl:w-[356px] shrink-0 flex-col border-r border-[#FFF8EE]/[0.07] bg-[#141313]/90 transition-opacity duration-500 ${
-              lampOn ? 'opacity-100' : 'opacity-30 hover:opacity-100 focus-within:opacity-100'
-            }`}
-          >
-            <div
-              aria-hidden="true"
-              className="study-grain pointer-events-none absolute inset-0 z-0 opacity-[0.025]"
-            />
+          {/* 桌面端左侧通栏：仅在 >=1024px 视口挂载，避免移动端首屏拉取隐藏列表封面 */}
+          {isDesktop && (
+            <aside
+              className={`relative hidden lg:flex lg:w-[324px] xl:w-[356px] shrink-0 flex-col border-r border-[#FFF8EE]/[0.07] bg-[#141313]/90 transition-opacity duration-500 ${
+                lampOn ? 'opacity-100' : 'opacity-30 hover:opacity-100 focus-within:opacity-100'
+              }`}
+            >
+              <div
+                aria-hidden="true"
+                className="study-grain pointer-events-none absolute inset-0 z-0 opacity-[0.025]"
+              />
 
-            <div className="relative z-10 shrink-0 border-b border-[#FFF8EE]/[0.07] px-6 pt-7 pb-6">
-              <Link
-                to="/"
-                className="inline-block transition-opacity hover:opacity-90"
-                aria-label={catalog.site.title || 'Being 声场'}
-              >
-                <BrandLogo
-                  size="lg"
-                  title={catalog.site.title || 'Being 声场'}
-                  subtitle="BEING SOUNDFIELD"
-                />
-              </Link>
-            </div>
-
-            <div className="relative z-10 min-h-0 flex-1">{listPanel}</div>
-
-            <div className="relative z-10 flex shrink-0 items-center justify-between border-t border-[#FFF8EE]/[0.07] px-6 py-4">
-              <span
-                className={`inline-flex items-center gap-2 font-mono-tabular text-[11px] font-medium tracking-[0.18em] ${
-                  isPlaying ? 'text-white' : 'text-[#7B818E]'
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isPlaying
-                      ? 'animate-pulse bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]'
-                      : 'bg-[#4C525F]'
-                  }`}
-                />
-                <span>
-                  {isPlaying
-                    ? ENABLE_COMPANION_MUSIC && trackMode === 'music'
-                      ? 'ON AIR · MUSIC'
-                      : 'ON AIR'
-                    : 'STANDBY'}
-                </span>
-              </span>
-
-              <div className="flex items-center gap-3 text-xs text-[#9AA3B5]">
-                <button
-                  type="button"
-                  onClick={() => setAboutOpen(true)}
-                  className="inline-flex items-center gap-1 transition-colors hover:text-white"
+              <div className="relative z-10 shrink-0 border-b border-[#FFF8EE]/[0.07] px-6 pt-7 pb-6">
+                <Link
+                  to="/"
+                  className="inline-block transition-opacity hover:opacity-90"
+                  aria-label={catalog.site.title || 'Being 声场'}
                 >
-                  <Info size={13} weight="bold" />
-                  <span>关于</span>
-                </button>
+                  <BrandLogo
+                    size="lg"
+                    title={catalog.site.title || 'Being 声场'}
+                    subtitle="BEING SOUNDFIELD"
+                  />
+                </Link>
               </div>
-            </div>
-          </aside>
+
+              <div className="relative z-10 min-h-0 flex-1">{listPanel}</div>
+
+              <div className="relative z-10 flex shrink-0 items-center justify-between border-t border-[#FFF8EE]/[0.07] px-6 py-4">
+                <span
+                  className={`inline-flex items-center gap-2 font-mono-tabular text-[11px] font-medium tracking-[0.18em] ${
+                    isPlaying ? 'text-white' : 'text-[#7B818E]'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isPlaying
+                        ? 'animate-pulse bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]'
+                        : 'bg-[#4C525F]'
+                    }`}
+                  />
+                  <span>
+                    {isPlaying
+                      ? ENABLE_COMPANION_MUSIC && trackMode === 'music'
+                        ? 'ON AIR · MUSIC'
+                        : 'ON AIR'
+                      : 'STANDBY'}
+                  </span>
+                </span>
+
+                <div className="flex items-center gap-3 text-xs text-[#9AA3B5]">
+                  <button
+                    type="button"
+                    onClick={() => setAboutOpen(true)}
+                    className="inline-flex items-center gap-1 transition-colors hover:text-white"
+                  >
+                    <Info size={13} weight="bold" />
+                    <span>关于</span>
+                  </button>
+                </div>
+              </div>
+            </aside>
+          )}
 
           {/* 右侧无框通透深夜书房主空间：纵深底色 + 哑光微粒 + 封面环境光晕 + 声学微结构 + 丁达尔光柱 + 物理弹簧拉绳 */}
           <main
@@ -394,11 +491,10 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
               isPlaying={isPlaying}
               stageRef={stageRef}
               beamFocusRef={beamFocusRef}
-              coverUrl={
-                activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined
-              }
+              coverUrl={activeCoverUrl}
+              coverPalette={coverPalette}
               analyserRef={analyserRef}
-              onToggleLamp={() => setLampOn((prev) => !prev)}
+              onToggleLamp={handleToggleLamp}
             />
 
             {!activeEpisode ? (
@@ -433,10 +529,14 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                             : 'border-white/10'
                         }`}
                       >
-                        {activeEpisode.coverUrl ? (
+                        {activeCoverUrl ? (
                           <img
-                            src={resolveMediaUrl(activeEpisode.coverUrl)}
+                            src={activeCoverUrl}
                             alt={activeEpisode.title}
+                            width={96}
+                            height={96}
+                            decoding="async"
+                            fetchPriority="high"
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -448,33 +548,33 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] text-[#7B818E]">
+                      <div className="flex flex-wrap items-center gap-x-1 gap-y-1 font-mono-tabular text-[10.5px] leading-4 text-[#7B818E] sm:gap-2 sm:text-[11px]">
                         <span className="font-semibold text-[#F5F6F8]">
                           {formatEpisodeNumber(activeEpisode.episodeNumber)}
                         </span>
                         {activeColumnMeta && (
-                          <>
+                          <span className="inline-flex items-center gap-1 sm:gap-2">
                             <span>·</span>
                             <span className="font-sans text-[#C9CDD6]">{activeColumnMeta.name}</span>
-                          </>
+                          </span>
                         )}
                         <span>·</span>
                         <span>{activeEpisode.publishedAt}</span>
                         <span>·</span>
                         <span>{formatTime(activeEpisode.durationSec)}</span>
                         {activeEpisode.feishuUrl && (
-                          <>
+                          <span className="inline-flex items-center gap-1 sm:gap-2">
                             <span>·</span>
                             <a
                               href={activeEpisode.feishuUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-sans text-[#C9CDD6] transition-colors hover:text-white"
+                              className="inline-flex items-center gap-0.5 font-sans text-[#C9CDD6] transition-colors hover:text-white sm:gap-1"
                             >
                               <span>飞书原文</span>
                               <ArrowSquareOut size={12} />
                             </a>
-                          </>
+                          </span>
                         )}
                       </div>
 
@@ -579,25 +679,18 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                           hasAudio={hasPlayableMusic}
                           lampOn={lampOn}
                           onFollowingChange={setFollowLyrics}
-                          onBackToNarration={() =>
-                            switchTrackMode('narration', { episode: activeEpisode })
-                          }
+                          onBackToNarration={handleBackToNarration}
                         />
                       ) : (
                         <TranscriptView
                           transcript={transcript}
                           loading={transcriptLoading}
                           error={transcriptError}
-                          activePos={{
-                            chapterId: null,
-                            paragraphId: null,
-                            sentenceId: null,
-                            wordIndex: -1,
-                          }}
+                          activePos={EMPTY_ACTIVE_POS}
                           isPlayingThisEpisode={false}
                           lampOn={lampOn}
                           scrollContainerRef={transcriptScrollRef}
-                          onSeekSentence={(time) => playEpisode(activeEpisode, time)}
+                          onSeekSentence={handleSeekSentence}
                         />
                       )}
                     </div>
@@ -610,7 +703,7 @@ export function RadioWorkspacePage({ openAboutOnMount = false }: RadioWorkspaceP
                       isPlayingThisEpisode={isThisEpisodePlayingObj && isPlaying}
                       lampOn={lampOn}
                       scrollContainerRef={transcriptScrollRef}
-                      onSeekSentence={(time) => playEpisode(activeEpisode, time)}
+                      onSeekSentence={handleSeekSentence}
                     />
                   )}
                 </section>

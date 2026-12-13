@@ -1,4 +1,5 @@
 import { Info, Playlist } from '@phosphor-icons/react';
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import type { Column, SiteConfig } from '../types/podcast';
 import { BrandLogo } from './BrandLogo';
@@ -12,7 +13,7 @@ interface HeaderProps {
   onOpenAbout?: () => void;
 }
 
-export function Header({
+export const Header = memo(function Header({
   site,
   episodeCount = 0,
   isPlaying = false,
@@ -79,4 +80,4 @@ export function Header({
       </div>
     </header>
   );
-}
+});

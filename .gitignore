@@ -3,8 +3,10 @@ SourceCode/web/node_modules/
 SourceCode/pipeline/node_modules/
 SourceCode/web/dist/
 SourceCode/web/public/data/
+SourceCode/web/public/fonts/
 SourceCode/web/public/media/
 SourceCode/web/public/rss.xml
+SourceCode/config/fonts/*.ttf
 SourceCode/episodes/*/tts/*.wav
 SourceCode/episodes/*/source/.feishu-pull-*
 .env

@@ -10,6 +10,7 @@ import {
   Waveform,
 } from '@phosphor-icons/react';
 import type React from 'react';
+import { useRef, useState } from 'react';
 import { ENABLE_COMPANION_MUSIC, PLAYBACK_RATES, usePlayer } from '../context/PlayerContext';
 import { formatTime } from '../lib/media';
 import type { Chapter, EpisodeItem } from '../types/podcast';
@@ -52,12 +53,16 @@ export function AudioControls({
     toggleMute,
   } = usePlayer();
 
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const isScrubbingRef = useRef(false);
+
   const isThisEpisode = currentEpisode?.slug === episode.slug;
   const isMusicMode = ENABLE_COMPANION_MUSIC && isThisEpisode && trackMode === 'music';
   const hasPlayableMusic = Boolean(episode.themeSong?.audioUrl);
   const musicUnavailable = isMusicMode && !hasPlayableMusic;
 
-  const displayTime = isThisEpisode && !musicUnavailable ? currentTime : 0;
+  const baseTime = isThisEpisode && !musicUnavailable ? currentTime : 0;
+  const displayTime = scrubTime !== null && !musicUnavailable ? scrubTime : baseTime;
   const primaryPlayLabel = isThisEpisode && isPlaying && !musicUnavailable
     ? '暂停'
     : isThisEpisode && displayTime > 0
@@ -90,6 +95,16 @@ export function AudioControls({
     }
   };
 
+  const commitScrub = (explicitVal?: number) => {
+    if (!isScrubbingRef.current && scrubTime === null) return;
+    const target = explicitVal ?? scrubTime;
+    isScrubbingRef.current = false;
+    setScrubTime(null);
+    if (typeof target === 'number' && Number.isFinite(target)) {
+      handleSeek(target);
+    }
+  };
+
   return (
     <>
       {/* 动效随朗读 / 音乐声道切换，盲听态保持完整亮度 */}
@@ -107,7 +122,7 @@ export function AudioControls({
       {/* 盲听态下控件柔和退暗，悬停或聚焦立即恢复 */}
       <section
         aria-label="播放器控件"
-        className="sticky bottom-0 z-[25] order-last -mr-9 shrink-0 border-t border-white/10 bg-[#141313]/90 backdrop-blur-md sm:-mr-6 lg:static lg:order-none lg:mr-0 lg:border-0 lg:bg-transparent lg:backdrop-blur-none"
+        className="sticky bottom-0 z-[25] order-last -mr-9 shrink-0 border-t border-white/10 bg-[#141313]/95 sm:-mr-6 lg:static lg:order-none lg:mr-0 lg:border-0 lg:bg-transparent"
       >
         <div
           className={`mx-auto w-full max-w-4xl space-y-1.5 px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-opacity duration-500 sm:px-9 lg:space-y-3 lg:px-12 lg:pt-3 lg:pb-4 ${
@@ -145,7 +160,24 @@ export function AudioControls({
                 step={0.1}
                 disabled={musicUnavailable}
                 value={Math.min(displayTime, total || 1)}
-                onChange={(e) => handleSeek(Number(e.target.value))}
+                onPointerDown={() => {
+                  isScrubbingRef.current = true;
+                }}
+                onTouchStart={() => {
+                  isScrubbingRef.current = true;
+                }}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (isScrubbingRef.current) {
+                    setScrubTime(val);
+                  } else {
+                    handleSeek(val);
+                  }
+                }}
+                onPointerUp={(e) => commitScrub(Number((e.currentTarget as HTMLInputElement).value))}
+                onTouchEnd={(e) => commitScrub(Number((e.currentTarget as HTMLInputElement).value))}
+                onPointerCancel={() => commitScrub()}
+                onBlur={() => commitScrub()}
                 aria-label="拖动音频进度"
                 className={`absolute inset-0 h-full w-full opacity-0 ${
                   musicUnavailable ? 'cursor-not-allowed' : 'cursor-pointer'

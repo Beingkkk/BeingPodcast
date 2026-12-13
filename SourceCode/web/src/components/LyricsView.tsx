@@ -1,5 +1,5 @@
 import { MusicNotes, Waveform } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { ThemeSongInfo } from '../types/podcast';
 
 interface LyricsViewProps {
@@ -72,7 +72,7 @@ function parseLyricSections(rawLyrics: string): LyricSection[] {
   return sections;
 }
 
-export function LyricsView({
+export const LyricsView = memo(function LyricsView({
   title,
   lyrics,
   lyricTimings,
@@ -205,4 +205,4 @@ export function LyricsView({
       </div>
     </div>
   );
-}
+});

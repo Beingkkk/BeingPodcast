@@ -1,4 +1,5 @@
 import { Play, Waveform } from '@phosphor-icons/react';
+import { memo } from 'react';
 import { formatEpisodeNumber, formatTime, resolveMediaUrl } from '../lib/media';
 import type { Column, EpisodeItem } from '../types/podcast';
 
@@ -15,7 +16,7 @@ interface EpisodeListPanelProps {
   onSelectEpisode: (episode: EpisodeItem) => void;
 }
 
-export function EpisodeListPanel({
+export const EpisodeListPanel = memo(function EpisodeListPanel({
   columns,
   episodes,
   allEpisodeCount,
@@ -122,6 +123,10 @@ export function EpisodeListPanel({
                     <img
                       src={resolveMediaUrl(ep.coverUrl)}
                       alt={ep.title}
+                      width={48}
+                      height={48}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
                     />
                   ) : (
@@ -173,4 +178,4 @@ export function EpisodeListPanel({
       </div>
     </div>
   );
-}
+});

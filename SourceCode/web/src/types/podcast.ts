@@ -45,6 +45,10 @@ export interface EpisodeItem {
   audioBytes?: number;
   audioUrl: string;
   coverUrl: string;
+  coverPalette?: {
+    primary: [number, number, number];
+    secondary: [number, number, number];
+  };
   transcriptUrl: string;
   themeSong?: ThemeSongInfo;
 }
