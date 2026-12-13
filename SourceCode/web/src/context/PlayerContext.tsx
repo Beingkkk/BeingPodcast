@@ -14,6 +14,14 @@ interface SavedTrackPositions {
 interface SwitchTrackOptions {
   episode?: EpisodeItem;
   autoplay?: boolean;
+  albumQueue?: EpisodeItem[];
+  albumSession?: boolean;
+}
+
+interface PlayAlbumOptions {
+  queue?: EpisodeItem[];
+  resetPosition?: boolean;
+  seekTo?: number;
 }
 
 interface PlayerContextValue {
@@ -28,12 +36,21 @@ interface PlayerContextValue {
   playbackRate: number;
   volume: number;
   isMuted: boolean;
-  analyserRef: React.RefObject<AnalyserNode | null>;
+  albumQueue: EpisodeItem[];
+  isAlbumSession: boolean;
+  hasPrevAlbumTrack: boolean;
+  hasNextAlbumTrack: boolean;
   playEpisode: (episode: EpisodeItem, seekTo?: number) => void;
   selectEpisode: (episode: EpisodeItem) => void;
   loadEpisodeOnly: (episode: EpisodeItem) => void;
   warmUpCurrentTrack: () => void;
   switchTrackMode: (mode: TrackMode, options?: SwitchTrackOptions) => void;
+  playAlbumTrack: (episode: EpisodeItem, options?: PlayAlbumOptions) => void;
+  playAlbumFromStart: (queue: EpisodeItem[]) => void;
+  playNextAlbumTrack: () => void;
+  playPrevAlbumTrack: () => void;
+  setAlbumQueue: (queue: EpisodeItem[]) => void;
+  dismissAlbumSession: () => void;
   toggleMusicLoop: () => void;
   togglePlay: () => void;
   pause: () => void;
@@ -47,12 +64,13 @@ interface PlayerContextValue {
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
+function filterPlayableSongs(episodes: EpisodeItem[]): EpisodeItem[] {
+  return episodes.filter((ep) => Boolean(ep.themeSong?.audioUrl));
+}
+
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
 
   const [currentEpisode, setCurrentEpisode] = useState<EpisodeItem | null>(null);
   const [trackMode, setTrackModeState] = useState<TrackMode>('narration');
@@ -65,13 +83,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [playbackRate, setPlaybackRateState] = useState(1);
   const [volume, setVolumeState] = useState(0.95);
   const [isMuted, setIsMuted] = useState(false);
+  const [albumQueue, setAlbumQueueState] = useState<EpisodeItem[]>([]);
+  const [isAlbumSession, setIsAlbumSession] = useState(false);
 
   const currentEpisodeRef = useRef<EpisodeItem | null>(null);
   const trackModeRef = useRef<TrackMode>('narration');
   const playbackRateRef = useRef(1);
   const isMusicLoopRef = useRef(false);
+  const albumQueueRef = useRef<EpisodeItem[]>([]);
+  const isAlbumSessionRef = useRef(false);
   const savedPositionsRef = useRef<Record<string, SavedTrackPositions>>({});
   const lastCommittedTimeMsRef = useRef(0);
+  const loadTrackSourceRef = useRef<
+    (episode: EpisodeItem, mode: TrackMode, autoplay: boolean, seekTo?: number) => void
+  >(() => {});
 
   const getSavedPos = (slug: string, mode: TrackMode): number =>
     savedPositionsRef.current[slug]?.[mode] ?? 0;
@@ -85,7 +110,110 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  // Initialize hidden <audio> element once with CORS support for Web Audio analyser
+  const syncMediaSession = useCallback((ep: EpisodeItem, mode: TrackMode = 'narration') => {
+    if (!('mediaSession' in navigator)) return;
+    const isMusic = mode === 'music';
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: isMusic ? ep.themeSong?.title || ep.title : ep.title,
+      artist: 'Being',
+      album: isMusic ? 'Being 的世界 · 原声' : 'Being 的世界',
+      artwork: ep.coverUrl ? [{ src: resolveMediaUrl(ep.coverUrl) }] : [],
+    });
+  }, []);
+
+  const loadTrackSource = useCallback(
+    (episode: EpisodeItem, mode: TrackMode, autoplay: boolean, seekTo?: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      const prevSlug = currentEpisodeRef.current?.slug;
+      const prevMode = trackModeRef.current;
+      const hasLoadedSrc = Boolean(audio.getAttribute('src'));
+      const isSameSource = prevSlug === episode.slug && prevMode === mode && hasLoadedSrc;
+
+      currentEpisodeRef.current = episode;
+      trackModeRef.current = mode;
+      setCurrentEpisode(episode);
+      setTrackModeState(mode);
+      setAudioError(null);
+
+      const rawUrl = mode === 'music' ? episode.themeSong?.audioUrl || '' : episode.audioUrl;
+      const fallbackDuration =
+        mode === 'music' ? episode.themeSong?.durationSec || 0 : episode.durationSec || 0;
+
+      if (!rawUrl) {
+        audio.pause();
+        audio.loop = false;
+        audio.removeAttribute('src');
+        pendingSeekRef.current = null;
+        setIsPlaying(false);
+        setIsLoadingAudio(false);
+        setDuration(0);
+        setCurrentTime(0);
+        syncMediaSession(episode, mode);
+        return;
+      }
+
+      if (!isSameSource) {
+        const targetSeek = seekTo ?? getSavedPos(episode.slug, mode);
+        setDuration(fallbackDuration);
+        setCurrentTime(targetSeek);
+        pendingSeekRef.current = targetSeek > 0 ? targetSeek : null;
+
+        if (autoplay) {
+          setIsLoadingAudio(audio.readyState < 3);
+          audio.preload = 'auto';
+          audio.src = resolveMediaUrl(rawUrl);
+          audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
+          audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
+          audio.load();
+        } else {
+          setIsLoadingAudio(false);
+          if (hasLoadedSrc) {
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+          }
+          audio.preload = 'none';
+          audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
+          audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
+        }
+        syncMediaSession(episode, mode);
+      } else {
+        audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
+        audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
+        if (typeof seekTo === 'number') {
+          const limit =
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : fallbackDuration;
+          const clamped = Math.max(0, Math.min(seekTo, limit || seekTo));
+          if (audio.readyState >= 1) {
+            pendingSeekRef.current = null;
+            audio.currentTime = clamped;
+          } else {
+            pendingSeekRef.current = clamped;
+          }
+          setCurrentTime(clamped);
+          saveTrackPos(episode.slug, mode, clamped);
+        }
+      }
+
+      if (autoplay) {
+        audio.preload = 'auto';
+        audio.play().catch(() => {
+          setIsPlaying(false);
+        });
+      }
+    },
+    [syncMediaSession]
+  );
+
+  useEffect(() => {
+    loadTrackSourceRef.current = loadTrackSource;
+  }, [loadTrackSource]);
+
+  // Initialize hidden <audio> element once
   useEffect(() => {
     const audio = new Audio();
     audio.crossOrigin = 'anonymous';
@@ -130,12 +258,31 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
     };
     const onEnded = () => {
+      const finishedEp = currentEpisodeRef.current;
+      if (finishedEp) {
+        saveTrackPos(finishedEp.slug, trackModeRef.current, 0);
+      }
+
+      // 全辑 EP 连播态下，未开单曲循环时自动顺延播放下一首原声曲
+      if (
+        trackModeRef.current === 'music' &&
+        !isMusicLoopRef.current &&
+        isAlbumSessionRef.current &&
+        finishedEp
+      ) {
+        const playable = filterPlayableSongs(albumQueueRef.current);
+        const curIdx = playable.findIndex((item) => item.slug === finishedEp.slug);
+        if (curIdx >= 0 && curIdx < playable.length - 1) {
+          const nextEp = playable[curIdx + 1];
+          saveTrackPos(nextEp.slug, 'music', 0);
+          loadTrackSourceRef.current(nextEp, 'music', true, 0);
+          return;
+        }
+      }
+
       setIsPlaying(false);
       setIsLoadingAudio(false);
       setCurrentTime(audio.duration || 0);
-      if (currentEpisodeRef.current) {
-        saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, 0);
-      }
     };
     const onWaiting = () => {
       if (!audio.paused && Boolean(audio.getAttribute('src'))) {
@@ -213,17 +360,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('error', onError);
-
-      sourceNodeRef.current = null;
-      analyserRef.current = null;
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
     };
   }, []);
 
-  // 播放态按 ~12Hz 节流提交 currentTime，避免整棵 React 树 60fps 全量 diff
+  // 播放态按 ~12Hz 节流提交 currentTime，避免高频全树重渲染
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
@@ -238,134 +378,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying]);
 
-  const ensureAudioGraph = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    try {
-      if (!audioCtxRef.current) {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.82;
-        const source = ctx.createMediaElementSource(audio);
-        source.connect(analyser);
-        analyser.connect(ctx.destination);
-        audioCtxRef.current = ctx;
-        sourceNodeRef.current = source;
-        analyserRef.current = analyser;
-      }
-      if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
-      }
-    } catch {
-      // Fall back gracefully to native <audio> playback without Web Audio telemetry
-    }
+  const setAlbumQueue = useCallback((queue: EpisodeItem[]) => {
+    const playable = filterPlayableSongs(queue);
+    albumQueueRef.current = playable;
+    setAlbumQueueState(playable);
   }, []);
-
-  const syncMediaSession = useCallback((ep: EpisodeItem, mode: TrackMode = 'narration') => {
-    if (!('mediaSession' in navigator)) return;
-    const isMusic = mode === 'music';
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: isMusic ? ep.themeSong?.title || ep.title : ep.title,
-      artist: 'Being',
-      album: isMusic ? 'Being 声场 · 同情绪音乐' : 'Being 声场',
-      artwork: ep.coverUrl ? [{ src: resolveMediaUrl(ep.coverUrl) }] : [],
-    });
-  }, []);
-
-  const loadTrackSource = useCallback(
-    (episode: EpisodeItem, mode: TrackMode, autoplay: boolean, seekTo?: number) => {
-      const audio = audioRef.current;
-      if (!audio) return;
-
-      const prevSlug = currentEpisodeRef.current?.slug;
-      const prevMode = trackModeRef.current;
-      const hasLoadedSrc = Boolean(audio.getAttribute('src'));
-      const isSameSource = prevSlug === episode.slug && prevMode === mode && hasLoadedSrc;
-
-      currentEpisodeRef.current = episode;
-      trackModeRef.current = mode;
-      setCurrentEpisode(episode);
-      setTrackModeState(mode);
-      setAudioError(null);
-
-      const rawUrl = mode === 'music' ? episode.themeSong?.audioUrl || '' : episode.audioUrl;
-      const fallbackDuration =
-        mode === 'music' ? episode.themeSong?.durationSec || 0 : episode.durationSec || 0;
-
-      if (!rawUrl) {
-        audio.pause();
-        audio.loop = false;
-        audio.removeAttribute('src');
-        pendingSeekRef.current = null;
-        setIsPlaying(false);
-        setIsLoadingAudio(false);
-        setDuration(0);
-        setCurrentTime(0);
-        syncMediaSession(episode, mode);
-        return;
-      }
-
-      if (!isSameSource) {
-        const targetSeek = seekTo ?? getSavedPos(episode.slug, mode);
-        setDuration(fallbackDuration);
-        setCurrentTime(targetSeek);
-        pendingSeekRef.current = targetSeek > 0 ? targetSeek : null;
-
-        if (autoplay) {
-          setIsLoadingAudio(audio.readyState < 3);
-          audio.preload = 'auto';
-          audio.src = resolveMediaUrl(rawUrl);
-          audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
-          audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
-          audio.load();
-        } else {
-          // 仅选中/静默切集时不发起音频网络请求，释放可能存在的前一条音轨连接
-          setIsLoadingAudio(false);
-          if (hasLoadedSrc) {
-            audio.pause();
-            audio.removeAttribute('src');
-            audio.load();
-          }
-          audio.preload = 'none';
-          audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
-          audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
-        }
-        syncMediaSession(episode, mode);
-      } else {
-        audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
-        audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
-        if (typeof seekTo === 'number') {
-          const limit =
-            Number.isFinite(audio.duration) && audio.duration > 0
-              ? audio.duration
-              : fallbackDuration;
-          const clamped = Math.max(0, Math.min(seekTo, limit || seekTo));
-          if (audio.readyState >= 1) {
-            pendingSeekRef.current = null;
-            audio.currentTime = clamped;
-          } else {
-            pendingSeekRef.current = clamped;
-          }
-          setCurrentTime(clamped);
-          saveTrackPos(episode.slug, mode, clamped);
-        }
-      }
-
-      if (autoplay) {
-        audio.preload = 'auto';
-        ensureAudioGraph();
-        audio.play().catch(() => {
-          setIsPlaying(false);
-        });
-      }
-    },
-    [syncMediaSession, ensureAudioGraph]
-  );
 
   const playEpisode = useCallback(
     (episode: EpisodeItem, seekTo?: number) => {
@@ -378,12 +395,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       ) {
         saveTrackPos(prevEp.slug, trackModeRef.current, audio.currentTime);
       }
+      isAlbumSessionRef.current = false;
+      setIsAlbumSession(false);
       loadTrackSource(episode, 'narration', true, seekTo);
     },
     [loadTrackSource]
   );
 
-  // 静默切换单集：保存原进度、暂停原声、切回默认朗读态并归零，绝不自动调用 play()
+  // 静默切换篇章：保存原进度、暂停原声、切回默认朗读态并归零，绝不自动调用 play()
   const selectEpisode = useCallback(
     (episode: EpisodeItem) => {
       if (currentEpisodeRef.current?.slug === episode.slug && trackModeRef.current === 'narration') {
@@ -399,6 +418,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       isMusicLoopRef.current = false;
       setIsMusicLoop(false);
+      isAlbumSessionRef.current = false;
+      setIsAlbumSession(false);
       setIsPlaying(false);
       saveTrackPos(episode.slug, 'narration', 0);
       loadTrackSource(episode, 'narration', false, 0);
@@ -414,7 +435,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [loadTrackSource]
   );
 
-  // 首屏稳定后静默预热当前音轨元数据与连接，兼顾首屏 0 阻塞与点播快速出声
   const warmUpCurrentTrack = useCallback(() => {
     const audio = audioRef.current;
     const ep = currentEpisodeRef.current;
@@ -433,6 +453,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const targetEpisode = options?.episode || currentEpisodeRef.current;
       if (!targetEpisode) return;
 
+      if (options?.albumQueue) {
+        setAlbumQueue(options.albumQueue);
+      }
+      if (typeof options?.albumSession === 'boolean') {
+        isAlbumSessionRef.current = options.albumSession;
+        setIsAlbumSession(options.albumSession);
+      } else if (targetMode === 'narration') {
+        isAlbumSessionRef.current = false;
+        setIsAlbumSession(false);
+      }
+
       const audio = audioRef.current;
       const prevEp = currentEpisodeRef.current;
       const prevMode = trackModeRef.current;
@@ -446,7 +477,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (prevEp?.slug === targetEpisode.slug && prevMode === targetMode) {
         if (options?.autoplay) {
           if (hasPrevSrc && audio?.paused) {
-            ensureAudioGraph();
             audio.play().catch(() => setIsPlaying(false));
           } else if (!hasPrevSrc) {
             const restoredPos = getSavedPos(targetEpisode.slug, targetMode);
@@ -473,8 +503,119 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       loadTrackSource(targetEpisode, targetMode, shouldPlay, restoredPos);
     },
-    [loadTrackSource, ensureAudioGraph]
+    [loadTrackSource, setAlbumQueue]
   );
+
+  const playAlbumTrack = useCallback(
+    (episode: EpisodeItem, options?: PlayAlbumOptions) => {
+      if (!episode.themeSong?.audioUrl) return;
+      if (options?.queue) {
+        setAlbumQueue(options.queue);
+      }
+      isAlbumSessionRef.current = true;
+      setIsAlbumSession(true);
+
+      const audio = audioRef.current;
+      const prevEp = currentEpisodeRef.current;
+      const hasPrevSrc = Boolean(audio?.getAttribute('src'));
+      if (prevEp && audio && hasPrevSrc) {
+        saveTrackPos(prevEp.slug, trackModeRef.current, audio.currentTime);
+      }
+
+      if (
+        prevEp?.slug === episode.slug &&
+        trackModeRef.current === 'music' &&
+        !options?.resetPosition &&
+        typeof options?.seekTo !== 'number'
+      ) {
+        if (hasPrevSrc && audio && !audio.paused) {
+          audio.pause();
+          return;
+        }
+        if (hasPrevSrc && audio?.paused) {
+          audio.play().catch(() => setIsPlaying(false));
+          return;
+        }
+      }
+
+      const targetPos =
+        typeof options?.seekTo === 'number'
+          ? options.seekTo
+          : options?.resetPosition
+            ? 0
+            : getSavedPos(episode.slug, 'music');
+      if (options?.resetPosition || typeof options?.seekTo === 'number') {
+        saveTrackPos(episode.slug, 'music', targetPos);
+      }
+      loadTrackSource(episode, 'music', true, targetPos);
+    },
+    [loadTrackSource, setAlbumQueue]
+  );
+
+  const playAlbumFromStart = useCallback(
+    (queue: EpisodeItem[]) => {
+      const playable = filterPlayableSongs(queue);
+      if (playable.length === 0) return;
+      setAlbumQueue(playable);
+      isAlbumSessionRef.current = true;
+      setIsAlbumSession(true);
+
+      const current = currentEpisodeRef.current;
+      if (
+        current &&
+        trackModeRef.current === 'music' &&
+        playable.some((item) => item.slug === current.slug)
+      ) {
+        const audio = audioRef.current;
+        if (audio?.getAttribute('src')) {
+          if (audio.paused) {
+            audio.play().catch(() => setIsPlaying(false));
+          } else {
+            audio.pause();
+          }
+          return;
+        }
+      }
+
+      const first = playable[0];
+      saveTrackPos(first.slug, 'music', 0);
+      loadTrackSource(first, 'music', true, 0);
+    },
+    [loadTrackSource, setAlbumQueue]
+  );
+
+  const playStepAlbumTrack = useCallback(
+    (step: 1 | -1) => {
+      const playable = filterPlayableSongs(albumQueueRef.current);
+      if (playable.length === 0) return;
+      const current = currentEpisodeRef.current;
+      const curIdx = current ? playable.findIndex((item) => item.slug === current.slug) : -1;
+      const nextIdx =
+        curIdx === -1
+          ? 0
+          : Math.max(0, Math.min(playable.length - 1, curIdx + step));
+      const target = playable[nextIdx];
+      if (!target || (current?.slug === target.slug && trackModeRef.current === 'music')) return;
+      if (current && audioRef.current?.getAttribute('src')) {
+        saveTrackPos(current.slug, trackModeRef.current, audioRef.current.currentTime);
+      }
+      isAlbumSessionRef.current = true;
+      setIsAlbumSession(true);
+      saveTrackPos(target.slug, 'music', 0);
+      loadTrackSource(target, 'music', true, 0);
+    },
+    [loadTrackSource]
+  );
+
+  const playNextAlbumTrack = useCallback(() => playStepAlbumTrack(1), [playStepAlbumTrack]);
+  const playPrevAlbumTrack = useCallback(() => playStepAlbumTrack(-1), [playStepAlbumTrack]);
+
+  const dismissAlbumSession = useCallback(() => {
+    audioRef.current?.pause();
+    isAlbumSessionRef.current = false;
+    setIsAlbumSession(false);
+    setIsPlaying(false);
+  }, []);
 
   const toggleMusicLoop = useCallback(() => {
     const next = !isMusicLoopRef.current;
@@ -497,12 +638,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
     if (audio.paused) {
       audio.preload = 'auto';
-      ensureAudioGraph();
       audio.play().catch(() => setIsPlaying(false));
     } else {
       audio.pause();
     }
-  }, [ensureAudioGraph, loadTrackSource]);
+  }, [loadTrackSource]);
 
   const pause = useCallback(() => {
     audioRef.current?.pause();
@@ -575,6 +715,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audioRef.current.muted = nextMuted;
   }, [isMuted]);
 
+  const albumTrackIndex = useMemo(() => {
+    if (!currentEpisode || albumQueue.length === 0) return -1;
+    return albumQueue.findIndex((item) => item.slug === currentEpisode.slug);
+  }, [albumQueue, currentEpisode]);
+
+  const hasPrevAlbumTrack = albumTrackIndex > 0;
+  const hasNextAlbumTrack = albumTrackIndex >= 0 && albumTrackIndex < albumQueue.length - 1;
+
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     navigator.mediaSession.setActionHandler('play', () => {
@@ -587,13 +735,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       audioRef.current.preload = 'auto';
-      ensureAudioGraph();
       audioRef.current.play().catch(() => setIsPlaying(false));
     });
     navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
     navigator.mediaSession.setActionHandler('seekbackward', () => seekDelta(-15));
     navigator.mediaSession.setActionHandler('seekforward', () => seekDelta(15));
-  }, [seekDelta, ensureAudioGraph, loadTrackSource]);
+    navigator.mediaSession.setActionHandler('previoustrack', () => playPrevAlbumTrack());
+    navigator.mediaSession.setActionHandler('nexttrack', () => playNextAlbumTrack());
+  }, [seekDelta, loadTrackSource, playPrevAlbumTrack, playNextAlbumTrack]);
 
   const contextValue = useMemo<PlayerContextValue>(
     () => ({
@@ -608,12 +757,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playbackRate,
       volume,
       isMuted,
-      analyserRef,
+      albumQueue,
+      isAlbumSession,
+      hasPrevAlbumTrack,
+      hasNextAlbumTrack,
       playEpisode,
       selectEpisode,
       loadEpisodeOnly,
       warmUpCurrentTrack,
       switchTrackMode,
+      playAlbumTrack,
+      playAlbumFromStart,
+      playNextAlbumTrack,
+      playPrevAlbumTrack,
+      setAlbumQueue,
+      dismissAlbumSession,
       toggleMusicLoop,
       togglePlay,
       pause,
@@ -636,11 +794,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playbackRate,
       volume,
       isMuted,
+      albumQueue,
+      isAlbumSession,
+      hasPrevAlbumTrack,
+      hasNextAlbumTrack,
       playEpisode,
       selectEpisode,
       loadEpisodeOnly,
       warmUpCurrentTrack,
       switchTrackMode,
+      playAlbumTrack,
+      playAlbumFromStart,
+      playNextAlbumTrack,
+      playPrevAlbumTrack,
+      setAlbumQueue,
+      dismissAlbumSession,
       toggleMusicLoop,
       togglePlay,
       pause,

@@ -1,11 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#0B0D12"/>
-  <path
-    d="M7 33 H16 L20 27 L24 39 L29 18 L34 46 L39 23 L44 41 L48 29 L52 33 H57"
-    fill="none"
-    stroke="#F5F6F8"
-    stroke-width="3.4"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
+  <rect width="64" height="64" rx="14" fill="#FFFFFF"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#141414" stroke-opacity="0.09" stroke-width="1.5"/>
+  <defs>
+    <mask id="fav-behind" maskUnits="userSpaceOnUse" x="0" y="0" width="800" height="800">
+      <rect width="800" height="800" fill="#FFFFFF"/>
+      <circle cx="400" cy="310" r="142" fill="#000000"/>
+    </mask>
+  </defs>
+  <g transform="scale(0.08) translate(0, 96)">
+    <g fill="#D4AF6A">
+      <path transform="translate(180,170) scale(1.7)" d="M0 -12 C1.4 -3.6 3.6 -1.4 12 0 C3.6 1.4 1.4 3.6 0 12 C-1.4 3.6 -3.6 1.4 -12 0 C-3.6 -1.4 -1.4 -3.6 0 -12 Z"/>
+      <path transform="translate(628,188) scale(1.3)" d="M0 -12 C1.4 -3.6 3.6 -1.4 12 0 C3.6 1.4 1.4 3.6 0 12 C-1.4 3.6 -3.6 1.4 -12 0 C-3.6 -1.4 -1.4 -3.6 0 -12 Z"/>
+    </g>
+    <g mask="url(#fav-behind)">
+      <ellipse cx="400" cy="310" rx="242" ry="74" transform="rotate(-18 400 310)" fill="none" stroke="#D4AF6A" stroke-width="24"/>
+    </g>
+    <path d="M322.9 218.1 L315 162.8 L359 197.2 A120 120 0 0 1 441 197.2 L485 162.8 L477.1 218.1 A120 120 0 1 1 322.9 218.1 Z" fill="none" stroke="#3B2E6E" stroke-width="28" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
 </svg>

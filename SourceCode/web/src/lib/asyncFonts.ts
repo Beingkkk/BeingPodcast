@@ -1,7 +1,6 @@
 // Fallback CDN font stylesheets used ONLY when build-time self-hosted fonts are absent.
-// Points directly to the single LXGW WenKai Screen stylesheet (avoiding style.css's 4-variant cascade).
 const FALLBACK_EDITORIAL_STYLESHEET =
-  'https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.7.0/lxgwwenkaiscreen.css';
+  'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600;700&display=swap';
 const FALLBACK_MONO_STYLESHEETS = [
   'https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.2.6/latin-400.css',
   'https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.2.6/latin-500.css',

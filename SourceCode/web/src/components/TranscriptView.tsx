@@ -9,10 +9,10 @@ interface TranscriptViewProps {
   loading: boolean;
   error: string | null;
   activePos: ActiveTranscriptPosition;
-  isPlayingThisEpisode: boolean;
-  lampOn?: boolean;
+  isPlayingNarration: boolean;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onSeekSentence: (startTime: number) => void;
+  onDoubleClickQuote?: (sentenceText: string) => void;
 }
 
 export const TranscriptView = memo(function TranscriptView({
@@ -20,23 +20,65 @@ export const TranscriptView = memo(function TranscriptView({
   loading,
   error,
   activePos,
-  isPlayingThisEpisode,
-  lampOn = true,
+  isPlayingNarration,
   scrollContainerRef,
   onSeekSentence,
+  onDoubleClickQuote,
 }: TranscriptViewProps) {
   const [autoFollow, setAutoFollow] = useState(true);
   const [userDetached, setUserDetached] = useState(false);
   const [query, setQuery] = useState('');
+  const [flashedSentenceId, setFlashedSentenceId] = useState<string | null>(null);
 
   const sentenceRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const programmaticScrollRef = useRef(false);
   const detachTimerRef = useRef<number | null>(null);
+  const clickSeekTimerRef = useRef<number | null>(null);
+  const clickSeekSentIdRef = useRef<string | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clickSeekTimerRef.current) window.clearTimeout(clickSeekTimerRef.current);
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  const handleSentenceClick = (sent: Sentence) => {
+    if (!onDoubleClickQuote) {
+      setUserDetached(false);
+      onSeekSentence(sent.start);
+      return;
+    }
+
+    if (clickSeekTimerRef.current && clickSeekSentIdRef.current === sent.id) {
+      window.clearTimeout(clickSeekTimerRef.current);
+      clickSeekTimerRef.current = null;
+      clickSeekSentIdRef.current = null;
+      setFlashedSentenceId(sent.id);
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = window.setTimeout(() => {
+        setFlashedSentenceId((prev) => (prev === sent.id ? null : prev));
+      }, 1200);
+      onDoubleClickQuote(sent.text);
+      return;
+    }
+
+    if (clickSeekTimerRef.current) {
+      window.clearTimeout(clickSeekTimerRef.current);
+    }
+    clickSeekSentIdRef.current = sent.id;
+    clickSeekTimerRef.current = window.setTimeout(() => {
+      clickSeekTimerRef.current = null;
+      clickSeekSentIdRef.current = null;
+      setUserDetached(false);
+      onSeekSentence(sent.start);
+    }, 210);
+  };
 
   const normalizedQuery = query.trim().toLowerCase();
-  const canRecenter = userDetached && isPlayingThisEpisode && Boolean(activePos.sentenceId);
+  const canRecenter = userDetached && isPlayingNarration && Boolean(activePos.sentenceId);
 
-  // 将所有内部合成块扁平化为连续自然流段落，不显示章节分割标题
   const continuousParagraphs = useMemo<Paragraph[]>(() => {
     if (!transcript) return [];
     return transcript.chapters.flatMap((ch) => ch.paragraphs);
@@ -55,11 +97,10 @@ export const TranscriptView = memo(function TranscriptView({
     return hits;
   }, [continuousParagraphs, normalizedQuery]);
 
-  // 监听桌面内部滚动区与移动端窗口手动滚动，避免自动跟随打断主动翻阅
   useEffect(() => {
     const onManualScrollIntent = () => {
       if (programmaticScrollRef.current) return;
-      if (isPlayingThisEpisode && autoFollow) {
+      if (isPlayingNarration && autoFollow) {
         setUserDetached(true);
       }
     };
@@ -75,7 +116,7 @@ export const TranscriptView = memo(function TranscriptView({
       window.removeEventListener('wheel', onManualScrollIntent);
       window.removeEventListener('touchmove', onManualScrollIntent);
     };
-  }, [isPlayingThisEpisode, autoFollow, scrollContainerRef]);
+  }, [isPlayingNarration, autoFollow, scrollContainerRef]);
 
   const scrollToSentence = (sentenceId: string, smooth = true) => {
     const el = sentenceRefs.current[sentenceId];
@@ -89,9 +130,9 @@ export const TranscriptView = memo(function TranscriptView({
   };
 
   useEffect(() => {
-    if (!autoFollow || userDetached || !isPlayingThisEpisode || !activePos.sentenceId) return;
+    if (!autoFollow || userDetached || !isPlayingNarration || !activePos.sentenceId) return;
     scrollToSentence(activePos.sentenceId, true);
-  }, [activePos.sentenceId, autoFollow, userDetached, isPlayingThisEpisode]);
+  }, [activePos.sentenceId, autoFollow, userDetached, isPlayingNarration]);
 
   const handleRecenter = () => {
     setUserDetached(false);
@@ -112,8 +153,8 @@ export const TranscriptView = memo(function TranscriptView({
               key={`${sent.id}-w-${idx}`}
               className={
                 passed
-                  ? 'text-white transition-colors duration-75'
-                  : 'text-[#8E95A4] transition-colors duration-75'
+                  ? 'text-[#F8F6F0] transition-colors duration-75'
+                  : 'text-[#F5F2EB]/45 transition-colors duration-75'
               }
             >
               {token.w}
@@ -122,16 +163,15 @@ export const TranscriptView = memo(function TranscriptView({
         });
       }
 
-      // Hard fallback: never render corrupted/hallucinated ASR tokens instead of canonical script text
       const chars = Array.from(sent.text);
       const ratio = Math.min(1, Math.max(0, (activePos.wordIndex + 1) / sent.words.length));
       const splitIdx = Math.round(chars.length * ratio);
       return (
         <>
-          <span className="text-white transition-colors duration-75">
+          <span className="text-[#F8F6F0] transition-colors duration-75">
             {chars.slice(0, splitIdx).join('')}
           </span>
-          <span className="text-[#8E95A4] transition-colors duration-75">
+          <span className="text-[#F5F2EB]/45 transition-colors duration-75">
             {chars.slice(splitIdx).join('')}
           </span>
         </>
@@ -142,16 +182,16 @@ export const TranscriptView = memo(function TranscriptView({
 
   if (loading) {
     return (
-      <div key="transcript-loading" className="relative flex min-h-[480px] flex-1 flex-col">
-        <div className="flex h-[57px] shrink-0 items-center justify-between border-b border-[#FFF8EE]/[0.07] py-3">
-          <div className="h-8 w-48 animate-pulse rounded-full bg-white/[0.05]" />
-          <div className="h-7 w-20 animate-pulse rounded-full bg-white/[0.05]" />
+      <div key="transcript-loading" className="min-h-[360px] space-y-5 pt-2">
+        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <div className="h-7 w-44 animate-pulse rounded-full bg-white/[0.06]" />
+          <div className="h-7 w-20 animate-pulse rounded-full bg-white/[0.06]" />
         </div>
-        <div className="flex-1 space-y-4 pt-5 pb-10">
-          <div className="h-4 w-32 animate-pulse rounded bg-white/10" />
+        <div className="space-y-3.5 pt-2">
           <div className="h-4 w-full animate-pulse rounded bg-white/[0.06]" />
-          <div className="h-4 w-5/6 animate-pulse rounded bg-white/[0.06]" />
-          <div className="h-4 w-4/5 animate-pulse rounded bg-white/[0.06]" />
+          <div className="h-4 w-11/12 animate-pulse rounded bg-white/[0.05]" />
+          <div className="h-4 w-5/6 animate-pulse rounded bg-white/[0.05]" />
+          <div className="h-4 w-4/5 animate-pulse rounded bg-white/[0.04]" />
         </div>
       </div>
     );
@@ -159,35 +199,34 @@ export const TranscriptView = memo(function TranscriptView({
 
   if (error || !transcript) {
     return (
-      <div key="transcript-error" className="min-h-[240px] py-8 text-sm text-[#9AA3B5]">
-        {error || '暂未找到对齐文字稿。'}
+      <div key="transcript-error" className="min-h-[200px] py-8 text-sm text-[#F5F2EB]/58">
+        {error || '暂未找到对齐正文。'}
       </div>
     );
   }
 
   return (
-    <div key="transcript-ready" className="relative flex min-h-0 flex-1 flex-col">
-      {/* 极轻通透工具行：盲听态下柔和淡暗，悬停或输入时复明 */}
-      <div
-        className={`sticky top-16 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#FFF8EE]/[0.07] py-3 backdrop-blur-sm transition-opacity duration-500 lg:static lg:backdrop-blur-none ${
-          lampOn ? 'opacity-100' : 'opacity-15 hover:opacity-95 focus-within:opacity-95'
-        }`}
-      >
-        <div className="relative flex min-w-[190px] flex-1 items-center sm:max-w-xs">
-          <MagnifyingGlass size={14} className="pointer-events-none absolute left-3 text-[#7B818E]" />
+    <div key="transcript-ready" className="relative flex flex-col">
+      {/* 极细暗房文稿工具行：下划线搜索栏 + 微胶囊跟随开关 */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+        <div className="relative flex min-w-[180px] flex-1 items-center border-b border-white/18 transition-colors focus-within:border-[#D4AF6A]/75 sm:max-w-[240px]">
+          <MagnifyingGlass
+            size={13}
+            className="pointer-events-none shrink-0 text-[#F5F2EB]/44"
+          />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="在文稿中检索关键词"
-            aria-label="在文稿中检索关键词"
-            className="h-8 w-full rounded-full border border-white/[0.08] bg-white/[0.04] pl-8 pr-8 text-xs text-[#F5F6F8] placeholder:text-[#7B818E] transition-colors focus:border-white/30 focus:bg-white/[0.06] focus:outline-none"
+            placeholder="在正文中检索关键词"
+            aria-label="在正文中检索关键词"
+            className="h-7 w-full bg-transparent pl-2 pr-6 text-xs text-[#F5F2EB] placeholder:text-[#F5F2EB]/40 focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2.5 text-[#7B818E] hover:text-white"
+              className="absolute right-0 text-[#F5F2EB]/45 hover:text-[#F5F2EB]"
               aria-label="清空检索"
             >
               <X size={13} />
@@ -195,9 +234,9 @@ export const TranscriptView = memo(function TranscriptView({
           )}
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center gap-2 text-xs">
           {normalizedQuery && (
-            <span className="font-mono-tabular text-[#C9CDD6]">
+            <span className="font-num-tabular text-[#D4AF6A]/85">
               匹配 {matchIds.size} 句
             </span>
           )}
@@ -206,9 +245,9 @@ export const TranscriptView = memo(function TranscriptView({
             <button
               type="button"
               onClick={handleRecenter}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/[0.1] px-3 py-1 text-xs font-medium text-white lg:hidden"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[#F5F2EB] px-3 text-xs font-medium text-[#0E0F12] transition-colors hover:bg-white"
             >
-              <Crosshair size={13} weight="bold" />
+              <Crosshair size={12} weight="bold" />
               <span>回到当前句</span>
             </button>
           )}
@@ -220,90 +259,80 @@ export const TranscriptView = memo(function TranscriptView({
               setAutoFollow(next);
               if (next) setUserDetached(false);
             }}
-            className={`items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${canRecenter ? 'hidden lg:inline-flex' : 'inline-flex'} ${
+            className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
               autoFollow
-                ? 'border-white/30 bg-white/[0.1] text-white'
-                : 'border-white/10 bg-transparent text-[#7B818E] hover:border-white/20 hover:text-[#C9CDD6]'
+                ? 'border-white/20 bg-white/[0.08] text-[#F5F2EB]'
+                : 'border-white/10 bg-transparent text-[#F5F2EB]/46 hover:border-white/25 hover:text-[#F5F2EB]'
             }`}
           >
-            <Crosshair size={13} weight="bold" />
-            <span>自动跟随</span>
+            <Crosshair size={12} weight="bold" />
+            <span>朗读跟随</span>
           </button>
         </div>
       </div>
 
-      {/* 通透连续文稿流阅读区：盲听态下非活跃句隐入暗夜，当前句微光浮现 */}
-      <div
-        ref={scrollContainerRef}
-        className="relative flex-1 overflow-y-auto pt-5 pb-10 pr-1 studio-scroll"
+      {/* 温润暖象牙白思源宋体夜读正文：高护眼对比、点击任意句子跳播 */}
+      <article
+        aria-label="文章正文"
+        className="pt-7 pb-4 font-editorial text-[17.5px] font-normal leading-[2.12] tracking-[0.02em] text-[#DDDAD1] sm:text-[18px]"
       >
-        <div
-          className={`max-w-[66ch] font-editorial text-[17px] leading-[2.08] tracking-normal transition-colors duration-500 sm:text-[17.5px] ${
-            lampOn ? 'text-[#CCCAC6]' : 'text-white/[0.15]'
-          }`}
-        >
-          {continuousParagraphs.map((para) => (
-            <p
-              key={para.id}
-              className={`indent-[2em] ${para.continuesPrevious ? 'mt-1' : '[&:not(:first-child)]:mt-6'}`}
-            >
-              {para.sentences.map((sent) => {
-                const isActive = activePos.sentenceId === sent.id;
-                const isMatch = matchIds.has(sent.id);
+        {continuousParagraphs.map((para) => (
+          <p
+            key={para.id}
+            className={`indent-[2em] ${para.continuesPrevious ? 'mt-1.5' : '[&:not(:first-child)]:mt-6'}`}
+          >
+            {para.sentences.map((sent) => {
+              const isActive = isPlayingNarration && activePos.sentenceId === sent.id;
+              const isMatch = matchIds.has(sent.id);
+              const isFlashed = flashedSentenceId === sent.id;
 
-                return (
-                  <span
-                    key={sent.id}
-                    ref={(node) => {
-                      sentenceRefs.current[sent.id] = node;
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
+              return (
+                <span
+                  key={sent.id}
+                  ref={(node) => {
+                    sentenceRefs.current[sent.id] = node;
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleSentenceClick(sent)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
                       setUserDetached(false);
                       onSeekSentence(sent.start);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setUserDetached(false);
-                        onSeekSentence(sent.start);
-                      }
-                    }}
-                    title={`点击跳播至 ${formatTime(sent.start)}`}
-                    className={`inline cursor-pointer rounded-sm py-0.5 transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-white/40 ${
-                      isActive
-                        ? lampOn
-                          ? 'bg-white/[0.07] text-white'
-                          : 'bg-white/[0.045] text-white/95'
+                    }
+                  }}
+                  title={`单击由 Being 朗读此句（${formatTime(sent.start)}） · 双击抄录金句`}
+                  className={`inline cursor-pointer rounded-[3px] py-0.5 transition-colors duration-200 focus:outline-none focus:ring-1 focus:ring-[#D4AF6A]/60 ${
+                    isFlashed
+                      ? 'quote-flash-gold text-[#F8F6F0]'
+                      : isActive
+                        ? 'bg-white/[0.11] text-[#F8F6F0]'
                         : isMatch
-                          ? 'bg-white/20 text-white'
-                          : lampOn
-                            ? 'hover:bg-white/[0.05] hover:text-[#F5F6F8]'
-                            : 'hover:bg-white/[0.04] hover:text-white/75'
-                    }`}
-                  >
-                    {renderSentenceText(sent, isActive)}
-                  </span>
-                );
-              })}
-            </p>
-          ))}
-        </div>
+                          ? 'bg-[#D4AF6A]/20 text-[#F8F6F0] underline decoration-[#D4AF6A]/70 underline-offset-4'
+                          : 'hover:bg-white/[0.05] hover:text-[#F5F2EB]'
+                  }`}
+                >
+                  {renderSentenceText(sent, isActive)}
+                </span>
+              );
+            })}
+          </p>
+        ))}
+      </article>
 
-        {canRecenter && (
-          <div className="pointer-events-none sticky bottom-4 mt-4 hidden justify-center lg:flex">
-            <button
-              type="button"
-              onClick={handleRecenter}
-              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#F5F3EF] px-4 py-2 text-xs font-semibold text-[#111010] shadow-xl transition-transform hover:bg-white active:scale-[0.98]"
-            >
-              <ArrowDown size={14} weight="bold" />
-              <span>回到当前句</span>
-            </button>
-          </div>
-        )}
-      </div>
+      {canRecenter && (
+        <div className="pointer-events-none sticky bottom-6 mt-2 hidden justify-end lg:flex">
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#F5F2EB] px-4 py-2 text-xs font-medium text-[#0E0F12] shadow-[0_12px_30px_-8px_rgba(0,0,0,0.85)] transition-transform hover:bg-white active:scale-[0.98]"
+          >
+            <ArrowDown size={12} weight="bold" />
+            <span>回到朗读位置</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 });

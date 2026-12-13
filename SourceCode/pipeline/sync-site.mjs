@@ -39,7 +39,7 @@ function formatDurationClock(sec) {
 /**
  * Copy only web-facing episode files (audio, transcript, cover, optional themeSong)
  * to public/media/, skipping large local exports such as recorded .mp4 videos.
- * Raster covers are transcoded to <=256px WebP with precomputed palette metadata.
+ * Raster covers are transcoded to <=768px WebP with precomputed palette metadata.
  */
 function shortFileHash(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return '';

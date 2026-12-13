@@ -7,6 +7,7 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 interface FontManifest {
   editorial?: {
     family: string;
+    weight?: string | number;
     url: string;
     bytes?: number;
     charCount?: number;
@@ -21,6 +22,8 @@ interface FontManifest {
 
 interface CatalogBootstrap {
   episodes?: Array<{
+    episodeNumber?: number;
+    publishedAt?: string;
     coverUrl?: string;
     transcriptUrl?: string;
   }>;
@@ -50,24 +53,23 @@ function podcastPreloadAndFontsPlugin(): Plugin {
           cssRules.push(
             `@font-face{font-family:"${m.family}";font-style:normal;font-weight:${m.weight};font-display:swap;src:url("${m.url}") format("woff2");}`
           );
-          if (m.weight === 400) {
-            tags.push({
-              tag: 'link',
-              attrs: {
-                rel: 'preload',
-                href: m.url,
-                as: 'font',
-                type: 'font/woff2',
-                crossorigin: 'anonymous',
-              },
-              injectTo: 'head',
-            });
-          }
         }
         if (fontManifest.editorial?.url) {
+          const weightVal = fontManifest.editorial.weight || '400';
           cssRules.push(
-            `@font-face{font-family:"${fontManifest.editorial.family}";font-style:normal;font-weight:400;font-display:swap;src:url("${fontManifest.editorial.url}") format("woff2");}`
+            `@font-face{font-family:"${fontManifest.editorial.family}";font-style:normal;font-weight:${weightVal};font-display:swap;src:url("${fontManifest.editorial.url}") format("woff2");}`
           );
+          tags.push({
+            tag: 'link',
+            attrs: {
+              rel: 'preload',
+              href: fontManifest.editorial.url,
+              as: 'font',
+              type: 'font/woff2',
+              crossorigin: 'anonymous',
+            },
+            injectTo: 'head',
+          });
         }
         if (cssRules.length > 0) {
           tags.push({
@@ -82,26 +84,21 @@ function podcastPreloadAndFontsPlugin(): Plugin {
       }
 
       const catalog = readJsonSafe<CatalogBootstrap>(path.join(publicDir, 'data', 'catalog.json'));
-      const latest = catalog?.episodes?.[0];
-      if (latest?.transcriptUrl) {
-        tags.push({
-          tag: 'link',
-          attrs: {
-            rel: 'preload',
-            href: latest.transcriptUrl,
-            as: 'fetch',
-            crossorigin: 'anonymous',
-          },
-          injectTo: 'head',
+      const orderedEpisodes = (catalog?.episodes || [])
+        .slice()
+        .sort((a, b) => {
+          const numDiff = (a.episodeNumber || 0) - (b.episodeNumber || 0);
+          if (numDiff !== 0) return numDiff;
+          return (a.publishedAt || '').localeCompare(b.publishedAt || '');
         });
-      }
-      if (latest?.coverUrl) {
-        const isWebp = /\.webp(\?|$)/i.test(latest.coverUrl);
+      const firstCover = orderedEpisodes[0]?.coverUrl;
+      if (firstCover) {
+        const isWebp = /\.webp(\?|$)/i.test(firstCover);
         tags.push({
           tag: 'link',
           attrs: {
             rel: 'preload',
-            href: latest.coverUrl,
+            href: firstCover,
             as: 'image',
             ...(isWebp ? { type: 'image/webp' } : {}),
             fetchpriority: 'high',

@@ -1,4 +1,4 @@
-import { MusicNotes, Waveform } from '@phosphor-icons/react';
+import { MusicNotes } from '@phosphor-icons/react';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import type { ThemeSongInfo } from '../types/podcast';
 
@@ -7,11 +7,12 @@ interface LyricsViewProps {
   lyrics?: string;
   lyricTimings?: ThemeSongInfo['lyricTimings'];
   currentTime: number;
+  isMusicActive: boolean;
   following: boolean;
   hasAudio: boolean;
-  lampOn?: boolean;
   onFollowingChange: (following: boolean) => void;
-  onBackToNarration: () => void;
+  onSeekLyric?: (startSec: number) => void;
+  className?: string;
 }
 
 interface LyricSection {
@@ -22,13 +23,20 @@ interface LyricSection {
 
 function readLyricScroll(viewport: HTMLDivElement) {
   return {
-    pageTop: window.scrollY,
-    pageHeight: document.documentElement.scrollHeight,
-    viewportHeight: window.innerHeight,
     lyricTop: viewport.scrollTop,
     lyricHeight: viewport.clientHeight,
     lyricContentHeight: viewport.scrollHeight,
   };
+}
+
+function getOffsetTopWithin(el: HTMLElement, ancestor: HTMLElement): number {
+  let top = 0;
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== ancestor) {
+    top += cur.offsetTop;
+    cur = cur.offsetParent as HTMLElement | null;
+  }
+  return cur === ancestor ? top : el.offsetTop;
 }
 
 function parseLyricSections(rawLyrics: string): LyricSection[] {
@@ -77,131 +85,238 @@ export const LyricsView = memo(function LyricsView({
   lyrics,
   lyricTimings,
   currentTime,
+  isMusicActive,
   following,
   hasAudio,
-  lampOn = true,
   onFollowingChange,
-  onBackToNarration,
+  onSeekLyric,
+  className = '',
 }: LyricsViewProps) {
   const sections = useMemo(() => parseLyricSections(lyrics ?? ''), [lyrics]);
-  const hasTimeline = hasAudio && Boolean(lyricTimings?.length) &&
-    lyricTimings?.length === sections.reduce((count, section) => count + section.lines.length, 0);
-  const activeLine = hasTimeline
-    ? lyricTimings?.findIndex(([start, end]) => currentTime >= start && currentTime < end) ?? -1
-    : -1;
+  const totalLines = useMemo(
+    () => sections.reduce((count, section) => count + section.lines.length, 0),
+    [sections]
+  );
+  const hasTimeline =
+    hasAudio && Boolean(lyricTimings?.length) && lyricTimings?.length === totalLines;
+
+  const activeLine =
+    hasTimeline && isMusicActive
+      ? (lyricTimings?.findIndex(([start, end]) => currentTime >= start && currentTime < end) ?? -1)
+      : -1;
+  const firstStart = hasTimeline ? lyricTimings?.[0]?.[0] : undefined;
+  const isBeforeFirstLine =
+    hasTimeline && isMusicActive && typeof firstStart === 'number' && currentTime < firstStart;
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const followedPosition = useRef<ReturnType<typeof readLyricScroll> | null>(null);
+  const programmaticScrollRef = useRef<{
+    active: boolean;
+    targetTop: number;
+    settleTimer: number | null;
+    fallbackTimer: number | null;
+  }>({ active: false, targetTop: 0, settleTimer: null, fallbackTimer: null });
+
+  const clearProgrammaticScroll = () => {
+    const state = programmaticScrollRef.current;
+    if (state.settleTimer !== null) {
+      window.clearTimeout(state.settleTimer);
+      state.settleTimer = null;
+    }
+    if (state.fallbackTimer !== null) {
+      window.clearTimeout(state.fallbackTimer);
+      state.fallbackTimer = null;
+    }
+    state.active = false;
+  };
 
   useEffect(() => {
     const viewport = scrollRef.current;
-    if (!viewport || !hasTimeline || !following) return;
+    if (!viewport || !hasTimeline || !following || !isMusicActive) return;
     followedPosition.current = readLyricScroll(viewport);
+
+    const detachFromUserIntent = () => {
+      if (viewport.clientHeight === 0 || viewport.scrollHeight <= viewport.clientHeight) return;
+      clearProgrammaticScroll();
+      followedPosition.current = readLyricScroll(viewport);
+      onFollowingChange(false);
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (viewport.clientHeight === 0) return;
+      if (e.target === viewport && e.offsetX > viewport.clientWidth) {
+        clearProgrammaticScroll();
+        followedPosition.current = readLyricScroll(viewport);
+      }
+    };
+
+    const handleScrollEnd = () => {
+      const state = programmaticScrollRef.current;
+      if (!state.active) return;
+      // Ignore a stale scrollend emitted by a previously superseded smooth scroll
+      if (Math.abs(viewport.scrollTop - state.targetTop) > 2) return;
+      clearProgrammaticScroll();
+      followedPosition.current = readLyricScroll(viewport);
+    };
+
     const handleScroll = () => {
+      if (viewport.clientHeight === 0) return;
       const previous = followedPosition.current;
       const next = readLyricScroll(viewport);
       followedPosition.current = next;
-      // A buffering message can resize the player and clamp the browser's scroll offset.
-      const layoutChanged = previous && (
-        previous.pageHeight !== next.pageHeight ||
-        previous.viewportHeight !== next.viewportHeight ||
-        previous.lyricHeight !== next.lyricHeight ||
-        previous.lyricContentHeight !== next.lyricContentHeight
-      );
-      if (previous && !layoutChanged &&
-          (previous.pageTop !== next.pageTop || previous.lyricTop !== next.lyricTop)) {
+
+      if (programmaticScrollRef.current.active) {
+        if (programmaticScrollRef.current.settleTimer !== null) {
+          window.clearTimeout(programmaticScrollRef.current.settleTimer);
+        }
+        programmaticScrollRef.current.settleTimer = window.setTimeout(() => {
+          clearProgrammaticScroll();
+          if (scrollRef.current) {
+            followedPosition.current = readLyricScroll(scrollRef.current);
+          }
+        }, 220);
+        return;
+      }
+
+      const layoutChanged =
+        previous &&
+        (previous.lyricHeight !== next.lyricHeight ||
+          previous.lyricContentHeight !== next.lyricContentHeight);
+      if (previous && !layoutChanged && Math.abs(previous.lyricTop - next.lyricTop) > 1) {
         onFollowingChange(false);
       }
     };
-    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    viewport.addEventListener('wheel', detachFromUserIntent, { passive: true });
+    viewport.addEventListener('touchmove', detachFromUserIntent, { passive: true });
+    viewport.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    viewport.addEventListener('scrollend', handleScrollEnd, { passive: true });
     viewport.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
-      window.removeEventListener('scroll', handleScroll);
+      clearProgrammaticScroll();
+      viewport.removeEventListener('wheel', detachFromUserIntent);
+      viewport.removeEventListener('touchmove', detachFromUserIntent);
+      viewport.removeEventListener('pointerdown', handlePointerDown);
+      viewport.removeEventListener('scrollend', handleScrollEnd);
       viewport.removeEventListener('scroll', handleScroll);
     };
-  }, [hasTimeline, following, onFollowingChange]);
+  }, [hasTimeline, following, isMusicActive, onFollowingChange]);
 
   useEffect(() => {
     const viewport = scrollRef.current;
-    if (!viewport || !following || activeLine < 0) return;
-    // Save the resulting offset before the scroll event arrives so wheel, touch and
-    // scrollbar movement can detach without treating an automatic scroll as manual.
-    viewport.querySelector('[aria-current="true"]')?.scrollIntoView({
-      behavior: 'instant',
-      block: 'center',
-      inline: 'nearest',
-    });
+    if (!viewport || !hasTimeline || !following || !isMusicActive || viewport.clientHeight === 0) {
+      return;
+    }
+
+    let targetTop: number | null = null;
+    if (activeLine >= 0) {
+      const activeEl = viewport.querySelector('[aria-current="true"]') as HTMLElement | null;
+      if (!activeEl) return;
+      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      const rawTop =
+        getOffsetTopWithin(activeEl, viewport) -
+        viewport.clientHeight / 2 +
+        activeEl.offsetHeight / 2;
+      targetTop = Math.max(0, Math.min(maxScrollTop, rawTop));
+    } else if (isBeforeFirstLine) {
+      targetTop = 0;
+    }
+
+    if (targetTop === null) return;
+    if (Math.abs(viewport.scrollTop - targetTop) <= 1) {
+      followedPosition.current = readLyricScroll(viewport);
+      return;
+    }
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+
+    clearProgrammaticScroll();
+    programmaticScrollRef.current.active = true;
+    programmaticScrollRef.current.targetTop = targetTop;
+    programmaticScrollRef.current.fallbackTimer = window.setTimeout(
+      () => {
+        clearProgrammaticScroll();
+        if (scrollRef.current) {
+          followedPosition.current = readLyricScroll(scrollRef.current);
+        }
+      },
+      behavior === 'smooth' ? 1400 : 120
+    );
+
+    viewport.scrollTo({ top: targetTop, behavior });
     followedPosition.current = readLyricScroll(viewport);
-  }, [activeLine, following]);
+  }, [activeLine, isBeforeFirstLine, hasTimeline, following, isMusicActive]);
 
   if (sections.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-12 text-center">
-        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#9AA3B5]">
-          <MusicNotes size={20} />
+      <div className={`flex flex-col items-center justify-center gap-3 py-8 text-center ${className}`}>
+        <div className="flex h-9 w-9 items-center justify-center rounded-full border border-white/14 bg-white/[0.04] text-[#F5F2EB]/45">
+          <MusicNotes size={16} />
         </div>
-        <div className="space-y-1.5">
-          <p className="text-sm font-medium text-[#DCE3EE]">这个节目暂没有音乐表达</p>
-          {title && <p className="text-xs text-[#7B818E]">{title}</p>}
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-[#F5F2EB]/60">这一篇暂时没有配套原声曲</p>
+          {title && <p className="text-[11px] text-[#F5F2EB]/40">{title}</p>}
         </div>
-        <button
-          type="button"
-          onClick={onBackToNarration}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.05] px-4 py-1.5 text-xs font-medium text-[#F5F6F8] transition-colors hover:border-white/35 hover:bg-white/[0.1]"
-        >
-          <Waveform size={14} weight="bold" />
-          <span>切回朗读</span>
-        </button>
       </div>
     );
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        ref={scrollRef}
-        role="region"
-        aria-label="歌词正文"
-        className="relative flex-1 overflow-y-auto pt-5 pb-10 pr-1 studio-scroll"
-      >
-        {!hasAudio && (
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-xs text-[#9AA3B5]">
-            <MusicNotes size={13} />
-            <span>这个节目暂没有音乐表达</span>
-          </div>
-        )}
+    <div
+      ref={scrollRef}
+      role="region"
+      aria-label="歌词正文"
+      className={`gallery-scroll relative overflow-y-auto pr-2 ${className}`}
+    >
+      {!hasAudio && (
+        <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] text-[#F5F2EB]/60">
+          <MusicNotes size={12} />
+          <span>这一篇暂时没有配套原声曲音频</span>
+        </div>
+      )}
 
-        <div
-          className={`max-w-[66ch] space-y-7 transition-opacity duration-500 ${
-            lampOn ? 'opacity-100' : 'opacity-45 hover:opacity-95'
-          }`}
-        >
-          {sections.map((section) => (
-            <div key={section.id} className="space-y-2">
-              {section.tag && (
-                <div className="font-mono-tabular text-[10.5px] uppercase tracking-[0.22em] text-[#6B7280]">
-                  {section.tag}
-                </div>
-              )}
-              <div className="space-y-1.5 font-editorial text-[17px] leading-[2.08] tracking-[0.035em] text-[#C9CDD6] sm:text-[17.5px]">
-                {section.lines.map(({ index, text }) => (
+      <div className="space-y-5 pb-6">
+        {sections.map((section) => (
+          <div key={section.id} className="space-y-1.5">
+            {section.tag && (
+              <div className="font-num-tabular text-[10px] font-medium uppercase tracking-[0.22em] text-[#D4AF6A]/68">
+                {section.tag}
+              </div>
+            )}
+            <div className="space-y-1 font-editorial text-[14.5px] font-normal leading-[1.95] tracking-[0.025em] text-[#F5F2EB]/56">
+              {section.lines.map(({ index, text }) => {
+                const isCurrent = index === activeLine;
+                const startSec = hasTimeline ? lyricTimings?.[index]?.[0] : undefined;
+                const clickable = typeof startSec === 'number' && Boolean(onSeekLyric);
+
+                return (
                   <p
                     key={index}
-                    aria-current={index === activeLine ? 'true' : undefined}
-                    className={hasTimeline
-                      ? `rounded-sm border-l-2 px-2 transition-colors duration-200 ${
-                          index === activeLine
-                            ? 'border-white/70 bg-white/[0.08] text-[#F5F3EF]'
-                            : 'border-transparent'
-                        }`
-                      : undefined}
+                    aria-current={isCurrent ? 'true' : undefined}
+                    onClick={
+                      clickable
+                        ? () => {
+                            onFollowingChange(true);
+                            onSeekLyric?.(startSec);
+                          }
+                        : undefined
+                    }
+                    className={`rounded-[4px] border-l-2 px-2.5 py-0.5 transition-colors duration-200 ${
+                      isCurrent
+                        ? 'border-[#D4AF6A] bg-white/[0.07] font-medium text-[#F8F6F0]'
+                        : 'border-transparent'
+                    } ${clickable ? 'cursor-pointer hover:bg-white/[0.05] hover:text-[#F5F2EB]/92' : ''}`}
                   >
                     {text}
                   </p>
-                ))}
-              </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
       </div>
     </div>
   );

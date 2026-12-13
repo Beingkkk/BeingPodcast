@@ -1,6 +1,9 @@
 /
   Cache-Control: public, max-age=60, stale-while-revalidate=600
 
+/worlds
+  Cache-Control: public, max-age=60, stale-while-revalidate=600
+
 /episode/*
   Cache-Control: public, max-age=60, stale-while-revalidate=600
 

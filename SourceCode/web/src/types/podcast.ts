@@ -1,12 +1,16 @@
 export interface SiteConfig {
   title: string;
   enTitle: string;
+  imprint?: string;
+  volumeLabel?: string;
   tagline: string;
   description: string;
   author: string;
   email: string;
+  secondaryEmail?: string;
   siteUrl: string;
   mainSiteUrl: string;
+  feishuWikiUrl?: string;
   cfProject: string;
   cfDomain: string;
   language: string;

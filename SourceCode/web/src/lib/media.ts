@@ -1,4 +1,4 @@
-import type { ActiveTranscriptPosition, Sentence, TranscriptData } from '../types/podcast';
+import type { ActiveTranscriptPosition, EpisodeItem, Sentence, TranscriptData } from '../types/podcast';
 
 /**
  * Resolve media asset URLs cleanly for both local Pages hosting and external R2 buckets.
@@ -24,7 +24,82 @@ export function formatTime(seconds: number): string {
 }
 
 export function formatEpisodeNumber(num: number): string {
-  return `EP ${String(num).padStart(2, '0')}`;
+  return `NO. ${String(num).padStart(2, '0')}`;
+}
+
+export function formatPadNumber(num: number): string {
+  return String(num).padStart(2, '0');
+}
+
+const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+/**
+ * Format 1 -> 「第一回」, 6 -> 「第六回」 for the Japanese-style vertical Obi book strip.
+ */
+export function formatChineseChapter(num: number): string {
+  const n = Math.max(1, Math.floor(num || 1));
+  if (n <= 9) return `第${CN_DIGITS[n]}回`;
+  if (n === 10) return '第十回';
+  if (n < 20) return `第十${CN_DIGITS[n % 10]}回`;
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return `第${CN_DIGITS[tens]}十${ones ? CN_DIGITS[ones] : ''}回`;
+}
+
+/**
+ * Extract pure lyric text lines (excluding [Verse]/[Chorus] headers).
+ */
+export function extractLyricLines(rawLyrics?: string): string[] {
+  if (!rawLyrics) return [];
+  return rawLyrics
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => Boolean(line) && !/^\[[^\]]+\]$/.test(line));
+}
+
+/**
+ * Pick one poetic signature lyric line (preferring the first line of [Chorus], excluding [Pre-Chorus])
+ * to float quietly beneath the featured album sleeve when idle.
+ */
+export function getSignatureLyricLine(episode: EpisodeItem): string {
+  const raw = episode.themeSong?.lyrics;
+  if (!raw) return episode.summary || '';
+  const lines = raw.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim());
+  let inChorus = false;
+  for (const line of lines) {
+    if (!line) continue;
+    if (/^\[[^\]]+\]$/.test(line)) {
+      inChorus = /^\[(?:final\s+)?chorus\]$/i.test(line);
+      continue;
+    }
+    if (inChorus) return line;
+  }
+  const all = extractLyricLines(raw);
+  return all[0] || episode.summary || '';
+}
+
+/**
+ * Resolve the currently sung lyric line at a given playback timestamp.
+ */
+export function getActiveLyricLine(episode: EpisodeItem, currentTime: number): string | null {
+  const timings = episode.themeSong?.lyricTimings;
+  const lines = extractLyricLines(episode.themeSong?.lyrics);
+  if (!timings?.length || timings.length !== lines.length) return null;
+  const idx = timings.findIndex(([start, end]) => currentTime >= start && currentTime < end);
+  return idx >= 0 ? lines[idx] : null;
+}
+
+/**
+ * Sort chapters/tracks in book order (01 -> N): ascending by episodeNumber,
+ * breaking ties by publishedAt ascending.
+ */
+export function sortEpisodesChronological(episodes: EpisodeItem[]): EpisodeItem[] {
+  return episodes.slice().sort((a, b) => {
+    const numDiff = (a.episodeNumber || 0) - (b.episodeNumber || 0);
+    if (numDiff !== 0) return numDiff;
+    return (a.publishedAt || '').localeCompare(b.publishedAt || '');
+  });
 }
 
 interface FlatSentence {

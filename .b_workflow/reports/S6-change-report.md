@@ -118,6 +118,12 @@ review-verdict: pass
 
 review-verdict: pass
 
+## 「Being 的世界」暗房策展三页重构归档（2026-12-13）
+
+- [proposal-0014](../../Document/archive/proposal-0014-20261213-merged.md)（`Type-B`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.13`，旧快照 [design-note-v1.0.12.md](../../Document/archive/design-note-v1.0.12.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 27/27、TypeScript 检查与生产构建、Playwright Chrome 端到端 10/10（含回首页满屏无黑边与 `transform: none` 硬断言、WebGL 居中真迹 × 环绕星盘旋涡穿越、14 篇溢出徕卡滑动刻度尺、真实鼠标双击 Logo 硬币与 slogan、新版双邮箱关于弹层及手机 320px/390px 零溢出）全绿，并完成逐帧真机视觉验收。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），无需调整部署形态；线上部署等待单独指令。
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml

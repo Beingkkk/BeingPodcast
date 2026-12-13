@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 interface CatalogEpisode {
   slug: string;
+  episodeNumber: number;
   title: string;
   coverUrl: string;
   transcriptUrl: string;
@@ -9,13 +10,21 @@ interface CatalogEpisode {
     primary: [number, number, number];
     secondary: [number, number, number];
   };
+  themeSong?: {
+    title: string;
+    audioUrl?: string;
+  };
 }
 
 interface CatalogPayload {
   episodes: CatalogEpisode[];
 }
 
-test('mobile first load avoids audio prefetch, Google Fonts, and redundant covers', async ({
+function sortBookOrder(episodes: CatalogEpisode[]): CatalogEpisode[] {
+  return episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+}
+
+test('mobile gallery and spread loads avoid audio prefetch and external font CDNs', async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -39,13 +48,8 @@ test('mobile first load avoids audio prefetch, Google Fonts, and redundant cover
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: '在文稿中检索关键词' })).toBeVisible();
-  await page.waitForTimeout(400);
-
-  const stageCanvasBox = await page.locator('main canvas').first().boundingBox();
-  expect(stageCanvasBox).not.toBeNull();
-  expect(stageCanvasBox!.height).toBeLessThanOrEqual(1000);
+  await expect(page.getByRole('heading', { level: 1, name: 'Being 的世界' })).toBeVisible();
+  await page.waitForTimeout(350);
 
   const externalFontReqs = requests.filter(
     (u) =>
@@ -55,24 +59,39 @@ test('mobile first load avoids audio prefetch, Google Fonts, and redundant cover
   );
   expect(externalFontReqs).toEqual([]);
 
-  const audioReqs = requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u));
-  expect(audioReqs).toEqual([]);
+  const audioReqsBeforePlay = requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u));
+  expect(audioReqsBeforePlay).toEqual([]);
 
   const coverReqs = requests.filter((u) => /\/cover\.(webp|png|jpe?g|svg)(\?|$)/i.test(u));
-  expect(coverReqs.length).toBeLessThanOrEqual(1);
-  if (coverReqs.length === 1) {
-    expect(coverReqs[0]).toMatch(/\.webp(\?|$)/i);
+  expect(coverReqs.length).toBeGreaterThan(0);
+  for (const url of coverReqs) {
+    if (!/\.svg(\?|$)/i.test(url)) {
+      expect(url).toMatch(/\.webp(\?|$)/i);
+    }
   }
   for (const size of coverSizes) {
-    expect(size).toBeLessThan(100 * 1024);
+    expect(size).toBeLessThan(260 * 1024);
   }
 
-  await page.getByRole('button', { name: '播放', exact: true }).click();
-  await expect(page.getByRole('button', { name: '暂停', exact: true })).toBeVisible();
+  // Navigate directly to first episode spread and verify zero audio prefetch until play
+  const catalogRes = await page.request.get('/data/catalog.json');
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const firstEp = sortBookOrder(catalog.episodes)[0];
+
+  requests.length = 0;
+  await page.goto(`/episode/${firstEp.slug}`);
+  await expect(page.getByRole('heading', { level: 1, name: firstEp.title })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '在正文中检索关键词' })).toBeVisible();
+  await page.waitForTimeout(350);
+
+  expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
+
+  await page.getByRole('button', { name: '播放朗读' }).click();
+  await expect(page.getByRole('button', { name: '暂停朗读' })).toBeVisible();
   expect(requests.some((u) => /\/audio\.mp3(\?|$)/i.test(u))).toBe(true);
 });
 
-test('desktop first load uses precomputed coverPalette and deduplicates cover requests', async ({
+test('desktop catalog uses precomputed coverPalette and loads spread without duplicate audio', async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -97,22 +116,21 @@ test('desktop first load uses precomputed coverPalette and deduplicates cover re
     }
   }
 
-  await expect(page.getByRole('heading', { level: 1, name: catalog.episodes[0].title })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: '在文稿中检索关键词' })).toBeVisible();
-  await page.waitForTimeout(400);
+  const ordered = sortBookOrder(catalog.episodes);
+  const firstEp = ordered[0];
+  await expect(page.getByRole('heading', { level: 1, name: 'Being 的世界' })).toBeVisible();
+  await page.waitForTimeout(350);
+  expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
 
-  const audioReqsBeforePlay = requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u));
-  expect(audioReqsBeforePlay).toEqual([]);
+  requests.length = 0;
+  await page.goto(`/episode/${firstEp.slug}`);
+  await expect(page.getByRole('heading', { level: 1, name: firstEp.title })).toBeVisible();
+  await expect(page.getByTestId('spread-left-page')).toBeVisible();
+  await expect(page.getByTestId('spread-right-page')).toBeVisible();
+  await page.waitForTimeout(350);
+  expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
 
-  const activeCoverUrl = catalog.episodes[0].coverUrl;
-  if (activeCoverUrl) {
-    const activeCoverCount = requests.filter((u) => u.endsWith(activeCoverUrl)).length;
-    expect(activeCoverCount).toBeLessThanOrEqual(1);
-  }
-
-  await page.getByRole('button', { name: '播放', exact: true }).click();
-  await expect(page.getByRole('button', { name: '暂停', exact: true })).toBeVisible();
-
-  await page.getByRole('button', { name: '切换至同情绪音乐' }).click();
-  await expect(page.getByRole('group', { name: '声道切换' })).toBeVisible();
+  await page.getByTestId('spread-left-page').getByRole('button', { name: '播放原声曲' }).click();
+  await expect(page.getByTestId('spread-left-page').getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+  expect(requests.some((u) => /\/theme-song\.mp3(\?|$)/i.test(u))).toBe(true);
 });

@@ -169,13 +169,13 @@ if __name__ == "__main__":
 `;
 
 /**
- * Resize a raster episode cover image to <=256px WebP and precompute its study palette.
+ * Resize a raster episode cover image to <=768px WebP and precompute its cover palette.
  * Returns null gracefully for vector formats, invalid/mock files, or missing Pillow.
  */
 export function optimizeCoverImage(srcCoverPath, destDir, options = {}) {
   const {
-    maxSize = 256,
-    quality = 82,
+    maxSize = 768,
+    quality = 86,
     outputName = 'cover.webp',
   } = options;
 

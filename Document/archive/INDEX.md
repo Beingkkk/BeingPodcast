@@ -17,3 +17,4 @@
 | [proposal-0011](proposal-0011-20261201-merged.md) | Type-B | 2026-12-01 | 小屏播放控件改为单行紧凑布局，并增加真实 Chrome 端到端验证 | design-note-v1.0.9.md |
 | [proposal-0012](proposal-0012-20261206-merged.md) | Type-B | 2026-12-06 | 取消「人机之间 / 技术之思」专栏拆分，默认改为单一节目目录并保留多专栏扩展能力 | design-note-v1.0.10.md、architecture-v1.0.2.md |
 | [proposal-0013](proposal-0013-20261206-merged.md) | Type-B | 2026-12-06 | 深夜书房前端动效升级（波峰逸散微粒与朗读/音乐粒子变形转场、瞬态声波环/偶发微风/穿光折光、熄灯盲听星尘慢流与封面/进度条微光） | design-note-v1.0.11.md |
+| [proposal-0014](proposal-0014-20261213-merged.md) | Type-B | 2026-12-13 | 重构为「Being 的世界」暗房光学 × 建筑几何三页体系，含满幅水彩统一、白墨艺术字、徕卡滑动对焦环、精工黑胶、原位 3D 星盘硬币、暗房扉页关于弹层与 WebGL 居中锐利真迹环绕星盘旋涡穿越 | design-note-v1.0.12.md |

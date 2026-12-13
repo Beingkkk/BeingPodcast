@@ -121,21 +121,27 @@ export function collectSiteCharacters({
 }
 
 /**
- * Locate the local LXGW WenKai master font file used for subsetting.
+ * Locate the local editorial serif master font file used for build-time subsetting.
+ * Prefers Noto Serif SC Variable Font (思源宋体可变字重，支持 200--900 完整印刷字重对比),
+ * falling back gracefully to static Noto Serif SC or LXGW WenKai if unavailable.
  */
 export function resolveEditorialFontSource(configFontsDir = path.join(CONFIG_DIR, 'fonts')) {
   const localAppData = process.env.LOCALAPPDATA || '';
   const candidates = [
+    path.join(configFontsDir, 'NotoSerifSC-VF.ttf'),
+    path.join(configFontsDir, 'NotoSerifSC-Regular.ttf'),
+    'C:/Windows/Fonts/NotoSerifSC-VF.ttf',
+    'C:/Windows/Fonts/NotoSerifSC-Regular.ttf',
+    ...(localAppData
+      ? [
+          path.join(localAppData, 'Microsoft', 'Windows', 'Fonts', 'NotoSerifSC-VF.ttf'),
+          path.join(localAppData, 'Microsoft', 'Windows', 'Fonts', 'NotoSerifSC-Regular.ttf'),
+        ]
+      : []),
     path.join(configFontsDir, 'LXGWWenKaiScreen.ttf'),
     path.join(configFontsDir, 'LXGWWenKai-Regular.ttf'),
     'C:/Windows/Fonts/LXGWWenKaiScreen.ttf',
     'C:/Windows/Fonts/LXGWWenKai-Regular.ttf',
-    ...(localAppData
-      ? [
-          path.join(localAppData, 'Microsoft', 'Windows', 'Fonts', 'LXGWWenKaiScreen.ttf'),
-          path.join(localAppData, 'Microsoft', 'Windows', 'Fonts', 'LXGWWenKai-Regular.ttf'),
-        ]
-      : []),
   ];
 
   for (const candidate of candidates) {
@@ -232,11 +238,18 @@ export function buildWebFonts({
       if (subsetOk) {
         const buf = fs.readFileSync(tmpWoff2);
         const hash = shortBufferHash(buf);
-        const fileName = `lxgw-wenkai.${hash}.woff2`;
+        const srcBase = path.basename(editorialFontSource).toLowerCase();
+        const isNotoSerif = srcBase.includes('notoserifsc');
+        const isVariable = srcBase.includes('-vf');
+        const filePrefix = isNotoSerif ? 'noto-serif-sc' : 'lxgw-wenkai';
+        const family = isNotoSerif ? 'Noto Serif SC' : 'LXGW WenKai Screen';
+        const weight = isVariable ? '200 900' : '400';
+        const fileName = `${filePrefix}.${hash}.woff2`;
         fs.writeFileSync(path.join(outFontsDir, fileName), buf);
         keepFiles.add(fileName);
         editorial = {
-          family: 'LXGW WenKai Screen',
+          family,
+          weight,
           url: `/fonts/${fileName}`,
           bytes: buf.length,
           charCount,
