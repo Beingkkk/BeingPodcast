@@ -99,7 +99,7 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
       coverClickTimerRef.current = window.setTimeout(() => {
         coverClickTimerRef.current = null;
         onCoverClick?.();
-      }, 220);
+      }, 260);
       return;
     }
     onCoverClick?.();

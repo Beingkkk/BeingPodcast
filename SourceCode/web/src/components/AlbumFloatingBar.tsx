@@ -87,6 +87,7 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
     <aside
       aria-label="全辑唱机条"
       data-testid="album-floating-bar"
+      data-no-canvas-dblclick="true"
       className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4"
     >
       <div

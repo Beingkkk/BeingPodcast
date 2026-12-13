@@ -9,6 +9,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import beingWorldWordmarkLight from '../assets/brand/being-world-wordmark-light.webp';
+import { copyTextToClipboard } from '../lib/clipboard';
 import type { SiteConfig } from '../types/podcast';
 import { BrandLogo } from './BrandLogo';
 
@@ -16,7 +17,6 @@ interface AboutModalProps {
   open: boolean;
   onClose: () => void;
   site?: SiteConfig;
-  tone?: 'light' | 'dark';
 }
 
 const DEFAULT_PRIMARY_EMAIL = 'being_xiong@outlook.com';
@@ -32,20 +32,36 @@ const DEFAULT_MAIN_SITE = 'https://being.net.ai';
  */
 export function AboutModal({ open, onClose, site }: AboutModalProps) {
   const reduced = useReducedMotion();
-  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<{
+    addr: string;
+    status: 'copied' | 'failed';
+  } | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus({ preventScroll: true });
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      const prev = prevFocusRef.current;
+      if (prev && document.contains(prev)) {
+        prev.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
 
   useEffect(() => {
     return () => {
@@ -60,16 +76,13 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
   const feishuWikiUrl = site?.feishuWikiUrl || DEFAULT_FEISHU_WIKI;
 
   const handleCopyEmail = useCallback((addr: string) => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(addr).catch(() => {
-        // 剪贴板权限受限时静默保留视觉反馈
-      });
-    }
-    setCopiedEmail(addr);
-    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopiedEmail((prev) => (prev === addr ? null : prev));
-    }, 2000);
+    void copyTextToClipboard(addr).then((ok) => {
+      setCopyFeedback({ addr, status: ok ? 'copied' : 'failed' });
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyFeedback((prev) => (prev?.addr === addr ? null : prev));
+      }, 2000);
+    });
   }, []);
 
   const staggerItem = (delaySec: number) => ({
@@ -86,6 +99,8 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
     <AnimatePresence>
       {open && (
         <motion.div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="about-modal-title"
@@ -96,7 +111,7 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
           exit={{ opacity: 0 }}
           transition={{ duration: reduced ? 0.01 : 0.24 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#050609]/76 p-4 backdrop-blur-xl sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#050609]/76 p-4 backdrop-blur-xl focus:outline-none sm:p-6"
         >
           <motion.div
             initial={reduced ? { opacity: 1 } : { opacity: 0, y: 20, scale: 0.962 }}
@@ -285,7 +300,9 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
               {/* 双邮箱建筑卡：Outlook + 163 均支持直邮与各自一键复制 */}
               <div className="mt-2.5 divide-y divide-white/[0.07] rounded-[10px] border border-white/12 bg-white/[0.03]">
                 {emailList.map((addr, idx) => {
-                  const isCopied = copiedEmail === addr;
+                  const isCopied = copyFeedback?.addr === addr && copyFeedback.status === 'copied';
+                  const isCopyFailed =
+                    copyFeedback?.addr === addr && copyFeedback.status === 'failed';
                   return (
                     <div
                       key={addr}
@@ -324,6 +341,8 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
                             <Check size={11} weight="bold" className="text-[#D4AF6A]" />
                             <span className="text-[#D4AF6A]">已复制</span>
                           </>
+                        ) : isCopyFailed ? (
+                          <span className="text-[#E68A8A]">请手动复制</span>
                         ) : (
                           <>
                             <Copy size={11} weight="regular" />

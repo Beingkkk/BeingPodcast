@@ -1,16 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  /* 暗房画廊基底 × 纸白阅读色板 */
+  /* 暗房画廊基底与默认象牙白墨色 */
   --bg-canvas: #0A0B0E;
-  --bg-subtle: #F7F7F5;
-  --bg-surface: #FFFFFF;
-  --ink-primary: #141414;
-  --ink-body: #2C2C2A;
-  --ink-secondary: #6E6E6A;
-  --ink-muted: #9B9B96;
-  --border-hairline: #E8E8E4;
-  --border-subtle: #F1F1EE;
+  --ink-light: #F5F2EB;
   --font-sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "Helvetica Neue", "Microsoft YaHei", -apple-system, sans-serif;
   --font-editorial: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", serif;
 }
@@ -18,8 +11,8 @@
 @layer base {
   html {
     background-color: var(--bg-canvas);
-    color: var(--ink-primary);
-    color-scheme: light;
+    color: var(--ink-light);
+    color-scheme: dark;
     font-family: var(--font-sans);
     letter-spacing: 0.005em;
     overflow-x: clip;
@@ -32,7 +25,7 @@
     margin: 0;
     min-height: 100dvh;
     background-color: var(--bg-canvas);
-    color: var(--ink-primary);
+    color: var(--ink-light);
     font-family: var(--font-sans);
     overflow-x: clip;
   }
@@ -52,10 +45,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 东方精装书竖排腰封排版 */
-.writing-vertical-rl {
-  writing-mode: vertical-rl;
-  text-orientation: upright;
+/* 仅在桌面宽屏且视口高度充裕时锁定 100dvh 零滚动，矮屏笔记本自动回落自然滚动防裁切 */
+@media (min-width: 1024px) and (min-height: 760px) {
+  .cinema-desktop-lock {
+    height: 100dvh;
+    overflow: hidden;
+  }
 }
 
 /* 柔和纸面斜光反射（随 3D 倾角移动） */

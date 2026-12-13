@@ -62,7 +62,7 @@ function measureRect(el: HTMLElement | null): RectBox | null {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
-function isRectVisibleInViewport(r: RectBox): boolean {
+export function isRectVisibleInViewport(r: RectBox): boolean {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   return r.left + r.width > 0 && r.left < vw && r.top + r.height > 0 && r.top < vh;
@@ -148,7 +148,8 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
         return;
       }
 
-      if (performance.now() - startTs < 460) {
+      const probeLimitMs = flight.kind === 'emerge-from-painting' ? 500 : 240;
+      if (performance.now() - startTs < probeLimitMs) {
         rafRef.current = window.requestAnimationFrame(probe);
       } else if (flight.kind !== 'emerge-from-painting') {
         setFlight((prev) => (prev?.id === activeId ? null : prev));

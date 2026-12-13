@@ -263,7 +263,7 @@ void main() {
   float starGlow = 0.0;
   if (surroundEnv > 0.02 && rRing > 1.04 && rRing < 3.2) {
     float sTheta = theta - dirSign * (logR * 2.1 - t * 3.0);
-    vec2 cell = vec2(sTheta * 4.2, logR * 5.6 - t * 3.6 * dirSign);
+    vec2 cell = vec2(sTheta * (24.0 / TAU), logR * 5.6 - t * 3.6 * dirSign);
     vec2 cellId = floor(cell);
     vec2 cellUv = fract(cell) - 0.5;
     float rnd = hash21(cellId);
@@ -328,6 +328,7 @@ function loadCoverImage(url: string): Promise<HTMLImageElement> {
   }
   return new Promise((resolve, reject) => {
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.decoding = 'sync';
     img.onload = () => {
       imageCache.set(url, img);
@@ -384,7 +385,7 @@ export function VortexPortalCanvas({
   onLanded,
   onComplete,
 }: VortexPortalCanvasProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const toRectRef = useRef<RectBox | null | undefined>(toRect);
   toRectRef.current = toRect;
   const onLandedRef = useRef(onLanded);
@@ -393,8 +394,16 @@ export function VortexPortalCanvas({
   onCompleteRef.current = onComplete;
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const host = hostRef.current;
+    if (!host) return;
+
+    // 每次 effect 周期挂入独立 <canvas> 并在清理时卸载 + 释放 WebGL 上下文，
+    // 兼顾 React 19 StrictMode 双挂载安全与长会话多轮转场零上下文配额泄漏
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.setAttribute('data-testid', 'vortex-portal-canvas');
+    canvas.className = 'pointer-events-none block h-full w-full';
+    host.appendChild(canvas);
 
     let cancelled = false;
     let rafId = 0;
@@ -413,12 +422,17 @@ export function VortexPortalCanvas({
       return () => {
         cancelled = true;
         window.clearTimeout(fallbackTimer);
+        if (canvas.parentNode === host) host.removeChild(canvas);
       };
     }
 
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
     if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      if (canvas.parentNode === host) host.removeChild(canvas);
       onCompleteRef.current();
       return;
     }
@@ -427,6 +441,8 @@ export function VortexPortalCanvas({
     if (!program) {
       gl.deleteShader(vs);
       gl.deleteShader(fs);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      if (canvas.parentNode === host) host.removeChild(canvas);
       onCompleteRef.current();
       return;
     }
@@ -438,6 +454,8 @@ export function VortexPortalCanvas({
       gl.deleteProgram(program);
       gl.deleteShader(vs);
       gl.deleteShader(fs);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      if (canvas.parentNode === host) host.removeChild(canvas);
       onCompleteRef.current();
       return;
     }
@@ -482,25 +500,33 @@ export function VortexPortalCanvas({
     resize();
     window.addEventListener('resize', resize, { passive: true });
 
-    const startTime = performance.now();
-
     const startRender = (img: HTMLImageElement) => {
       if (cancelled) return;
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      try {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      } catch {
+        if (!cancelled) onCompleteRef.current();
+        return;
+      }
 
       gl.useProgram(program);
       gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
       gl.enableVertexAttribArray(posLoc);
       gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
 
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      // 单次全屏着色器直出 straight alpha，匹配 premultipliedAlpha: false；
+      // 禁用 WebGL 混合以避免帧缓冲出现 RGB*A / A^2 双重衰减与暗边发灰
+      gl.disable(gl.BLEND);
 
+      let startTime = 0;
       let landedNotified = false;
+      let lockedToRect: RectBox | null | undefined = toRectRef.current;
+
       const render = (now: number) => {
         if (cancelled) return;
+        if (startTime === 0) startTime = now;
         const progress = Math.min(1, Math.max(0, (now - startTime) / durationMs));
         if (!landedNotified && progress >= 0.89) {
           landedNotified = true;
@@ -513,8 +539,15 @@ export function VortexPortalCanvas({
           resize();
         }
 
+        // emerge 阶段仅在飞落启程（t <= 0.48）前接收目标锚点，杜绝晚到坐标引起半空瞬移
+        if (direction !== 'emerge' || progress <= 0.48) {
+          if (toRectRef.current) {
+            lockedToRect = toRectRef.current;
+          }
+        }
+
         const fromN = toNormalizedRect(fromRect, vw, vh);
-        const target = toRectRef.current;
+        const target = lockedToRect;
         const toN = toNormalizedRect(target, vw, vh);
 
         gl.clearColor(0, 0, 0, 0);
@@ -569,14 +602,15 @@ export function VortexPortalCanvas({
       gl.deleteProgram(program);
       gl.deleteShader(vs);
       gl.deleteShader(fs);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      if (canvas.parentNode === host) host.removeChild(canvas);
     };
   }, [coverUrl, direction, fromRect, palette, durationMs]);
 
   return (
-    <canvas
-      ref={canvasRef}
+    <div
+      ref={hostRef}
       aria-hidden="true"
-      data-testid="vortex-portal-canvas"
       className="pointer-events-none fixed inset-0 z-50 h-full w-full"
     />
   );

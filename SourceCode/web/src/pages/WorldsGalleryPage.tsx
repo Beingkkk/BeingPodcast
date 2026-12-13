@@ -8,7 +8,7 @@ import { AlbumSleeveCard } from '../components/AlbumSleeveCard';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { BrandLogo } from '../components/BrandLogo';
 import { usePlayer } from '../context/PlayerContext';
-import { useSpatialTransition } from '../context/SpatialTransitionContext';
+import { isRectVisibleInViewport, useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 import { formatPadNumber, resolveMediaUrl, sortEpisodesChronological } from '../lib/media';
@@ -114,7 +114,7 @@ export function WorldsGalleryPage() {
       `[data-testid="album-card-${anchorEp.slug}"] a`
     ) as HTMLElement | null;
     const fromRect = getElementRect(cardEl);
-    if (!fromRect) return;
+    if (!fromRect || !isRectVisibleInViewport(fromRect)) return;
     launchArtworkFlight({
       slug: anchorEp.slug,
       targetKey: `cinema:${anchorEp.slug}`,
@@ -355,7 +355,6 @@ export function WorldsGalleryPage() {
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         site={catalog?.site}
-        tone="dark"
       />
     </div>
   );

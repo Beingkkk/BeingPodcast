@@ -90,6 +90,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const coverClickTimerRef = useRef<number | null>(null);
   const echoTimerRef = useRef<number | null>(null);
   const cinemaArtRef = useRef<HTMLButtonElement | null>(null);
+  const lastSyncedMusicSlugRef = useRef<string | null>(null);
   const consumedLocationKeyRef = useRef<string | null>(
     initialPreserveSlug ? location.key : null
   );
@@ -149,17 +150,28 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     }
   }, [episodes, focusedSlug]);
 
-  // 连播原声切到下一首时，暗房画境与游标轻柔同步
+  // 连播原声切到新曲时，暗房画境与游标轻柔同步；异步 play 事件落地或暂停后继续播同一首不强行拉回用户正在浏览的篇章
   useEffect(() => {
+    if (trackMode !== 'music' || !currentEpisode || (!isAlbumSession && !isPlaying)) {
+      lastSyncedMusicSlugRef.current = null;
+      return;
+    }
     if (
-      isPlaying &&
-      trackMode === 'music' &&
-      currentEpisode &&
+      lastSyncedMusicSlugRef.current !== currentEpisode.slug &&
       episodes.some((ep) => ep.slug === currentEpisode.slug)
     ) {
+      lastSyncedMusicSlugRef.current = currentEpisode.slug;
       setFocusedSlug(currentEpisode.slug);
     }
-  }, [isPlaying, trackMode, currentEpisode?.slug, episodes]);
+  }, [isAlbumSession, isPlaying, trackMode, currentEpisode, episodes]);
+
+  // 切换聚焦篇章时清理挂起的封面单击定时器，避免误开新篇章灯箱
+  useEffect(() => {
+    if (coverClickTimerRef.current) {
+      window.clearTimeout(coverClickTimerRef.current);
+      coverClickTimerRef.current = null;
+    }
+  }, [focusedSlug]);
 
   const focusedIndex = useMemo(() => {
     if (episodes.length === 0) return 0;
@@ -249,16 +261,31 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     pointerY.set(0);
   }, [pointerX, pointerY]);
 
-  const handleTouchStart = useCallback((e: React.TouchEvent<HTMLElement>) => {
-    const t = e.touches[0];
-    if (!t) return;
-    touchStartRef.current = { x: t.clientX, y: t.clientY };
-  }, []);
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      if (aboutOpen || lightboxOpen || coinOpen) {
+        touchStartRef.current = null;
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest('[data-testid="aperture-dial-rail"], [data-no-canvas-dblclick="true"]')
+      ) {
+        touchStartRef.current = null;
+        return;
+      }
+      const t = e.touches[0];
+      if (!t) return;
+      touchStartRef.current = { x: t.clientX, y: t.clientY };
+    },
+    [aboutOpen, lightboxOpen, coinOpen]
+  );
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLElement>) => {
       const start = touchStartRef.current;
       touchStartRef.current = null;
+      if (aboutOpen || lightboxOpen || coinOpen) return;
       const t = e.changedTouches[0];
       if (!start || !t) return;
       const dx = t.clientX - start.x;
@@ -267,7 +294,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         handleStep(dx < 0 ? 1 : -1);
       }
     },
-    [handleStep]
+    [aboutOpen, lightboxOpen, coinOpen, handleStep]
   );
 
   const handlePlayFullEp = useCallback(() => {
@@ -297,7 +324,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     coverClickTimerRef.current = window.setTimeout(() => {
       coverClickTimerRef.current = null;
       setLightboxOpen(true);
-    }, 220);
+    }, 260);
   }, [focusedEpisode, handlePlayFocusedSong]);
 
   // Logo 单击：暗房星轨几何校准重绘；双击：原位弹出硬币翻转回正纯炫技（绝不切篇、绝不打断音乐）
@@ -419,7 +446,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   return (
     <div
       data-testid="cinema-entrance"
-      className="relative flex min-h-[100dvh] flex-col overflow-x-clip bg-[#0A0B0E] text-[#F5F2EB] lg:h-[100dvh] lg:overflow-hidden"
+      className="cinema-desktop-lock relative flex min-h-[100dvh] flex-col overflow-x-clip bg-[#0A0B0E] text-[#F5F2EB]"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onDoubleClick={handleCanvasDoubleClick}
@@ -959,7 +986,6 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         site={catalog?.site}
-        tone="dark"
       />
     </div>
   );

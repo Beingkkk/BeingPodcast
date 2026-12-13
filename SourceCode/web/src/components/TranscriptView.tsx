@@ -39,6 +39,7 @@ export const TranscriptView = memo(function TranscriptView({
 
   useEffect(() => {
     return () => {
+      if (detachTimerRef.current) window.clearTimeout(detachTimerRef.current);
       if (clickSeekTimerRef.current) window.clearTimeout(clickSeekTimerRef.current);
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
     };
@@ -73,7 +74,7 @@ export const TranscriptView = memo(function TranscriptView({
       clickSeekSentIdRef.current = null;
       setUserDetached(false);
       onSeekSentence(sent.start);
-    }, 210);
+    }, 260);
   };
 
   const normalizedQuery = query.trim().toLowerCase();

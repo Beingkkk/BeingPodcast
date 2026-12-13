@@ -52,7 +52,21 @@ export function CoinOracleOverlay({
       }
     }, totalMs);
 
-    return () => window.clearTimeout(timer);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (completedRef.current !== tossId) {
+          completedRef.current = tossId;
+          onComplete();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open, tossId, reduced, onComplete]);
 
   const handleEarlyDismiss = () => {
@@ -94,7 +108,11 @@ export function CoinOracleOverlay({
           onClick={handleEarlyDismiss}
           initial={{ opacity: 0 }}
           animate={{ opacity: [0, 1, 1, 0] }}
-          exit={{ opacity: 0 }}
+          exit={{
+            opacity: 0,
+            pointerEvents: 'none',
+            transition: { duration: reduced ? 0.01 : 0.2, ease: 'easeOut' },
+          }}
           transition={
             reduced
               ? { duration: 0.2 }

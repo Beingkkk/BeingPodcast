@@ -25,6 +25,7 @@ import { VinylSleeveArt } from '../components/VinylSleeveArt';
 import { usePlayer } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
+import { copyTextToClipboard } from '../lib/clipboard';
 import {
   DEFAULT_STUDY_PALETTE,
   extractCoverPalette,
@@ -239,7 +240,7 @@ export function SpreadReaderPage() {
   useEffect(() => {
     if (!activeEpisode) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (aboutOpen) return;
+      if (aboutOpen || lightboxOpen) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
@@ -279,6 +280,7 @@ export function SpreadReaderPage() {
   }, [
     activeEpisode,
     aboutOpen,
+    lightboxOpen,
     isThisEpisode,
     isMusicActive,
     hasPlayableMusic,
@@ -324,16 +326,13 @@ export function SpreadReaderPage() {
       if (!activeEpisode) return;
       const siteTitle = catalog?.site?.title || 'Being 的世界';
       const formatted = `「${sentenceText.trim()}」\n-- ${activeEpisode.title} · ${siteTitle}`;
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(formatted).catch(() => {
-          // 剪贴板权限受限时静默保留视觉反馈
-        });
-      }
-      setQuoteToast('已抄录这一句');
-      if (quoteToastTimerRef.current) window.clearTimeout(quoteToastTimerRef.current);
-      quoteToastTimerRef.current = window.setTimeout(() => {
-        setQuoteToast(null);
-      }, 2200);
+      void copyTextToClipboard(formatted).then((ok) => {
+        setQuoteToast(ok ? '已抄录这一句' : '剪贴板受限，请手动选中复制');
+        if (quoteToastTimerRef.current) window.clearTimeout(quoteToastTimerRef.current);
+        quoteToastTimerRef.current = window.setTimeout(() => {
+          setQuoteToast(null);
+        }, 2200);
+      });
     },
     [activeEpisode, catalog?.site?.title]
   );
@@ -497,7 +496,6 @@ export function SpreadReaderPage() {
                   isActiveAudio={isThisEpisode && isPlaying}
                   hasSong={Boolean(activeEpisode.themeSong)}
                   songTitle={activeEpisode.themeSong?.title}
-                  artworkTargetKey={`episode:${activeEpisode.slug}`}
                   variant="spread"
                   tone="dark"
                   priority
@@ -887,7 +885,6 @@ export function SpreadReaderPage() {
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         site={catalog?.site}
-        tone="dark"
       />
     </div>
   );

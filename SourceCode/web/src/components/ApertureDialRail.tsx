@@ -45,6 +45,7 @@ export const ApertureDialRail = memo(function ApertureDialRail({
     pointerId: number;
     startClientX: number;
     startTrackX: number;
+    startIdx: number;
     moved: boolean;
     lastScrubbedSlug: string | null;
   } | null>(null);
@@ -67,71 +68,90 @@ export const ApertureDialRail = memo(function ApertureDialRail({
     return () => window.removeEventListener('resize', measure);
   }, []);
 
-  if (episodes.length === 0) return null;
-
-  const focusedIdx = Math.max(
-    0,
-    episodes.findIndex((ep) => ep.slug === focusedSlug)
-  );
-  const focusedEpisode = episodes[focusedIdx] || episodes[0];
+  const count = episodes.length;
+  const safeCount = Math.max(1, count);
+  const focusedIdx =
+    count > 0
+      ? Math.max(
+          0,
+          episodes.findIndex((ep) => ep.slug === focusedSlug)
+        )
+      : 0;
+  const focusedEpisode = episodes[focusedIdx] || episodes[0] || null;
   const focusedPalette = focusedEpisode?.coverPalette || DEFAULT_STUDY_PALETTE;
 
   // 响应式最小槽宽：确保桌面端长曲名舒展，移动端不挤叠；超出视口即平滑启用滑动对焦环
   const minSlotWidth = viewportWidth >= 768 ? 156 : viewportWidth >= 460 ? 64 : 44;
-  const neededWidth = episodes.length * minSlotWidth;
-  const isScrollable = viewportWidth > 0 && neededWidth > viewportWidth + 2;
+  const neededWidth = count * minSlotWidth;
+  const isScrollable = count > 0 && viewportWidth > 0 && neededWidth > viewportWidth + 2;
   const slotWidth =
     viewportWidth > 0
       ? isScrollable
         ? minSlotWidth
-        : viewportWidth / episodes.length
+        : viewportWidth / safeCount
       : minSlotWidth;
-  const trackWidth = slotWidth * episodes.length;
+  const trackWidth = slotWidth * safeCount;
   const minTranslateX = isScrollable ? Math.min(0, viewportWidth - trackWidth) : 0;
 
   const targetX = useMemo(() => {
-    if (!isScrollable || viewportWidth <= 0) return 0;
+    if (!isScrollable || viewportWidth <= 0 || count === 0) return 0;
     const idealCenter = viewportWidth / 2 - (focusedIdx + 0.5) * slotWidth;
     return Math.max(minTranslateX, Math.min(0, idealCenter));
-  }, [isScrollable, viewportWidth, focusedIdx, slotWidth, minTranslateX]);
+  }, [isScrollable, viewportWidth, count, focusedIdx, slotWidth, minTranslateX]);
 
   const currentX = dragOffsetX !== null ? dragOffsetX : targetX;
   const canFadeLeft = isScrollable && currentX < -6;
   const canFadeRight = isScrollable && currentX > minTranslateX + 6;
 
   // 绑定在连续轨道带上的毫米级光学刻度（随轨道一起滑动）
-  const totalTicks = episodes.length * SUB_TICKS_PER_SLOT + 1;
+  const totalTicks = count > 0 ? count * SUB_TICKS_PER_SLOT + 1 : 0;
   const tickIndices = useMemo(
     () => Array.from({ length: totalTicks }, (_, i) => i),
     [totalTicks]
   );
 
-  // 清除挂起的点击屏蔽标记
+  const resetDragState = useCallback((shouldSuppressClick: boolean) => {
+    if (shouldSuppressClick) {
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 80);
+    }
+    dragStateRef.current = null;
+    setIsDragging(false);
+    setDragOffsetX(null);
+  }, []);
+
+  // 全局兜底清理：即使未达 6px 拖拽阈值就在轨外松手，也不会残留鼠标粘连状态
   useEffect(() => {
-    if (!isDragging) return;
-    const reset = () => {
-      dragStateRef.current = null;
-      setIsDragging(false);
-      setDragOffsetX(null);
+    const onGlobalPointerEnd = (e: PointerEvent) => {
+      const state = dragStateRef.current;
+      if (!state || state.pointerId !== e.pointerId) return;
+      resetDragState(state.moved);
     };
-    window.addEventListener('pointercancel', reset);
-    return () => window.removeEventListener('pointercancel', reset);
-  }, [isDragging]);
+    window.addEventListener('pointerup', onGlobalPointerEnd, { passive: true });
+    window.addEventListener('pointercancel', onGlobalPointerEnd, { passive: true });
+    return () => {
+      window.removeEventListener('pointerup', onGlobalPointerEnd);
+      window.removeEventListener('pointercancel', onGlobalPointerEnd);
+    };
+  }, [resetDragState]);
 
   const handleTrackPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (viewportWidth <= 0) return;
+      if (viewportWidth <= 0 || count === 0) return;
       dragStateRef.current = {
         active: true,
         pointerId: e.pointerId,
         startClientX: e.clientX,
         startTrackX: targetX,
+        startIdx: focusedIdx,
         moved: false,
         lastScrubbedSlug: focusedSlug,
       };
     },
-    [viewportWidth, targetX, focusedSlug]
+    [viewportWidth, count, targetX, focusedIdx, focusedSlug]
   );
 
   const handleTrackPointerMove = useCallback(
@@ -144,6 +164,12 @@ export const ApertureDialRail = memo(function ApertureDialRail({
 
       const state = dragStateRef.current;
       if (!state || !state.active || state.pointerId !== e.pointerId) return;
+
+      // 鼠标左键已松开却遗漏 pointerup（如在轨外释放）时立即重置，杜绝悬空误拖拽
+      if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+        resetDragState(state.moved);
+        return;
+      }
 
       const dx = e.clientX - state.startClientX;
       if (!state.moved && Math.abs(dx) > 6) {
@@ -167,12 +193,13 @@ export const ApertureDialRail = memo(function ApertureDialRail({
         }
         setDragOffsetX(nextX);
 
-        // 实时计算当前滑过中央准星的章节，丝滑预览切换
-        const centerOnTrack = viewportWidth / 2 - nextX;
-        const nearestIdx = Math.max(
-          0,
-          Math.min(episodes.length - 1, Math.floor(centerOnTrack / slotWidth))
+        // 以按下时的起始章节为基准做线性步进映射，消除边缘夹紧导致的 7px 跨篇瞬移与首尾不可达
+        const dragSpanPerStep = Math.max(
+          48,
+          Math.min(slotWidth, -minTranslateX / Math.max(1, count - 1))
         );
+        const deltaSlots = Math.round(-dx / dragSpanPerStep);
+        const nearestIdx = Math.max(0, Math.min(count - 1, state.startIdx + deltaSlots));
         const nearestEp = episodes[nearestIdx];
         if (nearestEp && nearestEp.slug !== state.lastScrubbedSlug) {
           state.lastScrubbedSlug = nearestEp.slug;
@@ -182,7 +209,7 @@ export const ApertureDialRail = memo(function ApertureDialRail({
         // 未溢出时，横向拖拽滑尺像调音推子一样直接划选篇章
         const rect = vp.getBoundingClientRect();
         const localX = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left));
-        const idx = Math.max(0, Math.min(episodes.length - 1, Math.floor(localX / slotWidth)));
+        const idx = Math.max(0, Math.min(count - 1, Math.floor(localX / slotWidth)));
         const ep = episodes[idx];
         if (ep && ep.slug !== state.lastScrubbedSlug) {
           state.lastScrubbedSlug = ep.slug;
@@ -190,22 +217,23 @@ export const ApertureDialRail = memo(function ApertureDialRail({
         }
       }
     },
-    [currentX, isScrollable, minTranslateX, viewportWidth, episodes, slotWidth, onSelect]
+    [
+      currentX,
+      isScrollable,
+      minTranslateX,
+      count,
+      episodes,
+      slotWidth,
+      onSelect,
+      resetDragState,
+    ]
   );
 
   const finishDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const state = dragStateRef.current;
       if (!state || state.pointerId !== e.pointerId) return;
-      if (state.moved) {
-        suppressNextClickRef.current = true;
-        window.setTimeout(() => {
-          suppressNextClickRef.current = false;
-        }, 80);
-      }
-      dragStateRef.current = null;
-      setIsDragging(false);
-      setDragOffsetX(null);
+      resetDragState(state.moved);
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
@@ -214,7 +242,7 @@ export const ApertureDialRail = memo(function ApertureDialRail({
         // 忽略释放失败
       }
     },
-    []
+    [resetDragState]
   );
 
   const handleTrackPointerLeave = useCallback(() => {
@@ -231,6 +259,8 @@ export const ApertureDialRail = memo(function ApertureDialRail({
     }
     return 'linear-gradient(90deg, #000 0%, #000 92%, transparent 100%)';
   }, [canFadeLeft, canFadeRight]);
+
+  if (count === 0) return null;
 
   const activeNeedleX = (focusedIdx + 0.5) * slotWidth;
 
@@ -260,7 +290,13 @@ export const ApertureDialRail = memo(function ApertureDialRail({
           onPointerDown={handleTrackPointerDown}
           onPointerMove={handleTrackPointerMove}
           onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
           onPointerLeave={handleTrackPointerLeave}
+          onScroll={(e) => {
+            if (e.currentTarget.scrollLeft !== 0) {
+              e.currentTarget.scrollLeft = 0;
+            }
+          }}
           className={`relative flex-1 overflow-hidden py-1 touch-pan-y ${
             isDragging ? 'cursor-grabbing' : isScrollable ? 'cursor-grab' : 'cursor-ew-resize'
           }`}

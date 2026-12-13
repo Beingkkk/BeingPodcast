@@ -36,18 +36,38 @@ export function ArtworkLightbox({
   const reduced = useReducedMotion();
   const { launchArtworkFlight, getElementRect } = useSpatialTransition();
   const lightboxArtRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const isOpen = Boolean(episode);
 
   useEffect(() => {
-    if (!episode) return;
+    if (!isOpen) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus({ preventScroll: true });
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
+      } else if (e.code === 'Space') {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag !== 'button' && tag !== 'a' && tag !== 'input' && tag !== 'textarea') {
+          e.preventDefault();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [episode, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      const prev = prevFocusRef.current;
+      if (prev && document.contains(prev)) {
+        prev.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen]);
 
   const palette = episode?.coverPalette || DEFAULT_STUDY_PALETTE;
   const coverUrl = episode?.coverUrl ? resolveMediaUrl(episode.coverUrl) : undefined;
@@ -59,6 +79,8 @@ export function ArtworkLightbox({
     <AnimatePresence>
       {episode && (
         <motion.div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={`原画鉴赏：${episode.title}`}
@@ -69,7 +91,7 @@ export function ArtworkLightbox({
           exit={{ opacity: 0 }}
           transition={{ duration: reduced ? 0.01 : 0.28 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06070A]/90 px-4 py-8 backdrop-blur-xl sm:px-8"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06070A]/90 px-4 py-8 backdrop-blur-xl focus:outline-none sm:px-8"
         >
           {/* 柔和主题氛围晕染 */}
           <div

@@ -1,5 +1,5 @@
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
-import { useEffect, useRef } from 'react';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Variants } from 'motion/react';
+import { useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { PlayerProvider } from './context/PlayerContext';
 import { SpatialTransitionProvider } from './context/SpatialTransitionContext';
@@ -107,36 +107,45 @@ function getTransitionSpec(
   };
 }
 
+type TransitionSpec = ReturnType<typeof getTransitionSpec>;
+
+const ROUTE_VARIANTS: Variants = {
+  initial: (spec: TransitionSpec) => spec.initial,
+  animate: (spec: TransitionSpec) => spec.animate,
+  exit: (spec: TransitionSpec) => spec.exit,
+};
+
 function AnimatedRoutes() {
   const location = useLocation();
   const reduced = Boolean(useReducedMotion());
   const current = classifyRoute(location.pathname);
 
-  const prevRouteRef = useRef<{ group: RouteGroup; key: string }>(current);
-  const lockedSpecRef = useRef<{
+  const [routeNav, setRouteNav] = useState<{
     key: string;
-    spec: ReturnType<typeof getTransitionSpec>;
+    group: RouteGroup;
+    prevGroup: RouteGroup;
+    changed: boolean;
     flashId: number;
   }>({
     key: current.key,
-    spec: getTransitionSpec(current.group, current.group, false, reduced),
+    group: current.group,
+    prevGroup: current.group,
+    changed: false,
     flashId: 0,
   });
 
-  if (lockedSpecRef.current.key !== current.key) {
-    const nextSpec = getTransitionSpec(prevRouteRef.current.group, current.group, true, reduced);
-    lockedSpecRef.current = {
+  if (routeNav.key !== current.key) {
+    setRouteNav({
       key: current.key,
-      spec: nextSpec,
-      flashId: lockedSpecRef.current.flashId + 1,
-    };
+      group: current.group,
+      prevGroup: routeNav.group,
+      changed: true,
+      flashId: routeNav.flashId + 1,
+    });
   }
 
-  useEffect(() => {
-    prevRouteRef.current = current;
-  }, [current.group, current.key]);
-
-  const { spec, flashId } = lockedSpecRef.current;
+  const spec = getTransitionSpec(routeNav.prevGroup, routeNav.group, routeNav.changed, reduced);
+  const { flashId } = routeNav;
 
   return (
     <>
@@ -157,13 +166,15 @@ function AnimatedRoutes() {
       </AnimatePresence>
 
       <div className="min-h-[100dvh] w-full overflow-x-clip">
-        <AnimatePresence mode="wait" initial={false}>
+        <AnimatePresence mode="wait" initial={false} custom={spec}>
           <motion.div
             key={current.key}
             data-route-group={current.group}
-            initial={spec.initial}
-            animate={spec.animate}
-            exit={spec.exit}
+            custom={spec}
+            variants={ROUTE_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             className="min-h-[100dvh] w-full"
           >
             <Routes location={location}>
