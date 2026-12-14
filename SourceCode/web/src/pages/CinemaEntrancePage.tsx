@@ -1,4 +1,4 @@
-import { ArrowRight, MusicNotes, Pause, Play, SquaresFour } from '@phosphor-icons/react';
+import { ArrowRight, MusicNotes, Pause, Play, SquaresFour, Waveform } from '@phosphor-icons/react';
 import {
   AnimatePresence,
   motion,
@@ -17,15 +17,26 @@ import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { ApertureDialRail } from '../components/ApertureDialRail';
 import { ArtworkLightbox } from '../components/ArtworkLightbox';
 import { BrandLogoButton } from '../components/BrandLogoButton';
+import {
+  CinemaPointerPlayground,
+  type CanvasStreakNoteEvent,
+} from '../components/CinemaPointerPlayground';
 import { CoinOracleOverlay, type CoinOriginRect } from '../components/CoinOracleOverlay';
 import { CraftVinylDisc } from '../components/CraftVinylDisc';
 import { MagneticSurface } from '../components/MagneticSurface';
-import { RhythmLightStage } from '../components/RhythmLightStage';
+import { RhythmLightStage, type RhythmLightMode } from '../components/RhythmLightStage';
 import { usePlayer } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
-import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 import {
+  buildFallbackEdgeColors,
+  DEFAULT_STUDY_PALETTE,
+  extractCoverEdgeColors,
+  type CoverEdgeColors,
+} from '../lib/coverPalette';
+import {
+  findActivePosition,
+  flattenSentences,
   formatChineseChapter,
   formatPadNumber,
   getActiveLyricLine,
@@ -34,7 +45,7 @@ import {
   sortEpisodesChronological,
 } from '../lib/media';
 import { getOrbitCoord } from '../lib/orbitMeta';
-import type { EpisodeItem } from '../types/podcast';
+import type { EpisodeItem, TranscriptData } from '../types/podcast';
 
 interface CinemaEntrancePageProps {
   openAboutOnMount?: boolean;
@@ -48,6 +59,33 @@ interface CanvasWhisperEcho {
   quote: string;
   color: [number, number, number];
 }
+
+interface CanvasStreakNote {
+  id: number;
+  x: number;
+  y: number;
+  coord: string;
+  note: string;
+  color: [number, number, number];
+}
+
+const DARKROOM_WHISPERS = [
+  '左手搭结构，右手留一点颜色与声音。',
+  '此刻没有待办事项，先在这里听一会儿。',
+  '把没写进架构图的念头，留给夜里的声音。',
+  '退半步看世界，有时比往前冲更清楚。',
+  '每一篇小世界，都藏着一首同频的歌。',
+] as const;
+
+const DARKROOM_STREAK_NOTES = [
+  '连续五次轻敲暗房，留下一枚未归档的显影时间戳。',
+  '不必把每个念头都做成系统，有些只需要被听见。',
+  '当一切都在加速，慢半拍反而是最稳的刻度。',
+  '画框外是工程秩序，画框里是留给自己的一小块留白。',
+  '声音落进暗房时，水彩边缘会替文字慢慢呼吸。',
+] as const;
+
+const cinemaTranscriptCache = new Map<string, TranscriptData>();
 
 function rgbStr(c: [number, number, number], a: number): string {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
@@ -69,9 +107,12 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     isPlaying,
     currentTime,
     isAlbumSession,
+    isFloatingSession,
     setAlbumQueue,
+    playEpisode,
     playAlbumFromStart,
     playAlbumTrack,
+    togglePlay,
   } = usePlayer();
 
   const initialPreserveSlug =
@@ -85,15 +126,31 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const [coinOriginRect, setCoinOriginRect] = useState<CoinOriginRect | null>(null);
   const [coinTossId, setCoinTossId] = useState(0);
   const [canvasEcho, setCanvasEcho] = useState<CanvasWhisperEcho | null>(null);
+  const [streakNote, setStreakNote] = useState<CanvasStreakNote | null>(null);
+  const [wordmarkSweepKey, setWordmarkSweepKey] = useState(0);
+  const [whisperTagline, setWhisperTagline] = useState<string | null>(null);
+  const [compassSpinCount, setCompassSpinCount] = useState(0);
+  const [focusedTranscript, setFocusedTranscript] = useState<TranscriptData | null>(null);
+  const [edgeColors, setEdgeColors] = useState<CoverEdgeColors>(() =>
+    buildFallbackEdgeColors(DEFAULT_STUDY_PALETTE)
+  );
 
   const wheelLockRef = useRef<number>(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const coverClickTimerRef = useRef<number | null>(null);
   const echoTimerRef = useRef<number | null>(null);
+  const streakTimerRef = useRef<number | null>(null);
+  const whisperTimerRef = useRef<number | null>(null);
+  const whisperCursorRef = useRef<number>(0);
+  const streakCursorRef = useRef<number>(0);
   const cinemaStageWrapRef = useRef<HTMLDivElement | null>(null);
   const cinemaArtRef = useRef<HTMLButtonElement | null>(null);
   const cinemaVinylRef = useRef<HTMLButtonElement | null>(null);
-  const lastSyncedMusicSlugRef = useRef<string | null>(null);
+  const lastSyncedTrackKeyRef = useRef<string | null>(
+    currentEpisode && (isAlbumSession || isFloatingSession || isPlaying)
+      ? `${currentEpisode.slug}:${trackMode}`
+      : null
+  );
   const consumedLocationKeyRef = useRef<string | null>(
     initialPreserveSlug ? location.key : null
   );
@@ -110,6 +167,8 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     return () => {
       if (coverClickTimerRef.current) window.clearTimeout(coverClickTimerRef.current);
       if (echoTimerRef.current) window.clearTimeout(echoTimerRef.current);
+      if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
+      if (whisperTimerRef.current) window.clearTimeout(whisperTimerRef.current);
     };
   }, []);
 
@@ -153,20 +212,22 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     }
   }, [episodes, focusedSlug]);
 
-  // 连播原声切到新曲时，暗房画境与游标轻柔同步；异步 play 事件落地或暂停后继续播同一首不强行拉回用户正在浏览的篇章
+  // 带音跨页回到首页、连播自动切曲或浮窗切换声道时，暗房画境与游标轻柔同步；
+  // 同一篇章同一声道暂停后再继续播，绝不强行把用户正在浏览的其他篇章拉回
   useEffect(() => {
-    if (trackMode !== 'music' || !currentEpisode || (!isAlbumSession && !isPlaying)) {
-      lastSyncedMusicSlugRef.current = null;
+    if (!currentEpisode || (!isAlbumSession && !isFloatingSession && !isPlaying)) {
+      lastSyncedTrackKeyRef.current = null;
       return;
     }
+    const trackKey = `${currentEpisode.slug}:${trackMode}`;
     if (
-      lastSyncedMusicSlugRef.current !== currentEpisode.slug &&
+      lastSyncedTrackKeyRef.current !== trackKey &&
       episodes.some((ep) => ep.slug === currentEpisode.slug)
     ) {
-      lastSyncedMusicSlugRef.current = currentEpisode.slug;
+      lastSyncedTrackKeyRef.current = trackKey;
       setFocusedSlug(currentEpisode.slug);
     }
-  }, [isAlbumSession, isPlaying, trackMode, currentEpisode, episodes]);
+  }, [isAlbumSession, isFloatingSession, isPlaying, trackMode, currentEpisode, episodes]);
 
   // 切换聚焦篇章时清理挂起的封面单击定时器，避免误开新篇章灯箱
   useEffect(() => {
@@ -311,6 +372,18 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     [playAlbumTrack, playableSongs]
   );
 
+  const handlePlayFocusedNarration = useCallback(
+    (ep: EpisodeItem) => {
+      if (!ep.audioUrl) return;
+      if (currentEpisode?.slug === ep.slug && trackMode === 'narration') {
+        togglePlay();
+        return;
+      }
+      playEpisode(ep);
+    },
+    [currentEpisode?.slug, trackMode, togglePlay, playEpisode]
+  );
+
   // 方案 A：单击封面打开高清原画灯箱；双击封面快门闪烁并直接播放/暂停原声曲
   const handleCoverClick = useCallback(() => {
     if (!focusedEpisode) return;
@@ -411,6 +484,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
       const coord = getOrbitCoord(focusedEpisode.episodeNumber);
       const id = Date.now();
 
+      setStreakNote(null);
       setCanvasEcho({
         id,
         x: e.clientX,
@@ -428,23 +502,152 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     [focusedEpisode, lightboxOpen, aboutOpen, coinOpen, catalog?.site?.tagline]
   );
 
+  // 点击白墨手写艺术字：墨迹香槟金流光重镀 + 副语位轮换闪现 Being 暗房私语
+  const handleWordmarkClick = useCallback(() => {
+    setWordmarkSweepKey((k) => k + 1);
+    const nextWhisper = DARKROOM_WHISPERS[whisperCursorRef.current % DARKROOM_WHISPERS.length];
+    whisperCursorRef.current += 1;
+    setWhisperTagline(nextWhisper);
+    if (whisperTimerRef.current) window.clearTimeout(whisperTimerRef.current);
+    whisperTimerRef.current = window.setTimeout(() => {
+      setWhisperTagline(null);
+    }, 3400);
+  }, []);
+
+  // 点击分割丝线香槟金小菱形：随机跃迁至另一个小世界并重绘测绘几何线（切篇不自动播放、不打断音频）
+  const handleCompassShuffle = useCallback(() => {
+    setCompassSpinCount((c) => c + 1);
+    setRecalibrateKey((k) => k + 1);
+    if (episodes.length <= 1 || !focusedEpisode) return;
+    const candidates = episodes.filter((ep) => ep.slug !== focusedEpisode.slug);
+    if (candidates.length === 0) return;
+    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    setFocusedSlug(pick.slug);
+  }, [episodes, focusedEpisode]);
+
+  // 空白区 5 连击显影脉冲回调：在落点旁轻柔浮现暗房手记签
+  const handleStreakTrigger = useCallback(
+    (event: CanvasStreakNoteEvent) => {
+      if (!focusedEpisode || lightboxOpen || aboutOpen || coinOpen) return;
+      const pal = focusedEpisode.coverPalette || DEFAULT_STUDY_PALETTE;
+      const note =
+        DARKROOM_STREAK_NOTES[streakCursorRef.current % DARKROOM_STREAK_NOTES.length];
+      streakCursorRef.current += 1;
+      const coord = getOrbitCoord(focusedEpisode.episodeNumber);
+      setCanvasEcho(null);
+      setStreakNote({
+        id: event.id,
+        x: event.x,
+        y: event.y,
+        coord,
+        note,
+        color: pal.primary,
+      });
+      if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
+      streakTimerRef.current = window.setTimeout(() => {
+        setStreakNote((prev) => (prev?.id === event.id ? null : prev));
+      }, 2650);
+    },
+    [focusedEpisode, lightboxOpen, aboutOpen, coinOpen]
+  );
+
   const song = focusedEpisode?.themeSong;
   const hasPlayableSong = Boolean(song?.audioUrl);
+  const hasPlayableNarration = Boolean(focusedEpisode?.audioUrl);
   const isFocusedMusicActive = Boolean(
     focusedEpisode && currentEpisode?.slug === focusedEpisode.slug && trackMode === 'music'
   );
   const isFocusedMusicPlaying = isFocusedMusicActive && isPlaying;
+  const isFocusedNarrationActive = Boolean(
+    focusedEpisode && currentEpisode?.slug === focusedEpisode.slug && trackMode === 'narration'
+  );
+  const isFocusedNarrationPlaying = isFocusedNarrationActive && isPlaying;
+  const stageRhythmMode: RhythmLightMode = isFocusedMusicPlaying
+    ? 'music'
+    : isFocusedNarrationPlaying
+      ? 'narration'
+      : 'idle';
+  const stageRhythmActive = isFocusedMusicPlaying || isFocusedNarrationPlaying;
   const isPlayingAnyAlbumSong = Boolean(
     isPlaying &&
       trackMode === 'music' &&
       currentEpisode &&
       playableSongs.some((ep) => ep.slug === currentEpisode.slug)
   );
-  const showFloatingBar = Boolean(currentEpisode && (isAlbumSession || isPlaying));
+  const showFloatingBar = Boolean(
+    currentEpisode && (isFloatingSession || isAlbumSession || isPlaying)
+  );
+
+  // 仅在首页朗读态激活时惰性采样 12 锚点真实四边水彩颜料色（与单篇页 100% 同源）
+  useEffect(() => {
+    setEdgeColors(buildFallbackEdgeColors(palette));
+    if (!isFocusedNarrationPlaying || !coverUrl) return;
+    let cancelled = false;
+    extractCoverEdgeColors(coverUrl, palette).then((sampled) => {
+      if (!cancelled) setEdgeColors(sampled);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFocusedNarrationPlaying, coverUrl, palette]);
+
+  // 仅在聚焦篇处于文稿朗读态时惰性加载并缓存 transcript.json（严格守住静默首屏零预拉取基线）
+  useEffect(() => {
+    if (!focusedEpisode || !isFocusedNarrationActive || !focusedEpisode.transcriptUrl) {
+      setFocusedTranscript(null);
+      return;
+    }
+    const cached = cinemaTranscriptCache.get(focusedEpisode.slug);
+    if (cached) {
+      setFocusedTranscript(cached);
+      return;
+    }
+    let active = true;
+    fetch(resolveMediaUrl(focusedEpisode.transcriptUrl))
+      .then((res) => (res.ok ? (res.json() as Promise<TranscriptData>) : null))
+      .then((data) => {
+        if (!active || !data) return;
+        cinemaTranscriptCache.set(focusedEpisode.slug, data);
+        setFocusedTranscript(data);
+      })
+      .catch(() => {
+        // 加载失败时静默回退至篇章导语摘要
+      });
+    return () => {
+      active = false;
+    };
+  }, [focusedEpisode?.slug, focusedEpisode?.transcriptUrl, isFocusedNarrationActive]);
+
+  const liveNarrationLine = useMemo(() => {
+    if (!isFocusedNarrationActive || !focusedTranscript) return null;
+    const pos = findActivePosition(focusedTranscript, currentTime);
+    if (!pos.sentenceId) return null;
+    const hit = flattenSentences(focusedTranscript).find(
+      (item) => item.sentence.id === pos.sentenceId
+    );
+    return hit?.sentence.text || null;
+  }, [isFocusedNarrationActive, focusedTranscript, currentTime]);
 
   const liveLyric =
     focusedEpisode && isFocusedMusicActive ? getActiveLyricLine(focusedEpisode, currentTime) : null;
-  const captionLine = focusedEpisode ? liveLyric || getSignatureLyricLine(focusedEpisode) : '';
+  const captionMode: 'narration' | 'music' | 'idle' = isFocusedNarrationActive
+    ? 'narration'
+    : isFocusedMusicActive
+      ? 'music'
+      : 'idle';
+  const captionLine = focusedEpisode
+    ? isFocusedNarrationActive
+      ? liveNarrationLine || focusedEpisode.summary || getSignatureLyricLine(focusedEpisode)
+      : liveLyric || getSignatureLyricLine(focusedEpisode)
+    : '';
+  const displayedTagline =
+    whisperTagline || catalog?.site?.tagline || '一些没写进架构图里的念头与心绪。';
+  const narrationButtonPrimary = isFocusedNarrationPlaying || !hasPlayableSong;
+  const narrationButtonText = isFocusedNarrationPlaying
+    ? '暂停朗读'
+    : isFocusedNarrationActive && currentTime > 0
+      ? '继续朗读'
+      : '听我读';
 
   return (
     <div
@@ -463,6 +666,44 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         mode="cinema"
         recalibrateKey={recalibrateKey}
       />
+
+      {/* 首页专属暗房点击 × 移动光学彩蛋画布（微光星链、慢门光丝、显影涟漪、5 连击脉冲、长按曝光井） */}
+      <CinemaPointerPlayground
+        palette={palette}
+        disabled={aboutOpen || lightboxOpen || coinOpen}
+        onStreakTrigger={handleStreakTrigger}
+      />
+
+      {/* 空白区 5 连击隐秘暗房手记签 */}
+      <AnimatePresence>
+        {streakNote && (
+          <motion.div
+            key={streakNote.id}
+            aria-live="polite"
+            data-testid="canvas-streak-note"
+            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: reduced ? 0.01 : 0.34, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+              left: `clamp(16px, ${streakNote.x + 18}px, calc(100vw - 318px))`,
+              top: `clamp(84px, ${streakNote.y - 26}px, calc(100dvh - 118px))`,
+            }}
+            className="pointer-events-none fixed z-30 max-w-[302px] rounded-[12px] border border-[#D4AF6A]/35 bg-[#0D0F14]/88 px-3.5 py-2.5 backdrop-blur-md shadow-[0_20px_46px_-14px_rgba(0,0,0,0.88)]"
+          >
+            <div className="flex items-center gap-1.5 whitespace-nowrap font-num-tabular text-[9.5px] tracking-[0.16em] text-[#D4AF6A]/92">
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: rgbStr(streakNote.color, 0.95) }}
+              />
+              <span>DARKROOM NOTE · {streakNote.coord}</span>
+            </div>
+            <p className="mt-1.5 font-editorial text-xs leading-relaxed text-[#F5F2EB]/88">
+              {streakNote.note}
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 暗房空白处双击：建筑测绘光学准星 + 声波涟漪 + 诗意浮句彩蛋 */}
       <AnimatePresence>
@@ -605,9 +846,10 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                     onPointerLeave={handleFrameLeave}
                   >
                     <RhythmLightStage
-                      mode={isFocusedMusicPlaying ? 'music' : 'idle'}
-                      active={isFocusedMusicPlaying}
+                      mode={stageRhythmMode}
+                      active={stageRhythmActive}
                       palette={palette}
+                      edgeColors={edgeColors}
                       scope="cinema"
                       coverElRef={cinemaArtRef}
                       vinylElRef={cinemaVinylRef}
@@ -618,29 +860,45 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                       style={reduced ? undefined : { rotateX, rotateY, transformStyle: 'preserve-3d' }}
                       className="relative z-10 w-full"
                     >
-                      {/* 画框四角极细建筑测绘 L 取景角标：Hover 时向外轻扩 4px 模拟相机半按快门锁焦 */}
+                      {/* 画框四角极细建筑测绘 L 取景角标：朗读态保持中性沉静细线，非朗读态 Hover 外扩 4px 锁焦 */}
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute -top-3 -left-3 z-20 h-3.5 w-3.5 border-t border-l border-[#F5F2EB]/34 transition-all duration-300 ease-out group-hover/art:-translate-x-1 group-hover/art:-translate-y-1 group-hover/art:border-[#D4AF6A]/78"
+                        className={`pointer-events-none absolute -top-3 -left-3 z-20 h-3.5 w-3.5 border-t border-l transition-all duration-300 ease-out ${
+                          isFocusedNarrationPlaying
+                            ? 'border-[#F5F2EB]/24'
+                            : 'border-[#F5F2EB]/34 group-hover/art:-translate-x-1 group-hover/art:-translate-y-1 group-hover/art:border-[#D4AF6A]/78'
+                        }`}
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute -top-3 -right-3 z-20 h-3.5 w-3.5 border-t border-r border-[#F5F2EB]/24 transition-all duration-300 ease-out group-hover/art:translate-x-1 group-hover/art:-translate-y-1 group-hover/art:border-[#D4AF6A]/68"
+                        className={`pointer-events-none absolute -top-3 -right-3 z-20 h-3.5 w-3.5 border-t border-r transition-all duration-300 ease-out ${
+                          isFocusedNarrationPlaying
+                            ? 'border-[#F5F2EB]/18'
+                            : 'border-[#F5F2EB]/24 group-hover/art:translate-x-1 group-hover/art:-translate-y-1 group-hover/art:border-[#D4AF6A]/68'
+                        }`}
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute -bottom-3 -left-3 z-20 h-3.5 w-3.5 border-b border-l border-[#F5F2EB]/34 transition-all duration-300 ease-out group-hover/art:-translate-x-1 group-hover/art:translate-y-1 group-hover/art:border-[#D4AF6A]/78"
+                        className={`pointer-events-none absolute -bottom-3 -left-3 z-20 h-3.5 w-3.5 border-b border-l transition-all duration-300 ease-out ${
+                          isFocusedNarrationPlaying
+                            ? 'border-[#F5F2EB]/24'
+                            : 'border-[#F5F2EB]/34 group-hover/art:-translate-x-1 group-hover/art:translate-y-1 group-hover/art:border-[#D4AF6A]/78'
+                        }`}
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute -bottom-3 -right-3 z-20 h-3.5 w-3.5 border-b border-r border-[#F5F2EB]/24 transition-all duration-300 ease-out group-hover/art:translate-x-1 group-hover/art:translate-y-1 group-hover/art:border-[#D4AF6A]/68"
+                        className={`pointer-events-none absolute -bottom-3 -right-3 z-20 h-3.5 w-3.5 border-b border-r transition-all duration-300 ease-out ${
+                          isFocusedNarrationPlaying
+                            ? 'border-[#F5F2EB]/18'
+                            : 'border-[#F5F2EB]/24 group-hover/art:translate-x-1 group-hover/art:translate-y-1 group-hover/art:border-[#D4AF6A]/68'
+                        }`}
                       />
 
-                      {/* 静默态极克制侧光晕染（播歌时交由 RhythmLightStage 实时节拍洒光接管） */}
+                      {/* 静默态极克制侧光晕染（播歌／朗读时交由 RhythmLightStage 实时声画舞台接管） */}
                       <div
                         aria-hidden="true"
                         className={`pointer-events-none absolute -inset-6 rounded-2xl blur-3xl transition-opacity duration-700 ${
-                          isFocusedMusicPlaying ? 'opacity-0' : 'opacity-26'
+                          stageRhythmActive ? 'opacity-0' : 'opacity-26'
                         }`}
                         style={{
                           background: `radial-gradient(60% 60% at 50% 50%, ${rgbStr(
@@ -650,7 +908,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         }}
                       />
 
-                      {/* 可直接点击落针的暗房精工黑胶唱片 */}
+                      {/* 可直接点击落针的暗房精工黑胶唱片（播歌滑出洒光，朗读静默收拢将主角交还画作） */}
                       {Boolean(song) && (
                         <button
                           ref={cinemaVinylRef}
@@ -669,7 +927,9 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                           className={`absolute top-[3.5%] bottom-[3.5%] right-[-17%] z-0 aspect-square cursor-pointer rounded-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/75 ${
                             isFocusedMusicPlaying
                               ? 'translate-x-[11%] hover:translate-x-[17%]'
-                              : 'translate-x-[-1%] group-hover/art:translate-x-[6%] hover:!translate-x-[14%]'
+                              : isFocusedNarrationPlaying
+                                ? 'translate-x-[-7%] group-hover/art:translate-x-[1%] hover:!translate-x-[8%]'
+                                : 'translate-x-[-1%] group-hover/art:translate-x-[6%] hover:!translate-x-[14%]'
                           }`}
                         >
                           <CraftVinylDisc
@@ -727,6 +987,14 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                                 height={768}
                                 fetchPriority="high"
                                 decoding="async"
+                                style={
+                                  isFocusedNarrationPlaying
+                                    ? {
+                                        filter:
+                                          'brightness(calc(1 + var(--rhythm-voice, 0) * 0.05)) saturate(calc(1 + var(--rhythm-voice, 0) * 0.08))',
+                                      }
+                                    : undefined
+                                }
                                 className="h-full w-full object-cover"
                               />
                             ) : (
@@ -761,11 +1029,19 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                   </div>
                 </div>
 
-                {/* 右侧：左题字（Hover 笔迹香槟金扫光）× 右对齐注脚的不对称平衡排印 + 磁吸高定胶囊按钮 */}
-                <div className="flex w-full flex-col items-start lg:max-w-[500px]">
+                {/* 右侧：左题字（Hover 与点击重镀香槟金扫光 + 暗房私语）× 右对齐注脚的不对称平衡排印 + 双主角磁吸高定胶囊 */}
+                <div className="flex w-full flex-col items-start lg:max-w-[528px]">
                   <div className="w-full">
                     <h1 className="m-0">
-                      <span className="group/wordmark relative -ml-1 inline-block w-[198px] max-w-full select-none sm:w-[232px] lg:w-[248px]">
+                      <button
+                        type="button"
+                        onClick={handleWordmarkClick}
+                        data-testid="cinema-wordmark-trigger"
+                        data-no-canvas-dblclick="true"
+                        aria-label={catalog?.site?.title || 'Being 的世界'}
+                        title="点击触发墨迹香槟金流光与暗房私语"
+                        className="group/wordmark relative -ml-1 inline-block w-[198px] max-w-full cursor-pointer select-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/65 sm:w-[232px] lg:w-[248px]"
+                      >
                         <img
                           src={beingWorldWordmarkLight}
                           alt={catalog?.site?.title || 'Being 的世界'}
@@ -775,7 +1051,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                           decoding="async"
                           className="block h-auto w-full"
                         />
-                        {/* 严格沿手写墨迹轮廓流动的香槟金光学扫光（零矩形边缘） */}
+                        {/* Hover 沿手写墨迹轮廓流动的香槟金光学扫光（零矩形边缘） */}
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-0 overflow-hidden opacity-0 transition-opacity duration-300 group-hover/wordmark:opacity-100"
@@ -790,20 +1066,61 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         >
                           <span className="block h-full w-[55%] -translate-x-full -skew-x-12 bg-gradient-to-r from-transparent via-[#F0D69A]/90 to-transparent transition-transform duration-700 ease-out group-hover/wordmark:translate-x-[260%]" />
                         </span>
-                      </span>
+
+                        {/* 点击手写墨迹触发的一次性香槟金流光重镀 */}
+                        {wordmarkSweepKey > 0 && !reduced && (
+                          <span
+                            key={`wm-sweep-${wordmarkSweepKey}`}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 overflow-hidden"
+                            style={{
+                              WebkitMaskImage: `url(${beingWorldWordmarkLight})`,
+                              maskImage: `url(${beingWorldWordmarkLight})`,
+                              WebkitMaskSize: '100% 100%',
+                              maskSize: '100% 100%',
+                              WebkitMaskRepeat: 'no-repeat',
+                              maskRepeat: 'no-repeat',
+                            }}
+                          >
+                            <motion.span
+                              initial={{ x: '-120%', opacity: 0.95 }}
+                              animate={{ x: '260%', opacity: [0.95, 1, 0] }}
+                              transition={{ duration: 0.82, ease: [0.22, 1, 0.36, 1] }}
+                              className="block h-full w-[58%] -skew-x-12 bg-gradient-to-r from-transparent via-[#F7DF9E] to-transparent"
+                            />
+                          </span>
+                        )}
+                      </button>
                     </h1>
-                    <div className="mt-2.5 flex w-full items-center justify-end gap-3">
+                    <div className="mt-2.5 flex min-h-[24px] w-full items-center justify-end gap-3">
                       <span
                         aria-hidden="true"
-                        className="h-[1px] w-10 bg-gradient-to-r from-transparent to-white/24 sm:w-16"
+                        className={`h-[1px] w-10 transition-colors duration-500 sm:w-16 ${
+                          whisperTagline
+                            ? 'bg-gradient-to-r from-transparent to-[#D4AF6A]/65'
+                            : 'bg-gradient-to-r from-transparent to-white/24'
+                        }`}
                       />
-                      <p className="text-right font-editorial text-[13.5px] leading-[1.7] tracking-[0.04em] text-[#F5F2EB]/66 sm:text-[14px]">
-                        {catalog?.site?.tagline || '一些没写进架构图里的念头与心绪。'}
-                      </p>
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.p
+                          key={displayedTagline}
+                          data-testid="cinema-tagline"
+                          data-tagline-whisper={whisperTagline ? 'true' : 'false'}
+                          initial={reduced ? { opacity: 1 } : { opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={reduced ? { opacity: 1 } : { opacity: 0, y: -4 }}
+                          transition={{ duration: reduced ? 0.01 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+                          className={`text-right font-editorial text-[13.5px] leading-[1.7] tracking-[0.04em] sm:text-[14px] ${
+                            whisperTagline ? 'text-[#E9CFA0]/92' : 'text-[#F5F2EB]/66'
+                          }`}
+                        >
+                          {displayedTagline}
+                        </motion.p>
+                      </AnimatePresence>
                     </div>
                   </div>
 
-                  {/* 精密测绘几何分割丝线（带左右双微节点） */}
+                  {/* 精密测绘几何分割丝线（右侧香槟金小菱形为隐秘「小世界随机罗盘」彩蛋） */}
                   <div className="my-5 flex w-full items-center gap-2.5 sm:my-6">
                     <span
                       aria-hidden="true"
@@ -814,10 +1131,26 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                       }}
                     />
                     <span className="h-[1px] flex-1 bg-gradient-to-r from-white/24 via-white/12 to-white/22" />
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 shrink-0 rotate-45 border border-[#D4AF6A]/65"
-                    />
+                    <button
+                      type="button"
+                      onClick={handleCompassShuffle}
+                      data-testid="cinema-compass-trigger"
+                      data-no-canvas-dblclick="true"
+                      aria-label="随机漫游另一个小世界"
+                      title="暗房罗盘 · 随机漫游另一个小世界"
+                      className="group/compass -m-2 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/70"
+                    >
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ rotate: 45 + compassSpinCount * 180 }}
+                        transition={
+                          reduced
+                            ? { duration: 0.01 }
+                            : { type: 'spring', stiffness: 220, damping: 18 }
+                        }
+                        className="block h-1.5 w-1.5 border border-[#D4AF6A]/70 transition-all duration-300 group-hover/compass:scale-125 group-hover/compass:border-[#F0D69A] group-hover/compass:shadow-[0_0_10px_rgba(212,175,106,0.75)]"
+                      />
+                    </button>
                   </div>
 
                   {/* 当前聚焦篇章 */}
@@ -865,36 +1198,67 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                       </h2>
 
                       {captionLine && (
-                        <div className="mt-4 flex min-h-[28px] items-center gap-3">
+                        <div className="mt-4 flex min-h-[28px] items-start gap-3">
                           <span
                             aria-hidden="true"
-                            className="h-[1px] w-4 shrink-0 transition-colors duration-500"
+                            className="mt-3 h-[1px] w-4 shrink-0 transition-colors duration-500"
                             style={{
-                              backgroundColor: isFocusedMusicPlaying
-                                ? rgbStr(palette.primary, 0.95)
-                                : 'rgba(212, 175, 106, 0.5)',
+                              backgroundColor:
+                                isFocusedMusicPlaying || isFocusedNarrationPlaying
+                                  ? rgbStr(palette.primary, 0.95)
+                                  : 'rgba(212, 175, 106, 0.5)',
                             }}
                           />
-                          <p
-                            data-testid="cinema-caption-line"
-                            className="font-editorial text-[14.5px] leading-relaxed text-[#F5F2EB]/78 sm:text-[15.5px]"
-                          >
-                            {captionLine}
-                          </p>
+                          <div className="min-w-0 flex-1">
+                            {isFocusedNarrationActive && (
+                              <span
+                                data-testid="cinema-narration-badge"
+                                className="mb-1 inline-flex items-center gap-1.5 font-num-tabular text-[10px] tracking-[0.18em] text-[#F5F2EB]/54"
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{
+                                    backgroundColor: rgbStr(
+                                      palette.primary,
+                                      isFocusedNarrationPlaying ? 0.96 : 0.45
+                                    ),
+                                  }}
+                                />
+                                <span>{isFocusedNarrationPlaying ? 'BEING 朗读中' : '朗读已暂停'}</span>
+                              </span>
+                            )}
+                            <p
+                              data-testid="cinema-caption-line"
+                              data-caption-mode={captionMode}
+                              className="line-clamp-2 font-editorial text-[14.5px] leading-relaxed text-[#F5F2EB]/78 sm:text-[15.5px]"
+                            >
+                              {captionLine}
+                            </p>
+                          </div>
                         </div>
                       )}
 
-                      {/* 高定音响实体键质感双主角按钮组：微胶囊廓形 + 独立圆形内核徽章 + 轻阻尼磁吸 */}
-                      <div className="mt-7 flex flex-wrap items-center gap-3.5">
+                      {/* 高定音响实体键质感双主角按钮组：原声曲 × 听我读 × 翻开这一篇 */}
+                      <div className="mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
                         {hasPlayableSong && (
                           <MagneticSurface>
                             <button
                               type="button"
                               onClick={() => handlePlayFocusedSong(focusedEpisode)}
                               data-testid="stage-play-focused-btn"
-                              className="group/play inline-flex h-11 items-center gap-2.5 rounded-full bg-[#F5F2EB] pl-1.5 pr-5 text-[13px] font-medium text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] transition-all hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)] active:scale-[0.98]"
+                              className={`group/play inline-flex h-11 items-center gap-2 rounded-full pl-1.5 pr-4 text-[13px] font-medium transition-all active:scale-[0.98] sm:pr-4.5 ${
+                                narrationButtonPrimary
+                                  ? 'border border-white/22 bg-white/[0.04] text-[#F5F2EB] backdrop-blur-md hover:border-[#F5F2EB]/55 hover:bg-white/[0.1]'
+                                  : 'bg-[#F5F2EB] text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
+                              }`}
                             >
-                              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0E0F13] text-[#F5F2EB] transition-transform duration-300 group-hover/play:scale-105">
+                              <span
+                                className={`flex h-8 w-8 items-center justify-center rounded-full transition-transform duration-300 group-hover/play:scale-105 ${
+                                  narrationButtonPrimary
+                                    ? 'border border-white/16 bg-white/[0.06] text-[#F5F2EB]'
+                                    : 'bg-[#0E0F13] text-[#F5F2EB]'
+                                }`}
+                              >
                                 {isFocusedMusicPlaying ? (
                                   <Pause size={12} weight="fill" />
                                 ) : (
@@ -910,12 +1274,43 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                           </MagneticSurface>
                         )}
 
+                        {hasPlayableNarration && (
+                          <MagneticSurface>
+                            <button
+                              type="button"
+                              onClick={() => handlePlayFocusedNarration(focusedEpisode)}
+                              data-testid="stage-play-narration-btn"
+                              data-narration-active={isFocusedNarrationPlaying ? 'true' : 'false'}
+                              className={`group/voice inline-flex h-11 items-center gap-2 rounded-full pl-1.5 pr-4 text-[13px] font-medium transition-all active:scale-[0.98] sm:pr-4.5 ${
+                                narrationButtonPrimary
+                                  ? 'bg-[#F5F2EB] text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
+                                  : 'border border-white/22 bg-white/[0.04] text-[#F5F2EB] backdrop-blur-md hover:border-[#F5F2EB]/55 hover:bg-white/[0.1]'
+                              }`}
+                            >
+                              <span
+                                className={`flex h-8 w-8 items-center justify-center rounded-full transition-transform duration-300 group-hover/voice:scale-105 ${
+                                  narrationButtonPrimary
+                                    ? 'bg-[#0E0F13] text-[#F5F2EB]'
+                                    : 'border border-white/16 bg-white/[0.06] text-[#D4AF6A]'
+                                }`}
+                              >
+                                {isFocusedNarrationPlaying ? (
+                                  <Pause size={12} weight="fill" />
+                                ) : (
+                                  <Waveform size={13} weight="bold" />
+                                )}
+                              </span>
+                              <span>{narrationButtonText}</span>
+                            </button>
+                          </MagneticSurface>
+                        )}
+
                         <MagneticSurface>
                           <Link
                             to={`/episode/${focusedEpisode.slug}`}
                             onClick={handlePullIntoEpisode}
                             data-testid="open-focused-chapter-link"
-                            className="group/read inline-flex h-11 items-center gap-2.5 rounded-full border border-white/22 bg-white/[0.04] pl-5 pr-1.5 text-[13px] font-medium text-[#F5F2EB] backdrop-blur-md transition-all hover:border-[#F5F2EB]/55 hover:bg-white/[0.1] active:scale-[0.98]"
+                            className="group/read inline-flex h-11 items-center gap-2 rounded-full border border-white/22 bg-white/[0.04] pl-4.5 pr-1.5 text-[13px] font-medium text-[#F5F2EB] backdrop-blur-md transition-all hover:border-[#F5F2EB]/55 hover:bg-white/[0.1] active:scale-[0.98]"
                           >
                             <span>翻开这一篇</span>
                             <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/16 bg-white/[0.05] text-[#F5F2EB] transition-all duration-300 group-hover/read:border-[#D4AF6A]/60 group-hover/read:bg-white/[0.12]">
@@ -970,6 +1365,9 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                 playingMusicSlug={
                   isPlaying && trackMode === 'music' ? currentEpisode?.slug : null
                 }
+                playingNarrationSlug={
+                  isPlaying && trackMode === 'narration' ? currentEpisode?.slug : null
+                }
                 onSelect={setFocusedSlug}
                 onStep={handleStep}
               />
@@ -984,8 +1382,10 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         episode={lightboxOpen ? focusedEpisode : null}
         totalEpisodes={episodes.length || 6}
         isPlayingMusic={isFocusedMusicPlaying}
+        isPlayingNarration={isFocusedNarrationPlaying}
         showOpenChapterLink
         onPlaySong={handlePlayFocusedSong}
+        onPlayNarration={handlePlayFocusedNarration}
         onClose={() => setLightboxOpen(false)}
       />
 

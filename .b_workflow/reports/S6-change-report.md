@@ -136,6 +136,18 @@ review-verdict: pass
 - 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建、Playwright Chrome 端到端 11/11 全绿，逐帧对比审阅冷色调 EP02 朗读态、暖色调 EP06 朗读态、`390px` 移动端朗读态及 EP02 音乐态真机截图，确认四边真色水彩漫洇与湿边水痕潮汐自然护眼、零金光残留与零裁切。
 - 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变；本地提交与线上部署等待单独指令。
 
+## 首页文稿音频双轨同步与暗房点击／移动交互彩蛋归档（2026-12-14）
+
+- [proposal-0017](../../Document/archive/proposal-0017-20261214-merged.md)（`Type-B`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.16`，旧快照 [design-note-v1.0.15.md](../../Document/archive/design-note-v1.0.15.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建、Playwright Chrome 端到端 12/12 全绿（新增首页文稿朗读同步、惰性 `transcript.json` 实时字幕、四边真色水彩漫洇、双轨浮窗暂停驻留／倍速／切轨／跨页不断流、以及移动星链、慢门光丝、5 连击暗房手记签、长按慢门曝光环、白墨私语与随机罗盘彩蛋全链路断言），并逐帧审阅桌面与 `390px` 移动端真机截图。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），无需调整部署形态；本地提交与线上部署等待单独指令。
+
+## 跨篇浏览不默认切换音频归档（2026-12-14）
+
+- [proposal-0018](../../Document/archive/proposal-0018-20261214-merged.md)（`Type-B`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.17`，旧快照 [design-note-v1.0.16.md](../../Document/archive/design-note-v1.0.16.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建、Playwright Chrome 端到端 13/13 全绿（新增跨篇原声与文稿朗读不断流、翻页不断流、回首页保留聚焦与主动点播目标篇收起异篇浮条全链路断言），并审阅单篇异篇续播浮条真机截图确认无遮挡。
+- 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变；本地预览已同步最新构建产物，本地提交与线上部署等待单独指令。
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml

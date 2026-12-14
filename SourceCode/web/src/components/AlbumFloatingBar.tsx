@@ -1,10 +1,14 @@
 import {
   BookOpenText,
+  FastForward,
+  MusicNotes,
   Pause,
   Play,
   Repeat,
+  Rewind,
   SkipBack,
   SkipForward,
+  Waveform,
   X,
 } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
@@ -31,15 +35,20 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
     isMusicLoop,
     currentTime,
     duration,
+    playbackRate,
     albumQueue,
     isAlbumSession,
+    isFloatingSession,
     hasPrevAlbumTrack,
     hasNextAlbumTrack,
     togglePlay,
     toggleMusicLoop,
     playPrevAlbumTrack,
     playNextAlbumTrack,
+    switchTrackMode,
     seek,
+    seekDelta,
+    cyclePlaybackRate,
     dismissAlbumSession,
   } = usePlayer();
 
@@ -48,7 +57,7 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
   const miniArtWrapRef = useRef<HTMLDivElement | null>(null);
   const { launchArtworkFlight, getElementRect } = useSpatialTransition();
 
-  if (!currentEpisode || (!isAlbumSession && !isPlaying)) {
+  if (!currentEpisode || (!isFloatingSession && !isAlbumSession && !isPlaying)) {
     return null;
   }
 
@@ -67,11 +76,15 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
   const progressPct = total > 0 ? Math.min(100, (displayTime / total) * 100) : 0;
 
   const trackIdx = albumQueue.findIndex((item) => item.slug === currentEpisode.slug);
+  const hasNarrationTrack = Boolean(currentEpisode.audioUrl);
+  const hasMusicTrack = Boolean(currentEpisode.themeSong?.audioUrl);
+  const canSwitchTrack = hasNarrationTrack && hasMusicTrack;
+  const coverUrl = currentEpisode.coverUrl ? resolveMediaUrl(currentEpisode.coverUrl) : undefined;
   const trackSubtitle = isMusic
     ? trackIdx >= 0 && albumQueue.length > 0
       ? `${formatPadNumber(trackIdx + 1)} / ${formatPadNumber(albumQueue.length)} · 原声 EP`
       : '原声 EP'
-    : `${formatPadNumber(currentEpisode.episodeNumber)} · 朗读中`;
+    : `${formatPadNumber(currentEpisode.episodeNumber)} · ${isPlaying ? '朗读中' : '朗读已暂停'}`;
 
   const commitScrub = (explicitVal?: number) => {
     if (!isScrubbingRef.current && scrubTime === null) return;
@@ -87,6 +100,7 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
     <aside
       aria-label="全辑唱机条"
       data-testid="album-floating-bar"
+      data-floating-track={trackMode}
       data-no-canvas-dblclick="true"
       className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4"
     >
@@ -134,18 +148,46 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
         </div>
 
         <div className="flex items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-5 sm:py-2.5">
-          {/* 左侧：微缩旋转黑胶 + 曲名 */}
+          {/* 左侧：音乐态微缩旋转黑胶 / 朗读态静谧方框水彩封面 + 曲名 */}
           <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <div ref={miniArtWrapRef} className="shrink-0">
-              <VinylSleeveArt
-                coverUrl={
-                  currentEpisode.coverUrl ? resolveMediaUrl(currentEpisode.coverUrl) : undefined
-                }
-                alt={trackTitle}
-                isPlayingMusic={isPlaying}
-                variant="mini"
-                tone={tone}
-              />
+              {isMusic ? (
+                <VinylSleeveArt
+                  coverUrl={coverUrl}
+                  alt={trackTitle}
+                  isPlayingMusic={isPlaying}
+                  variant="mini"
+                  tone={tone}
+                />
+              ) : (
+                <div
+                  data-testid="floating-narration-thumb"
+                  className={`relative h-9 w-9 overflow-hidden rounded-[4px] border ${
+                    isDark ? 'border-white/20 bg-[#14161C]' : 'border-[#141414]/15 bg-white'
+                  }`}
+                >
+                  {coverUrl ? (
+                    <img
+                      src={coverUrl}
+                      alt={trackTitle}
+                      width={36}
+                      height={36}
+                      decoding="async"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-[#9B9B96]">
+                      <Waveform size={13} />
+                    </div>
+                  )}
+                  {isPlaying && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1 bottom-1 h-1.5 w-1.5 rounded-full bg-[#F5F2EB] shadow-[0_0_8px_rgba(245,242,235,0.95)]"
+                    />
+                  )}
+                </div>
+              )}
             </div>
             <div className="min-w-0">
               <p
@@ -165,21 +207,37 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
             </div>
           </div>
 
-          {/* 中央：播放控制组 */}
+          {/* 中央：双轨自适应播放控制组（音乐：上下曲+循环 / 朗读：±15s+倍速 + 快捷声道切换） */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-            {isMusic && albumQueue.length > 1 && (
+            {isMusic ? (
+              albumQueue.length > 1 && (
+                <button
+                  type="button"
+                  disabled={!hasPrevAlbumTrack}
+                  onClick={playPrevAlbumTrack}
+                  aria-label="上一首原声曲"
+                  className={`hidden h-8 w-8 items-center justify-center rounded-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 sm:flex ${
+                    isDark
+                      ? 'text-[#F5F2EB]/65 hover:bg-white/10 hover:text-[#F5F2EB]'
+                      : 'text-[#6E6E6A] hover:bg-[#F7F7F5] hover:text-[#141414]'
+                  }`}
+                >
+                  <SkipBack size={14} weight="fill" />
+                </button>
+              )
+            ) : (
               <button
                 type="button"
-                disabled={!hasPrevAlbumTrack}
-                onClick={playPrevAlbumTrack}
-                aria-label="上一首原声曲"
-                className={`hidden h-8 w-8 items-center justify-center rounded-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 sm:flex ${
+                onClick={() => seekDelta(-15)}
+                aria-label="朗读后退 15 秒"
+                title="后退 15 秒"
+                className={`hidden h-8 w-8 items-center justify-center rounded-full transition-colors sm:flex ${
                   isDark
                     ? 'text-[#F5F2EB]/65 hover:bg-white/10 hover:text-[#F5F2EB]'
                     : 'text-[#6E6E6A] hover:bg-[#F7F7F5] hover:text-[#141414]'
                 }`}
               >
-                <SkipBack size={14} weight="fill" />
+                <Rewind size={14} weight="bold" />
               </button>
             )}
 
@@ -200,23 +258,39 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
               )}
             </button>
 
-            {isMusic && albumQueue.length > 1 && (
+            {isMusic ? (
+              albumQueue.length > 1 && (
+                <button
+                  type="button"
+                  disabled={!hasNextAlbumTrack}
+                  onClick={playNextAlbumTrack}
+                  aria-label="下一首原声曲"
+                  className={`flex h-8 w-8 items-center justify-center rounded-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
+                    isDark
+                      ? 'text-[#F5F2EB]/65 hover:bg-white/10 hover:text-[#F5F2EB]'
+                      : 'text-[#6E6E6A] hover:bg-[#F7F7F5] hover:text-[#141414]'
+                  }`}
+                >
+                  <SkipForward size={14} weight="fill" />
+                </button>
+              )
+            ) : (
               <button
                 type="button"
-                disabled={!hasNextAlbumTrack}
-                onClick={playNextAlbumTrack}
-                aria-label="下一首原声曲"
-                className={`flex h-8 w-8 items-center justify-center rounded-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
+                onClick={() => seekDelta(15)}
+                aria-label="朗读快进 15 秒"
+                title="快进 15 秒"
+                className={`hidden h-8 w-8 items-center justify-center rounded-full transition-colors sm:flex ${
                   isDark
                     ? 'text-[#F5F2EB]/65 hover:bg-white/10 hover:text-[#F5F2EB]'
                     : 'text-[#6E6E6A] hover:bg-[#F7F7F5] hover:text-[#141414]'
                 }`}
               >
-                <SkipForward size={14} weight="fill" />
+                <FastForward size={14} weight="bold" />
               </button>
             )}
 
-            {isMusic && (
+            {isMusic ? (
               <button
                 type="button"
                 onClick={toggleMusicLoop}
@@ -234,6 +308,45 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
                 }`}
               >
                 <Repeat size={14} weight={isMusicLoop ? 'bold' : 'regular'} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={cyclePlaybackRate}
+                data-testid="floating-rate-btn"
+                aria-label={`朗读倍速 ${playbackRate}x，点击切换`}
+                title="点击循环切换朗读倍速"
+                className={`hidden h-7 min-w-[2.4rem] items-center justify-center rounded-full border px-2 font-num-tabular text-[11px] font-medium transition-colors sm:inline-flex ${
+                  isDark
+                    ? 'border-white/16 bg-white/[0.04] text-[#F5F2EB]/80 hover:border-white/40 hover:text-[#F5F2EB]'
+                    : 'border-[#E4E4E0] bg-white text-[#141414] hover:border-[#141414]'
+                }`}
+              >
+                {playbackRate}x
+              </button>
+            )}
+
+            {canSwitchTrack && (
+              <button
+                type="button"
+                onClick={() =>
+                  switchTrackMode(isMusic ? 'narration' : 'music', {
+                    episode: currentEpisode,
+                    autoplay: isPlaying,
+                    albumSession: !isMusic,
+                  })
+                }
+                data-testid="floating-switch-track-btn"
+                aria-label={isMusic ? '切换为文稿朗读' : '切换为同情绪原声曲'}
+                title={isMusic ? '切换为 Being 声音朗读' : '切换为同情绪原声曲'}
+                className={`hidden h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors md:inline-flex ${
+                  isDark
+                    ? 'border-white/14 bg-white/[0.04] text-[#F5F2EB]/72 hover:border-[#D4AF6A]/55 hover:bg-white/[0.1] hover:text-[#F5F2EB]'
+                    : 'border-[#E4E4E0] bg-white text-[#6E6E6A] hover:border-[#141414] hover:text-[#141414]'
+                }`}
+              >
+                {isMusic ? <Waveform size={12} weight="bold" /> : <MusicNotes size={12} weight="bold" />}
+                <span>{isMusic ? '听我读' : '原声'}</span>
               </button>
             )}
           </div>

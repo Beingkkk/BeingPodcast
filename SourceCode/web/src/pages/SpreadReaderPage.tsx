@@ -14,6 +14,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AboutModal } from '../components/AboutModal';
+import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { ArtworkLightbox } from '../components/ArtworkLightbox';
 import { BrandLogo } from '../components/BrandLogo';
@@ -67,6 +68,7 @@ export function SpreadReaderPage() {
     trackMode,
     isPlaying,
     isAlbumSession,
+    isFloatingSession,
     currentTime,
     duration,
     playEpisode,
@@ -96,6 +98,7 @@ export function SpreadReaderPage() {
   const activePosRef = useRef<ActiveTranscriptPosition>(EMPTY_ACTIVE_POS);
   const quoteToastTimerRef = useRef<number | null>(null);
   const syncedRouteSlugRef = useRef<string | null>(null);
+  const wasAlignedToActiveSlugRef = useRef<boolean>(false);
   const prevMusicPlayingKeyRef = useRef<string>('');
 
   useEffect(() => {
@@ -137,6 +140,12 @@ export function SpreadReaderPage() {
   const isThisEpisode = Boolean(
     activeEpisode && currentEpisode?.slug === activeEpisode.slug
   );
+  const hasOtherEpisodeAudio = Boolean(
+    activeEpisode &&
+      currentEpisode &&
+      currentEpisode.slug !== activeEpisode.slug &&
+      (isPlaying || isFloatingSession || isAlbumSession)
+  );
   const isMusicActive = isThisEpisode && trackMode === 'music';
   const isMusicPlaying = isMusicActive && isPlaying;
   const isNarrationActive = isThisEpisode && trackMode === 'narration';
@@ -146,18 +155,22 @@ export function SpreadReaderPage() {
   const hasTimedLyrics =
     hasPlayableMusic && Boolean(activeEpisode?.themeSong?.lyricTimings?.length);
 
-  // 路由进入新篇章时同步播放器：保留同篇续播（如从首页/展厅「翻开此篇」），异篇直达静默加载不自动播
+  // 路由进入新篇章时同步视图：未点击播放时不默认切换全局音频；
+  // 若此前已有正在播放或未关闭的会话，无论是否同一篇都让其继续，绝不掐停。
   useEffect(() => {
     if (!activeEpisode) return;
     if (syncedRouteSlugRef.current === activeEpisode.slug) return;
     syncedRouteSlugRef.current = activeEpisode.slug;
+    wasAlignedToActiveSlugRef.current = currentEpisode?.slug === activeEpisode.slug;
 
     if (!currentEpisode) {
       loadEpisodeOnly(activeEpisode);
       setSelectedTrack('narration');
       setContentTab('article');
     } else if (currentEpisode.slug !== activeEpisode.slug) {
-      selectEpisode(activeEpisode);
+      if (!isPlaying && !isFloatingSession && !isAlbumSession) {
+        selectEpisode(activeEpisode);
+      }
       setSelectedTrack('narration');
       setContentTab('article');
     } else if (trackMode === 'music') {
@@ -167,23 +180,45 @@ export function SpreadReaderPage() {
       setSelectedTrack('narration');
       setContentTab('article');
     }
-  }, [activeEpisode, currentEpisode, trackMode, loadEpisodeOnly, selectEpisode]);
+  }, [
+    activeEpisode,
+    currentEpisode,
+    trackMode,
+    isPlaying,
+    isFloatingSession,
+    isAlbumSession,
+    loadEpisodeOnly,
+    selectEpisode,
+  ]);
 
-  // 全辑连播在本页自然播毕并自动顺延至下一首时，平滑跟随跳转至对应篇章
+  // 仅当用户当前正停留于正在播的那一篇且全辑连播自然顺延至下一首时，才跟随跳转；
+  // 若用户原本就在边听 A 篇边读 B 篇，绝不抢跳离开 B 篇。
   useEffect(() => {
-    if (!activeEpisode || !currentEpisode) return;
-    if (syncedRouteSlugRef.current !== activeEpisode.slug) return;
+    if (!activeEpisode || !currentEpisode) {
+      wasAlignedToActiveSlugRef.current = false;
+      return;
+    }
+    if (syncedRouteSlugRef.current !== activeEpisode.slug) {
+      wasAlignedToActiveSlugRef.current = currentEpisode.slug === activeEpisode.slug;
+      return;
+    }
+    if (currentEpisode.slug === activeEpisode.slug) {
+      wasAlignedToActiveSlugRef.current = true;
+      return;
+    }
     if (
+      wasAlignedToActiveSlugRef.current &&
       isAlbumSession &&
       trackMode === 'music' &&
       isPlaying &&
-      currentEpisode.slug !== activeEpisode.slug &&
       orderedEpisodes.some((ep) => ep.slug === currentEpisode.slug)
     ) {
       syncedRouteSlugRef.current = currentEpisode.slug;
       setSelectedTrack('music');
       setContentTab(currentEpisode.themeSong?.lyrics?.trim() ? 'lyrics' : 'article');
       navigate(`/episode/${currentEpisode.slug}`, { replace: true });
+    } else {
+      wasAlignedToActiveSlugRef.current = false;
     }
   }, [activeEpisode, currentEpisode, isAlbumSession, trackMode, isPlaying, orderedEpisodes, navigate]);
 
@@ -390,12 +425,29 @@ export function SpreadReaderPage() {
   const handleNavigateChapter = useCallback(
     (target: EpisodeItem) => {
       syncedRouteSlugRef.current = target.slug;
-      selectEpisode(target);
-      setSelectedTrack('narration');
-      setContentTab('article');
+      const sameAsCurrent = currentEpisode?.slug === target.slug;
+      wasAlignedToActiveSlugRef.current = sameAsCurrent;
+      if (!sameAsCurrent && !isPlaying && !isFloatingSession && !isAlbumSession) {
+        selectEpisode(target);
+      }
+      if (sameAsCurrent && trackMode === 'music') {
+        setSelectedTrack('music');
+        setContentTab(target.themeSong?.lyrics?.trim() ? 'lyrics' : 'article');
+      } else {
+        setSelectedTrack('narration');
+        setContentTab('article');
+      }
       navigate(`/episode/${target.slug}`);
     },
-    [selectEpisode, navigate]
+    [
+      currentEpisode?.slug,
+      trackMode,
+      isPlaying,
+      isFloatingSession,
+      isAlbumSession,
+      selectEpisode,
+      navigate,
+    ]
   );
 
   const handleStepMusicTrack = useCallback(
@@ -433,6 +485,27 @@ export function SpreadReaderPage() {
     }
     playAlbumTrack(activeEpisode, { queue: playableSongs });
   }, [activeEpisode, hasPlayableMusic, isMusicPlaying, handleStartMusicUI, playAlbumTrack, playableSongs]);
+
+  const handleToggleCurrentNarration = useCallback(() => {
+    if (!activeEpisode || !activeEpisode.audioUrl) return;
+    if (!isNarrationPlaying) {
+      handleStartNarrationUI();
+    } else {
+      setSelectedTrack('narration');
+    }
+    if (isNarrationActive) {
+      togglePlay();
+    } else {
+      playEpisode(activeEpisode);
+    }
+  }, [
+    activeEpisode,
+    isNarrationPlaying,
+    isNarrationActive,
+    handleStartNarrationUI,
+    togglePlay,
+    playEpisode,
+  ]);
 
   const handleDoubleClickQuote = useCallback(
     (sentenceText: string) => {
@@ -645,8 +718,12 @@ export function SpreadReaderPage() {
                 ease: [0.22, 1, 0.36, 1],
               }}
               data-testid="spread-right-page"
-              className={`min-w-0 px-4 pt-6 sm:px-8 lg:px-12 lg:pt-11 lg:pb-24 xl:px-16 ${
-                isThisEpisode && isPlaying ? 'pb-24 lg:pb-24' : 'pb-16'
+              className={`min-w-0 px-4 pt-6 sm:px-8 lg:px-12 lg:pt-11 xl:px-16 ${
+                hasOtherEpisodeAudio
+                  ? 'pb-28 lg:pb-28'
+                  : isThisEpisode && isPlaying
+                    ? 'pb-24 lg:pb-24'
+                    : 'pb-16 lg:pb-24'
               }`}
             >
               {/* 窄屏顶部声光画境（与桌面端同源节奏洒光，留足四周光晕呼吸边距） */}
@@ -1017,6 +1094,8 @@ export function SpreadReaderPage() {
               </div>
             </div>
           )}
+          {/* 异篇音频继续播放时的暗房底部浮条（与本篇手机迷你条互斥，点击本篇播放后自动收起） */}
+          {hasOtherEpisodeAudio && <AlbumFloatingBar tone="dark" />}
         </main>
       )}
 
@@ -1043,8 +1122,10 @@ export function SpreadReaderPage() {
         episode={lightboxOpen ? activeEpisode : null}
         totalEpisodes={orderedEpisodes.length || 6}
         isPlayingMusic={isMusicPlaying}
+        isPlayingNarration={isNarrationPlaying}
         showOpenChapterLink={false}
         onPlaySong={hasPlayableMusic ? () => handleToggleCurrentMusic() : undefined}
+        onPlayNarration={activeEpisode?.audioUrl ? () => handleToggleCurrentNarration() : undefined}
         onClose={() => setLightboxOpen(false)}
       />
 

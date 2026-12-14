@@ -31,6 +31,7 @@ export function WorldsGalleryPage() {
     trackMode,
     isPlaying,
     isAlbumSession,
+    isFloatingSession,
     setAlbumQueue,
     playAlbumFromStart,
     playAlbumTrack,
@@ -101,7 +102,9 @@ export function WorldsGalleryPage() {
     playAlbumFromStart(playableSongs);
   }, [playAlbumFromStart, playableSongs]);
 
-  const showFloatingBarPadding = Boolean(currentEpisode && (isAlbumSession || isPlaying));
+  const showFloatingBarPadding = Boolean(
+    currentEpisode && (isFloatingSession || isAlbumSession || isPlaying)
+  );
   const activeAmbientEpisode = currentEpisode || displayedEpisodes[0] || null;
   const ambientCoverUrl = activeAmbientEpisode?.coverUrl
     ? resolveMediaUrl(activeAmbientEpisode.coverUrl)

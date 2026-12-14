@@ -1,4 +1,4 @@
-import { ArrowRight, Pause, Play, X } from '@phosphor-icons/react';
+import { ArrowRight, Pause, Play, Waveform, X } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
@@ -12,8 +12,10 @@ interface ArtworkLightboxProps {
   episode: EpisodeItem | null;
   totalEpisodes?: number;
   isPlayingMusic?: boolean;
+  isPlayingNarration?: boolean;
   showOpenChapterLink?: boolean;
   onPlaySong?: (episode: EpisodeItem) => void;
+  onPlayNarration?: (episode: EpisodeItem) => void;
   onClose: () => void;
 }
 
@@ -29,8 +31,10 @@ export function ArtworkLightbox({
   episode,
   totalEpisodes = 6,
   isPlayingMusic = false,
+  isPlayingNarration = false,
   showOpenChapterLink = true,
   onPlaySong,
+  onPlayNarration,
   onClose,
 }: ArtworkLightboxProps) {
   const reduced = useReducedMotion();
@@ -73,6 +77,7 @@ export function ArtworkLightbox({
   const coverUrl = episode?.coverUrl ? resolveMediaUrl(episode.coverUrl) : undefined;
   const caption = episode ? getSignatureLyricLine(episode) : '';
   const hasPlayableSong = Boolean(episode?.themeSong?.audioUrl);
+  const hasPlayableNarration = Boolean(episode?.audioUrl);
   const coord = episode ? getOrbitCoord(episode.episodeNumber) : '';
 
   return (
@@ -184,9 +189,19 @@ export function ArtworkLightbox({
                   <button
                     type="button"
                     onClick={() => onPlaySong(episode)}
-                    className="inline-flex h-9 items-center gap-2 rounded-full bg-[#F5F2EB] pl-1.5 pr-4 text-xs font-medium text-[#0E0F12] transition-all hover:bg-white active:scale-[0.98]"
+                    className={`inline-flex h-9 items-center gap-2 rounded-full pl-1.5 pr-4 text-xs font-medium transition-all active:scale-[0.98] ${
+                      isPlayingNarration
+                        ? 'border border-white/22 bg-white/[0.05] text-[#F5F2EB] hover:border-[#D4AF6A]/65 hover:bg-white/[0.11]'
+                        : 'bg-[#F5F2EB] text-[#0E0F12] hover:bg-white'
+                    }`}
                   >
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0E0F13] text-[#F5F2EB]">
+                    <span
+                      className={`flex h-6 w-6 items-center justify-center rounded-full ${
+                        isPlayingNarration
+                          ? 'border border-white/16 bg-white/[0.06] text-[#F5F2EB]'
+                          : 'bg-[#0E0F13] text-[#F5F2EB]'
+                      }`}
+                    >
                       {isPlayingMusic ? (
                         <Pause size={10} weight="fill" />
                       ) : (
@@ -198,6 +213,34 @@ export function ArtworkLightbox({
                         ? `暂停《${episode.themeSong?.title}》`
                         : `试听《${episode.themeSong?.title}》`}
                     </span>
+                  </button>
+                )}
+
+                {hasPlayableNarration && onPlayNarration && (
+                  <button
+                    type="button"
+                    onClick={() => onPlayNarration(episode)}
+                    data-testid="lightbox-play-narration-btn"
+                    className={`inline-flex h-9 items-center gap-2 rounded-full pl-1.5 pr-4 text-xs font-medium transition-all active:scale-[0.98] ${
+                      isPlayingNarration || !hasPlayableSong
+                        ? 'bg-[#F5F2EB] text-[#0E0F12] hover:bg-white'
+                        : 'border border-white/22 bg-white/[0.05] text-[#F5F2EB] hover:border-[#D4AF6A]/65 hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-6 w-6 items-center justify-center rounded-full ${
+                        isPlayingNarration || !hasPlayableSong
+                          ? 'bg-[#0E0F13] text-[#F5F2EB]'
+                          : 'border border-white/16 bg-white/[0.06] text-[#D4AF6A]'
+                      }`}
+                    >
+                      {isPlayingNarration ? (
+                        <Pause size={10} weight="fill" />
+                      ) : (
+                        <Waveform size={11} weight="bold" />
+                      )}
+                    </span>
+                    <span>{isPlayingNarration ? '暂停朗读' : '听我读'}</span>
                   </button>
                 )}
 

@@ -43,6 +43,7 @@ interface PlayerContextValue {
   isMuted: boolean;
   albumQueue: EpisodeItem[];
   isAlbumSession: boolean;
+  isFloatingSession: boolean;
   hasPrevAlbumTrack: boolean;
   hasNextAlbumTrack: boolean;
   playEpisode: (episode: EpisodeItem, seekTo?: number) => void;
@@ -98,6 +99,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [isMuted, setIsMuted] = useState(false);
   const [albumQueue, setAlbumQueueState] = useState<EpisodeItem[]>([]);
   const [isAlbumSession, setIsAlbumSession] = useState(false);
+  const [isFloatingSession, setIsFloatingSession] = useState(false);
 
   const currentEpisodeRef = useRef<EpisodeItem | null>(null);
   const trackModeRef = useRef<TrackMode>('narration');
@@ -106,6 +108,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const isMusicLoopRef = useRef(false);
   const albumQueueRef = useRef<EpisodeItem[]>([]);
   const isAlbumSessionRef = useRef(false);
+  const isFloatingSessionRef = useRef(false);
   const savedPositionsRef = useRef<Record<string, SavedTrackPositions>>({});
   const lastCommittedTimeMsRef = useRef(0);
   const loadTrackSourceRef = useRef<
@@ -298,6 +301,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const onPlay = () => {
       isPlayingRef.current = true;
       setIsPlaying(true);
+      if (!isFloatingSessionRef.current) {
+        isFloatingSessionRef.current = true;
+        setIsFloatingSession(true);
+      }
       if (audio.readyState >= 3) {
         setIsLoadingAudio(false);
       }
@@ -463,6 +470,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       isAlbumSessionRef.current = false;
       setIsAlbumSession(false);
+      isFloatingSessionRef.current = true;
+      setIsFloatingSession(true);
       loadTrackSource(episode, 'narration', true, seekTo);
     },
     [loadTrackSource]
@@ -486,6 +495,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setIsMusicLoop(false);
       isAlbumSessionRef.current = false;
       setIsAlbumSession(false);
+      isFloatingSessionRef.current = false;
+      setIsFloatingSession(false);
       setIsPlaying(false);
       saveTrackPos(episode.slug, 'narration', 0);
       loadTrackSource(episode, 'narration', false, 0);
@@ -566,6 +577,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         options?.autoplay !== undefined
           ? Boolean(options.autoplay && targetHasUrl)
           : Boolean(wasPlaying && targetHasUrl);
+      if (shouldPlay) {
+        isFloatingSessionRef.current = true;
+        setIsFloatingSession(true);
+      }
       const restoredPos = getSavedPos(targetEpisode.slug, targetMode);
 
       loadTrackSource(targetEpisode, targetMode, shouldPlay, restoredPos);
@@ -581,6 +596,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       isAlbumSessionRef.current = true;
       setIsAlbumSession(true);
+      isFloatingSessionRef.current = true;
+      setIsFloatingSession(true);
 
       const audio = audioRef.current;
       const prevEp = currentEpisodeRef.current;
@@ -627,6 +644,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setAlbumQueue(playable);
       isAlbumSessionRef.current = true;
       setIsAlbumSession(true);
+      isFloatingSessionRef.current = true;
+      setIsFloatingSession(true);
 
       const current = currentEpisodeRef.current;
       if (
@@ -670,6 +689,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       isAlbumSessionRef.current = true;
       setIsAlbumSession(true);
+      isFloatingSessionRef.current = true;
+      setIsFloatingSession(true);
       saveTrackPos(target.slug, 'music', 0);
       loadTrackSource(target, 'music', true, 0);
     },
@@ -683,6 +704,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audioRef.current?.pause();
     isAlbumSessionRef.current = false;
     setIsAlbumSession(false);
+    isFloatingSessionRef.current = false;
+    setIsFloatingSession(false);
     setIsPlaying(false);
   }, []);
 
@@ -702,10 +725,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (trackModeRef.current === 'music' && !ep.themeSong?.audioUrl) return;
     if (!audio.getAttribute('src')) {
       const mode = trackModeRef.current;
+      isFloatingSessionRef.current = true;
+      setIsFloatingSession(true);
       loadTrackSource(ep, mode, true, getSavedPos(ep.slug, mode));
       return;
     }
     if (audio.paused) {
+      isFloatingSessionRef.current = true;
+      setIsFloatingSession(true);
       ensureAudioAnalyser();
       audio.preload = 'auto';
       audio.play().catch(() => setIsPlaying(false));
@@ -842,6 +869,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isMuted,
       albumQueue,
       isAlbumSession,
+      isFloatingSession,
       hasPrevAlbumTrack,
       hasNextAlbumTrack,
       playEpisode,
@@ -880,6 +908,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isMuted,
       albumQueue,
       isAlbumSession,
+      isFloatingSession,
       hasPrevAlbumTrack,
       hasNextAlbumTrack,
       playEpisode,

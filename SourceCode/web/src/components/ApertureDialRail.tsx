@@ -10,6 +10,7 @@ interface ApertureDialRailProps {
   episodes: EpisodeItem[];
   focusedSlug: string;
   playingMusicSlug?: string | null;
+  playingNarrationSlug?: string | null;
   onSelect: (slug: string) => void;
   onStep: (delta: -1 | 1) => void;
 }
@@ -30,6 +31,7 @@ export const ApertureDialRail = memo(function ApertureDialRail({
   episodes,
   focusedSlug,
   playingMusicSlug,
+  playingNarrationSlug,
   onSelect,
   onStep,
 }: ApertureDialRailProps) {
@@ -366,6 +368,7 @@ export const ApertureDialRail = memo(function ApertureDialRail({
               {episodes.map((ep) => {
                 const active = ep.slug === focusedSlug;
                 const isSongPlayingHere = playingMusicSlug === ep.slug;
+                const isNarrationPlayingHere = playingNarrationSlug === ep.slug;
                 const pal = ep.coverPalette || DEFAULT_STUDY_PALETTE;
                 const shortLabel = ep.themeSong?.title || ep.title;
 
@@ -375,6 +378,13 @@ export const ApertureDialRail = memo(function ApertureDialRail({
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    data-dial-playing-mode={
+                      isSongPlayingHere
+                        ? 'music'
+                        : isNarrationPlayingHere
+                          ? 'narration'
+                          : undefined
+                    }
                     aria-label={`切换到 ${formatPadNumber(ep.episodeNumber)} ${ep.title}`}
                     onClick={() => {
                       if (suppressNextClickRef.current) return;
@@ -395,6 +405,16 @@ export const ApertureDialRail = memo(function ApertureDialRail({
                           style={{
                             backgroundColor: rgbStr(pal.primary, 0.96),
                             boxShadow: `0 0 10px ${rgbStr(pal.primary, 0.85)}`,
+                          }}
+                        />
+                      )}
+                      {!isSongPlayingHere && isNarrationPlayingHere && (
+                        <span
+                          aria-hidden="true"
+                          className="h-2 w-2 rounded-full border border-[#F5F2EB]/85"
+                          style={{
+                            backgroundColor: rgbStr(pal.primary, 0.72),
+                            boxShadow: `0 0 8px ${rgbStr(pal.primary, 0.75)}`,
                           }}
                         />
                       )}

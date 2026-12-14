@@ -172,7 +172,7 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   expect(spreadNarrationFrameA).not.toBe(spreadNarrationFrameB);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-narration.png') });
 
-  // 6. 翻到下一篇，验证静默切换不自动播放且默认回到「文章正文」
+  // 6. 翻到下一篇：不自动播新篇，且不打断上一篇正在播放的朗读（由底部异篇浮条优雅接管）
   const thirdEp = ordered[2];
   if (thirdEp) {
     await rightPage.getByRole('button', { name: new RegExp(thirdEp.title) }).click();
@@ -180,6 +180,10 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
     await expect(leftPage.getByRole('button', { name: '播放朗读' })).toBeVisible();
     await expect(leftPage.locator('[data-vinyl-state="resting"]')).toHaveCount(1);
     await expect(rightPage.getByRole('article', { name: '文章正文' })).toBeVisible();
+    const otherBar = page.getByTestId('album-floating-bar');
+    await expect(otherBar).toBeVisible();
+    await expect(otherBar).toContainText(secondEp.title);
+    await expect(otherBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
   }
 
   expect(errors).toEqual([]);
@@ -205,6 +209,10 @@ test('degrades vinyl spin and aura animation cleanly under prefers-reduced-motio
   expect(animationName).toBe('none');
   await expect(page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas')).toHaveAttribute(
     'data-rhythm-state',
+    'reduced'
+  );
+  await expect(page.getByTestId('cinema-pointer-canvas')).toHaveAttribute(
+    'data-playground-state',
     'reduced'
   );
   expect(errors).toEqual([]);
@@ -740,6 +748,299 @@ test('keeps lyrics following music playback across seeks, intro wrap, manual det
   );
   await page.waitForTimeout(850);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-narration-ep06.png') });
+
+  expect(errors).toEqual([]);
+});
+
+test('syncs homepage narration audio, watercolor bleed, live transcript caption, dual-track floating bar, and darkroom pointer/click easter eggs', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  const requests: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+  page.on('request', (req) => requests.push(req.url()));
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  await expect(page.getByTestId('cinema-stage')).toBeVisible();
+  await page.waitForTimeout(350);
+
+  // 1. 静默首屏严格零音频、零文稿 JSON 预拉取，且桌面 100dvh 零溢出
+  expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /transcript\.json(\?|$)/i.test(u))).toEqual([]);
+  const fitsDesktopViewport = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth <= window.innerWidth &&
+      document.documentElement.scrollHeight <= window.innerHeight + 2
+  );
+  expect(fitsDesktopViewport).toBe(true);
+
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+  const firstEp = ordered[0];
+  expect(firstEp).toBeTruthy();
+
+  // 2. 首页一键点击「听我读」：文稿音频开播、四边真色水彩漫洇生效、黑胶收拢、浮条切换朗读态并支持倍速与实时文稿句同步
+  const narrationBtn = page.getByTestId('stage-play-narration-btn');
+  await expect(narrationBtn).toBeVisible();
+  await narrationBtn.click();
+  await expect(narrationBtn).toHaveAttribute('data-narration-active', 'true');
+  await expect(narrationBtn).toContainText('暂停朗读');
+
+  const homeLightCanvas = page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas');
+  await expect(homeLightCanvas).toHaveAttribute('data-rhythm-mode', 'narration');
+  await expect(homeLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
+  await expect(homeLightCanvas).toHaveAttribute('data-narration-style', 'watercolor-bleed');
+  await expect(page.getByTestId('cinema-vinyl-trigger')).toHaveAttribute(
+    'data-stage-vinyl-state',
+    'resting'
+  );
+  await expect(
+    page.getByTestId('aperture-dial-rail').locator('[data-dial-playing-mode="narration"]')
+  ).toHaveCount(1);
+
+  const floatingBar = page.getByTestId('album-floating-bar');
+  await expect(floatingBar).toBeVisible();
+  await expect(floatingBar).toHaveAttribute('data-floating-track', 'narration');
+  await expect(floatingBar.getByTestId('floating-narration-thumb')).toBeVisible();
+
+  // 校验朗读画布像素动态变化
+  await page.waitForTimeout(700);
+  const narFrameA = await homeLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  await page.waitForTimeout(380);
+  const narFrameB = await homeLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  expect(narFrameA).not.toBe(narFrameB);
+
+  // 拖动浮条进度到正文中段，验证首页字幕位实时同步出真实朗读文稿句子
+  const floatingRange = floatingBar.locator('input[aria-label="拖动全辑播放进度"]');
+  await floatingRange.fill('35');
+  await floatingRange.dispatchEvent('change');
+  const captionEl = page.getByTestId('cinema-caption-line');
+  await expect(captionEl).toHaveAttribute('data-caption-mode', 'narration');
+  await expect
+    .poll(async () => (await captionEl.textContent())?.trim().length ?? 0, { timeout: 3000 })
+    .toBeGreaterThan(6);
+  expect(requests.some((u) => /transcript\.json(\?|$)/i.test(u))).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-home-narration.png') });
+
+  // 倍速按钮循环切换 + 暂停朗读后浮窗仍温柔驻留不消失 + 再续播
+  const rateBtn = floatingBar.getByTestId('floating-rate-btn');
+  await expect(rateBtn).toHaveText('1x');
+  await rateBtn.click();
+  await expect(rateBtn).toHaveText('1.25x');
+
+  await floatingBar.getByRole('button', { name: '暂停播放' }).click();
+  await expect(floatingBar).toBeVisible();
+  await expect(page.getByTestId('cinema-narration-badge')).toContainText('朗读已暂停');
+  await floatingBar.getByRole('button', { name: '继续播放' }).click();
+  await expect(page.getByTestId('cinema-narration-badge')).toContainText('BEING 朗读中');
+
+  // 3. 带朗读从首页「翻开此篇」进入单篇，再点「← 首页」返回：全程不断流并同步首页朗读画境
+  await floatingBar.getByRole('link', { name: /翻开此篇|读文/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/episode/${firstEp.slug}$`));
+  await expect(page.getByTestId('spread-left-page').getByRole('button', { name: '暂停朗读' })).toBeVisible();
+
+  await page.getByTestId('back-to-gallery-link').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 2500 });
+  await expect(page.getByTestId('stage-play-narration-btn')).toHaveAttribute(
+    'data-narration-active',
+    'true'
+  );
+  await expect(page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas')).toHaveAttribute(
+    'data-rhythm-mode',
+    'narration'
+  );
+
+  // 4. 浮窗一键切换为原声曲：首页即时切回黑胶旋转 + 香槟金节拍洒光
+  await floatingBar.getByTestId('floating-switch-track-btn').click();
+  await expect(floatingBar).toHaveAttribute('data-floating-track', 'music');
+  await expect(page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas')).toHaveAttribute(
+    'data-rhythm-mode',
+    'music'
+  );
+  await expect(page.getByTestId('cinema-vinyl-trigger')).toHaveAttribute(
+    'data-stage-vinyl-state',
+    'spinning'
+  );
+
+  // 5. 首页点击 × 移动暗房光学彩蛋验证
+  const playgroundCanvas = page.getByTestId('cinema-pointer-canvas');
+  await expect(playgroundCanvas).toBeVisible();
+
+  // 5a. 快速划动暗房空白区域触发光学检视微光、星链与慢门光丝动态绘制
+  await page.mouse.move(1160, 140);
+  await page.mouse.move(1240, 210, { steps: 3 });
+  await page.mouse.move(1340, 120, { steps: 3 });
+  await expect(playgroundCanvas).toHaveAttribute('data-playground-state', 'live');
+  await page.waitForTimeout(100);
+  const pgHasPixels = await playgroundCanvas.evaluate((el) => {
+    const c = el as HTMLCanvasElement;
+    const ctx = c.getContext('2d');
+    if (!ctx || !c.width || !c.height) return false;
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    for (let i = 3; i < data.length; i += 32) {
+      if (data[i] > 5) return true;
+    }
+    return false;
+  });
+  expect(pgHasPixels).toBe(true);
+
+  // 5b. 连续 5 次轻点暗房空白区触发全屏测绘脉冲与隐秘暗房手记签
+  for (let i = 0; i < 5; i += 1) {
+    await page.mouse.click(1220, 150);
+    await page.waitForTimeout(90);
+  }
+  await expect(page.getByTestId('canvas-streak-note')).toBeVisible();
+  expect(Number(await playgroundCanvas.getAttribute('data-ripple-count'))).toBeGreaterThanOrEqual(5);
+  await page.waitForTimeout(220);
+  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-streak-note.png') });
+
+  // 5c. 长按暗房空白区 >= 380ms 触发慢门曝光刻度环，松手锁定 EXP LOCKED
+  await page.mouse.move(1260, 240);
+  await page.mouse.down();
+  await page.waitForTimeout(520);
+  await expect(playgroundCanvas).toHaveAttribute('data-hold-active', 'true');
+  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-longpress-exposure.png') });
+  await page.mouse.up();
+  await expect(playgroundCanvas).toHaveAttribute('data-hold-active', 'false');
+  await expect(playgroundCanvas).toHaveAttribute('data-last-exposure', /^\d+\.\ds$/);
+
+  // 5d. 点击白墨手写艺术字：触发香槟金流光重镀与暗房私语短句轮换
+  const taglineEl = page.getByTestId('cinema-tagline');
+  const defaultTagline = (await taglineEl.textContent())?.trim() || '';
+  await page.getByTestId('cinema-wordmark-trigger').click();
+  await expect(taglineEl).toHaveAttribute('data-tagline-whisper', 'true');
+  const whisperText = (await taglineEl.textContent())?.trim() || '';
+  expect(whisperText).not.toBe(defaultTagline);
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-wordmark-whisper.png') });
+
+  // 5e. 点击分割丝线右侧香槟金小菱形：随机跃迁至不同小世界且绝不打断正在播放的音频
+  const headingBeforeCompass = (await page.getByRole('heading', { level: 2 }).textContent())?.trim();
+  await page.getByTestId('cinema-compass-trigger').click();
+  await expect
+    .poll(async () => (await page.getByRole('heading', { level: 2 }).textContent())?.trim(), {
+      timeout: 2000,
+    })
+    .not.toBe(headingBeforeCompass);
+  await expect(floatingBar).toBeVisible();
+  await expect(floatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  // 6. 390px 移动端首页朗读态验证零横向溢出
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('stage-play-narration-btn').click();
+  await expect(page.getByTestId('album-floating-bar')).toHaveAttribute(
+    'data-floating-track',
+    'narration'
+  );
+  await page.waitForTimeout(450);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-cinema-narration.png') });
+
+  expect(errors).toEqual([]);
+});
+
+test('keeps active playback uninterrupted across different chapters unless user explicitly plays the target chapter', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+  expect(ordered.length).toBeGreaterThanOrEqual(4);
+  const ep1 = ordered[0];
+  const ep3 = ordered[2];
+  const ep4 = ordered[3];
+
+  // 1. 首页播第 1 篇原声曲，然后滑到第 3 篇点「翻开这一篇」：EP01 音乐必须继续播不断流，不切走、不抢跳回 EP01
+  await page.getByTestId('stage-play-focused-btn').click();
+  await expect(page.getByTestId('album-floating-bar')).toBeVisible();
+
+  await page
+    .getByTestId('aperture-dial-rail')
+    .getByRole('tab', { name: new RegExp(ep3.title) })
+    .click();
+  await expect(page.getByRole('heading', { level: 2, name: ep3.title })).toBeVisible();
+
+  await page.getByTestId('open-focused-chapter-link').click();
+  await expect(page).toHaveURL(new RegExp(`/episode/${ep3.slug}$`));
+  await expect(page.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 2500 });
+  await page.waitForTimeout(350);
+
+  // 稳稳停留在 EP03，未被连播逻辑强跳回 EP01；EP03 控台静默待播，底部浮条保持 EP01 原声继续播放
+  await expect(page).toHaveURL(new RegExp(`/episode/${ep3.slug}$`));
+  const leftPage = page.getByTestId('spread-left-page');
+  const rightPage = page.getByTestId('spread-right-page');
+  await expect(rightPage.getByRole('heading', { level: 1, name: ep3.title })).toBeVisible();
+  await expect(leftPage.getByRole('button', { name: '播放朗读' })).toBeVisible();
+  await expect(leftPage.locator('[data-vinyl-state="resting"]')).toHaveCount(1);
+
+  const spreadFloatingBar = page.getByTestId('album-floating-bar');
+  await expect(spreadFloatingBar).toBeVisible();
+  if (ep1.themeSong?.title) {
+    await expect(spreadFloatingBar).toContainText(`《${ep1.themeSong.title}》`);
+  }
+  await expect(spreadFloatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-other-episode-continuing.png') });
+
+  // 2. 在 EP03 单篇页点「下一篇」翻至 EP04：EP01 仍继续播放不中断
+  await rightPage.getByRole('button', { name: new RegExp(ep4.title) }).click();
+  await expect(page).toHaveURL(new RegExp(`/episode/${ep4.slug}$`));
+  await expect(rightPage.getByRole('heading', { level: 1, name: ep4.title })).toBeVisible();
+  await expect(spreadFloatingBar).toBeVisible();
+  await expect(spreadFloatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  // 3. 从 EP04 点「← 首页」返回：首页保留 EP04 聚焦（不被 EP01 强拉回），EP01 仍继续播放
+  await page.getByTestId('back-to-gallery-link').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 2500 });
+  await expect(page.getByRole('heading', { level: 2, name: ep4.title })).toBeVisible();
+  await expect(page.getByTestId('album-floating-bar').getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  // 4. 在首页改播 EP04 文稿朗读，再翻开 EP03：验证文稿朗读跨异篇同样保持继续播放不断流，直到用户主动点 EP03 播放才切换
+  await page.getByTestId('stage-play-narration-btn').click();
+  await expect(page.getByTestId('album-floating-bar')).toHaveAttribute(
+    'data-floating-track',
+    'narration'
+  );
+  await page
+    .getByTestId('aperture-dial-rail')
+    .getByRole('tab', { name: new RegExp(ep3.title) })
+    .click();
+  await page.getByTestId('open-focused-chapter-link').click();
+  await expect(page).toHaveURL(new RegExp(`/episode/${ep3.slug}$`));
+  await expect(page.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 2500 });
+  await expect(spreadFloatingBar).toBeVisible();
+  await expect(spreadFloatingBar).toHaveAttribute('data-floating-track', 'narration');
+  await expect(spreadFloatingBar).toContainText(ep4.title);
+  await expect(spreadFloatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  // 用户主动点击 EP03 的「播放朗读」：此时才切至 EP03 并自动收起异篇浮条
+  await leftPage.getByRole('button', { name: '播放朗读' }).click();
+  await expect(leftPage.getByRole('button', { name: '暂停朗读' })).toBeVisible();
+  await expect(page.getByTestId('album-floating-bar')).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
