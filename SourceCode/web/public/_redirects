@@ -1,5 +1,3 @@
-/worlds /index.html 200
-/worlds/* /index.html 200
-/episode/* /index.html 200
-/column/* /index.html 200
-/about /index.html 200
+# Cloudflare Pages 原生 SPA 回落（根目录无 404.html）自动以 200 返回 index.html，
+# 避免显式重写到 /index.html 触发 308 跳转到 /；缺失静态资源由构建期生成的
+# dist/{assets,fonts,media}/404.html 返回真正 404。
