@@ -109,6 +109,18 @@ function podcastPreloadAndFontsPlugin(): Plugin {
 
       return { html, tags };
     },
+    closeBundle() {
+      // 在静态资源子目录写入最小 404.html：保留根目录 Cloudflare Pages 原生 SPA 路由，
+      // 同时确保缺失的旧哈希 JS/CSS/字体/媒体返回真正 404 而非 200 text/html 污染 immutable 缓存。
+      const distDir = path.resolve(__dirname, 'dist');
+      const assetNotFoundHtml = '<!doctype html><meta charset="utf-8"><title>404 Not Found</title>Not Found\n';
+      for (const subDir of ['assets', 'fonts', 'media']) {
+        const targetDir = path.join(distDir, subDir);
+        if (fs.existsSync(targetDir) && fs.statSync(targetDir).isDirectory()) {
+          fs.writeFileSync(path.join(targetDir, '404.html'), assetNotFoundHtml, 'utf8');
+        }
+      }
+    },
   };
 }
 

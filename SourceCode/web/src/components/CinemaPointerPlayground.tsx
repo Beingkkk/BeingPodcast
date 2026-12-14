@@ -24,28 +24,24 @@ interface AmbientMote {
   baseVy: number;
   radius: number;
   phase: number;
-  warm: boolean;
+  glow: number;
+  tone: 'warm' | 'primary' | 'secondary';
 }
 
-interface OpticalRipple {
+interface SoftWashRipple {
   x: number;
   y: number;
   startR: number;
   maxR: number;
+  bandWidth: number;
   age: number;
   life: number;
   color: RgbTuple;
+  secondaryColor: RgbTuple;
   isPulse: boolean;
 }
 
-interface TrailNode {
-  x: number;
-  y: number;
-  age: number;
-  life: number;
-}
-
-interface TrailSpark {
+interface BokehMote {
   x: number;
   y: number;
   vx: number;
@@ -53,6 +49,7 @@ interface TrailSpark {
   radius: number;
   age: number;
   life: number;
+  alpha: number;
   color: RgbTuple;
 }
 
@@ -65,7 +62,7 @@ interface ExposureBadge {
 }
 
 const CHAMPAGNE_RGB: RgbTuple = [228, 200, 142];
-const IVORY_RGB: RgbTuple = [245, 242, 235];
+const IVORY_RGB: RgbTuple = [248, 242, 228];
 const INTERACTIVE_SELECTOR =
   'button, a, input, textarea, select, [role="tab"], [role="button"], [data-no-canvas-dblclick="true"]';
 const HOLD_THRESHOLD_MS = 380;
@@ -83,11 +80,10 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * 首页专属暗房光学交互彩蛋画布（仅挂载于 /）：
- * 1. 移动：极轻暗房光学检视微光 + 邻近漂浮微尘引力与 0.5px 星图游丝连线；
- * 2. 快速划动：暗房慢门长曝光香槟金光丝与切线微尘；
- * 3. 单击空白区：双层显影水波涟漪 + 微尘推波，连续轻点 5 次触发全屏测绘脉冲与隐秘手记签；
- * 4. 长按空白区（>=380ms）：精密光学对焦刻度环 + 实时慢门读数 + 微尘螺旋汇聚，松手绽放并闪现 EXP LOCKED。
+ * 首页专属暗房光学交互彩蛋画布（方案 A · 零硬线条、零尾迹）：
+ * 1. 移动：无边界暗房柔焦显影光池（取当前篇章水彩主次色 + 极淡暖白），所过之处空气微尘无声让路并微微亮起柔焦散景；
+ * 2. 单击空白区：温润的水彩散焦径向光波涟漪 + 微尘轻荡，连续轻点 5 次绽开宽幅显影光潮并浮现隐秘暗房手记签；
+ * 3. 长按空白区（>=380ms）：克制柔和的慢门曝光对焦环 + 实时曝光读数 + 微尘旋聚，松手柔焦绽放并闪现 EXP LOCKED。
  * 严格隔离所有交互热区与弹层，空闲自动休眠停止 rAF，prefers-reduced-motion 静态降级。
  */
 export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
@@ -133,37 +129,39 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
     };
     resize();
 
-    const motes: AmbientMote[] = Array.from({ length: 18 }, (_, i) => {
-      const bvx = (i % 2 === 0 ? 1 : -1) * (3.5 + (i % 4) * 1.4);
-      const bvy = -2.4 - (i % 5) * 1.1;
+    const motes: AmbientMote[] = Array.from({ length: 22 }, (_, i) => {
+      const bvx = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 4) * 1.1);
+      const bvy = -1.8 - (i % 5) * 0.9;
       return {
-        x: (((i * 0.6180339887 + 0.07) % 1) * 0.92 + 0.04) * width,
-        y: (((i * 0.3819660113 + 0.19) % 1) * 0.88 + 0.06) * height,
+        x: (((i * 0.6180339887 + 0.05) % 1) * 0.94 + 0.03) * width,
+        y: (((i * 0.3819660113 + 0.14) % 1) * 0.9 + 0.05) * height,
         vx: bvx,
         vy: bvy,
         baseVx: bvx,
         baseVy: bvy,
-        radius: 1.0 + (i % 3) * 0.45,
-        phase: i * 1.37,
-        warm: i % 3 === 0,
+        radius: 1.15 + (i % 4) * 0.42,
+        phase: i * 1.41,
+        glow: 0,
+        tone: i % 3 === 0 ? 'warm' : i % 3 === 1 ? 'primary' : 'secondary',
       };
     });
 
-    const ripples: OpticalRipple[] = [];
-    const trail: TrailNode[] = [];
-    const sparks: TrailSpark[] = [];
+    const ripples: SoftWashRipple[] = [];
+    const bokehMotes: BokehMote[] = [];
     const badges: ExposureBadge[] = [];
 
     const pointer = {
       inside: false,
+      presence: 0,
       x: width * 0.5,
       y: height * 0.5,
       smoothX: width * 0.5,
       smoothY: height * 0.5,
+      vx: 0,
+      vy: 0,
       lastX: width * 0.5,
       lastY: height * 0.5,
       lastMoveMs: 0,
-      lastSparkMs: 0,
     };
 
     const hold = {
@@ -230,16 +228,19 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       ripples.push({
         x,
         y,
-        startR: isPulse ? 16 : 6,
-        maxR: isPulse ? Math.min(360, Math.max(width, height) * 0.28) : 84,
+        startR: isPulse ? 18 : 10,
+        maxR: isPulse ? Math.min(340, Math.max(width, height) * 0.27) : 102,
+        bandWidth: isPulse ? 56 : 26,
         age: 0,
-        life: isPulse ? 1.25 : 0.88,
+        life: isPulse ? 1.45 : 1.05,
         color: isPulse ? CHAMPAGNE_RGB : pal.primary,
+        secondaryColor: isPulse ? pal.primary : pal.secondary,
         isPulse,
       });
 
-      const pushRadius = isPulse ? 240 : 148;
-      const pushForce = isPulse ? 135 : 74;
+      // 落点水波轻柔荡开周围微尘，并唤起几粒极轻柔焦水光散景
+      const pushRadius = isPulse ? 245 : 158;
+      const pushForce = isPulse ? 115 : 64;
       for (const m of motes) {
         const dx = m.x - x;
         const dy = m.y - y;
@@ -248,11 +249,29 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
           const factor = (1 - dist / pushRadius) * pushForce;
           m.vx += (dx / dist) * factor;
           m.vy += (dy / dist) * factor;
+          m.glow = Math.max(m.glow, (1 - dist / pushRadius) * 0.85);
         }
       }
 
-      if (ripples.length > 14) {
-        ripples.splice(0, ripples.length - 14);
+      const emitCount = isPulse ? 7 : 3;
+      for (let k = 0; k < emitCount && bokehMotes.length < 28; k += 1) {
+        const angle = (k / emitCount) * Math.PI * 2 + nextRand() * 0.8;
+        const spd = (isPulse ? 26 : 14) + nextRand() * (isPulse ? 36 : 18);
+        bokehMotes.push({
+          x: x + Math.cos(angle) * (6 + nextRand() * 10),
+          y: y + Math.sin(angle) * (6 + nextRand() * 10),
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 6,
+          radius: (isPulse ? 2.4 : 1.8) + nextRand() * 2.2,
+          age: 0,
+          life: 1.05 + nextRand() * 0.75,
+          alpha: isPulse ? 0.42 : 0.3,
+          color: k % 2 === 0 ? pal.primary : CHAMPAGNE_RGB,
+        });
+      }
+
+      if (ripples.length > 10) {
+        ripples.splice(0, ripples.length - 10);
       }
       wake();
     };
@@ -282,52 +301,29 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         pointer.smoothY = e.clientY;
         pointer.lastX = e.clientX;
         pointer.lastY = e.clientY;
+        pointer.vx = 0;
+        pointer.vy = 0;
         pointer.lastMoveMs = now;
         wake();
         return;
       }
 
-      const dtSec = Math.max(0.008, (now - pointer.lastMoveMs) / 1000);
-      const dx = e.clientX - pointer.lastX;
-      const dy = e.clientY - pointer.lastY;
-      const dist = Math.hypot(dx, dy);
-      const speed = dist / dtSec;
-
+      const dtSec = Math.max(0.012, (now - pointer.lastMoveMs) / 1000);
+      const rawVx = (e.clientX - pointer.lastX) / dtSec;
+      const rawVy = (e.clientY - pointer.lastY) / dtSec;
+      pointer.vx = Math.max(-720, Math.min(720, rawVx));
+      pointer.vy = Math.max(-720, Math.min(720, rawVy));
       pointer.lastX = e.clientX;
       pointer.lastY = e.clientY;
       pointer.lastMoveMs = now;
-
-      // 快速划动暗房空白或舞台：拖曳克制慢门长曝光香槟金光丝
-      if (speed > 1150 && dist > 10) {
-        trail.push({ x: e.clientX, y: e.clientY, age: 0, life: 0.66 });
-        if (trail.length > 28) trail.shift();
-
-        if (now - pointer.lastSparkMs > 70 && sparks.length < 24) {
-          pointer.lastSparkMs = now;
-          const pal = propsRef.current.palette;
-          const nx = dx / dist;
-          const ny = dy / dist;
-          for (let k = 0; k < 2; k += 1) {
-            const tangent = (nextRand() - 0.5) * 44;
-            sparks.push({
-              x: e.clientX + (nextRand() - 0.5) * 6,
-              y: e.clientY + (nextRand() - 0.5) * 6,
-              vx: nx * (22 + nextRand() * 28) - ny * tangent,
-              vy: ny * (22 + nextRand() * 28) + nx * tangent,
-              radius: 0.9 + nextRand() * 1.1,
-              age: 0,
-              life: 0.65 + nextRand() * 0.45,
-              color: k === 0 ? CHAMPAGNE_RGB : pal.primary,
-            });
-          }
-        }
-      }
 
       wake();
     };
 
     const onPointerLeave = () => {
       pointer.inside = false;
+      pointer.vx = 0;
+      pointer.vy = 0;
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -370,7 +366,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       if (propsRef.current.disabled) return;
 
       if (wasActive) {
-        // 长按慢门曝光结束：微尘切线绽放 + 香槟金快门收光环 + 短暂 EXP LOCKED 水印
+        // 长按慢门曝光结束：柔焦水光波环 + 散景微尘切线绽放 + 短暂 EXP LOCKED 微标
         const expSec = Math.min(9.9, Math.max(0.4, (heldMs + HOLD_THRESHOLD_MS) / 1000));
         const label = `EXP LOCKED · ${expSec.toFixed(1)}s`;
         canvas.setAttribute('data-last-exposure', `${expSec.toFixed(1)}s`);
@@ -381,10 +377,12 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
             x: releaseX,
             y: releaseY,
             startR: 26,
-            maxR: 132,
+            maxR: 152,
+            bandWidth: 34,
             age: 0,
-            life: 0.85,
+            life: 1.05,
             color: CHAMPAGNE_RGB,
+            secondaryColor: pal.primary,
             isPulse: false,
           });
           badges.push({
@@ -392,31 +390,33 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
             y: releaseY,
             label,
             age: 0,
-            life: 0.92,
+            life: 0.96,
           });
           for (const m of motes) {
             const dx = m.x - releaseX;
             const dy = m.y - releaseY;
             const dist = Math.hypot(dx, dy);
-            if (dist > 1 && dist < 240) {
+            if (dist > 1 && dist < 245) {
               const nx = dx / dist;
               const ny = dy / dist;
-              const burst = (1 - dist / 240) * 140 + 28;
-              m.vx += nx * burst - ny * burst * 0.45;
-              m.vy += ny * burst + nx * burst * 0.45;
+              const burst = (1 - dist / 245) * 128 + 22;
+              m.vx += nx * burst - ny * burst * 0.42;
+              m.vy += ny * burst + nx * burst * 0.42;
+              m.glow = Math.max(m.glow, 0.9);
             }
           }
-          for (let k = 0; k < 8 && sparks.length < 32; k += 1) {
-            const angle = (k / 8) * Math.PI * 2 + nextRand() * 0.35;
-            const spd = 48 + nextRand() * 64;
-            sparks.push({
+          for (let k = 0; k < 8 && bokehMotes.length < 32; k += 1) {
+            const angle = (k / 8) * Math.PI * 2 + nextRand() * 0.4;
+            const spd = 34 + nextRand() * 52;
+            bokehMotes.push({
               x: releaseX + Math.cos(angle) * 18,
               y: releaseY + Math.sin(angle) * 18,
               vx: Math.cos(angle) * spd,
               vy: Math.sin(angle) * spd,
-              radius: 1.1 + nextRand() * 1.1,
+              radius: 2.0 + nextRand() * 2.2,
               age: 0,
-              life: 0.72 + nextRand() * 0.36,
+              life: 0.95 + nextRand() * 0.45,
+              alpha: 0.44,
               color: k % 2 === 0 ? CHAMPAGNE_RGB : pal.primary,
             });
           }
@@ -475,192 +475,163 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       tickPhase += dtSec;
 
       const pal = propsRef.current.palette;
-      const lerp = 1 - Math.exp(-dtSec * 14);
-      pointer.smoothX += (pointer.x - pointer.smoothX) * lerp;
-      pointer.smoothY += (pointer.y - pointer.smoothY) * lerp;
+      // 柔和阻尼追随指针与淡入淡出存在感，零生硬跳变
+      const posLerp = 1 - Math.exp(-dtSec * 8.5);
+      pointer.smoothX += (pointer.x - pointer.smoothX) * posLerp;
+      pointer.smoothY += (pointer.y - pointer.smoothY) * posLerp;
+      pointer.vx *= Math.pow(0.08, dtSec);
+      pointer.vy *= Math.pow(0.08, dtSec);
+      const targetPresence = pointer.inside ? 1 : 0;
+      pointer.presence += (targetPresence - pointer.presence) * (1 - Math.exp(-dtSec * 4.8));
+      if (pointer.presence < 0.004) pointer.presence = 0;
 
       ctx.clearRect(0, 0, width, height);
 
-      // 1. 桌面指针暗房光学检视微光（极克制软焦探照）
-      if (pointer.inside) {
+      // 1. 方案 A 核心：无边界暗房柔焦显影光池（零硬边、零直线）
+      if (pointer.presence > 0.004) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        const loupeR = 152;
-        const loupeGrad = ctx.createRadialGradient(
+
+        const outerR = 236;
+        const outerGrad = ctx.createRadialGradient(
           pointer.smoothX,
           pointer.smoothY,
           0,
           pointer.smoothX,
           pointer.smoothY,
-          loupeR
+          outerR
         );
-        loupeGrad.addColorStop(0, rgba(IVORY_RGB, 0.055));
-        loupeGrad.addColorStop(0.42, rgba(pal.primary, 0.032));
-        loupeGrad.addColorStop(1, rgba(pal.primary, 0));
-        ctx.fillStyle = loupeGrad;
+        outerGrad.addColorStop(0, rgba(pal.primary, 0.068 * pointer.presence));
+        outerGrad.addColorStop(0.42, rgba(pal.secondary, 0.032 * pointer.presence));
+        outerGrad.addColorStop(0.76, rgba(pal.primary, 0.009 * pointer.presence));
+        outerGrad.addColorStop(1, rgba(pal.primary, 0));
+        ctx.fillStyle = outerGrad;
         ctx.beginPath();
-        ctx.arc(pointer.smoothX, pointer.smoothY, loupeR, 0, Math.PI * 2);
+        ctx.arc(pointer.smoothX, pointer.smoothY, outerR, 0, Math.PI * 2);
+        ctx.fill();
+
+        const innerR = 114;
+        const innerGrad = ctx.createRadialGradient(
+          pointer.smoothX,
+          pointer.smoothY,
+          0,
+          pointer.smoothX,
+          pointer.smoothY,
+          innerR
+        );
+        innerGrad.addColorStop(0, rgba(IVORY_RGB, 0.048 * pointer.presence));
+        innerGrad.addColorStop(0.55, rgba(CHAMPAGNE_RGB, 0.016 * pointer.presence));
+        innerGrad.addColorStop(1, rgba(IVORY_RGB, 0));
+        ctx.fillStyle = innerGrad;
+        ctx.beginPath();
+        ctx.arc(pointer.smoothX, pointer.smoothY, innerR, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // 2. 漂浮暗房响应微尘物理更新 + 指针邻近星图游丝连线
-      const nearMotes: Array<{ m: AmbientMote; dist: number }> = [];
+      // 2. 方案 A 核心：空气微尘无声让路 × 柔焦散景微亮（彻底告别直线连线）
       let excessMotion = 0;
+      let maxGlow = 0;
 
       for (const m of motes) {
-        // 缓回归自然漂移速度
-        m.vx += (m.baseVx - m.vx) * Math.min(1, dtSec * 2.4);
-        m.vy += (m.baseVy - m.vy) * Math.min(1, dtSec * 2.4);
+        m.vx += (m.baseVx - m.vx) * Math.min(1, dtSec * 2.1);
+        m.vy += (m.baseVy - m.vy) * Math.min(1, dtSec * 2.1);
+        let targetGlow = 0;
 
         if (hold.active) {
           const dx = hold.x - m.x;
           const dy = hold.y - m.y;
           const dist = Math.hypot(dx, dy);
-          if (dist > 14 && dist < 260) {
+          if (dist > 16 && dist < 255) {
             const nx = dx / dist;
             const ny = dy / dist;
-            const pull = (1 - dist / 260) * 185;
-            // 向心 + 切向旋聚成微缩星盘涡流
-            m.vx += (nx * pull - ny * pull * 0.65) * dtSec;
-            m.vy += (ny * pull + nx * pull * 0.65) * dtSec;
+            const pull = (1 - dist / 255) * 172;
+            m.vx += (nx * pull - ny * pull * 0.62) * dtSec;
+            m.vy += (ny * pull + nx * pull * 0.62) * dtSec;
+            targetGlow = (1 - dist / 255) * 0.92;
           }
-        } else if (pointer.inside) {
-          const dx = pointer.smoothX - m.x;
-          const dy = pointer.smoothY - m.y;
+        } else if (pointer.presence > 0.01) {
+          const dx = m.x - pointer.smoothX;
+          const dy = m.y - pointer.smoothY;
           const dist = Math.hypot(dx, dy);
-          if (dist < 134) {
-            nearMotes.push({ m, dist });
-            if (dist > 26) {
-              const pull = (1 - dist / 134) * 32;
-              m.vx += (dx / dist) * pull * dtSec;
-              m.vy += (dy / dist) * pull * dtSec;
+          const wakeRadius = 156;
+          if (dist > 0.5 && dist < wakeRadius) {
+            const prox = 1 - dist / wakeRadius;
+            targetGlow = Math.pow(prox, 1.2) * pointer.presence;
+
+            // 指尖轻拂微尘：近处柔和侧滑让路 + 顺气流轻微荡漾，如水面上静静退让的花粉
+            if (dist < 108) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              const repel = Math.pow(1 - dist / 108, 1.45) * 58 * pointer.presence;
+              m.vx += (nx * repel + pointer.vx * 0.045 * prox) * dtSec;
+              m.vy += (ny * repel + pointer.vy * 0.045 * prox) * dtSec;
             }
           }
         }
 
+        const glowLerp = 1 - Math.exp(-dtSec * (targetGlow > m.glow ? 6.5 : 2.6));
+        m.glow += (targetGlow - m.glow) * glowLerp;
+        if (m.glow < 0.004) m.glow = 0;
+
         m.x += m.vx * dtSec;
-        m.y += (m.vy + Math.sin(tickPhase * 1.1 + m.phase) * 2.2) * dtSec;
-        if (m.x > width + 16) m.x = -16;
-        if (m.x < -16) m.x = width + 16;
-        if (m.y < -16) m.y = height + 16;
-        if (m.y > height + 16) m.y = -16;
+        m.y += (m.vy + Math.sin(tickPhase * 0.95 + m.phase) * 1.8) * dtSec;
+        if (m.x > width + 18) m.x = -18;
+        if (m.x < -18) m.x = width + 18;
+        if (m.y < -18) m.y = height + 18;
+        if (m.y > height + 18) m.y = -18;
 
         excessMotion += Math.abs(m.vx - m.baseVx) + Math.abs(m.vy - m.baseVy);
-      }
+        if (m.glow > maxGlow) maxGlow = m.glow;
 
-      // 指针与附近最多 3 颗微尘间勾连 0.6px 星图游丝连线
-      if (pointer.inside && !hold.active && nearMotes.length > 0) {
-        nearMotes.sort((a, b) => a.dist - b.dist);
-        const linked = nearMotes.slice(0, 3);
-        ctx.save();
-        ctx.lineWidth = 0.65;
-        for (const item of linked) {
-          const strength = Math.pow(1 - item.dist / 134, 1.35);
-          const lineGrad = ctx.createLinearGradient(
-            pointer.smoothX,
-            pointer.smoothY,
-            item.m.x,
-            item.m.y
-          );
-          lineGrad.addColorStop(0, rgba(CHAMPAGNE_RGB, strength * 0.28));
-          lineGrad.addColorStop(1, rgba(pal.primary, strength * 0.34));
-          ctx.strokeStyle = lineGrad;
+        if (m.glow > 0.015) {
+          const col =
+            m.tone === 'warm'
+              ? CHAMPAGNE_RGB
+              : m.tone === 'primary'
+                ? pal.primary
+                : pal.secondary;
+          const bokehR = m.radius * (3.2 + m.glow * 3.6);
+          const grad = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, bokehR);
+          grad.addColorStop(0, rgba(IVORY_RGB, 0.14 + m.glow * 0.44));
+          grad.addColorStop(0.38, rgba(col, m.glow * 0.3));
+          grad.addColorStop(1, rgba(col, 0));
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.moveTo(pointer.smoothX, pointer.smoothY);
-          ctx.lineTo(item.m.x, item.m.y);
-          ctx.stroke();
-
-          // 被唤醒的星尘微亮
-          const glowR = item.m.radius * 4.4;
-          const dotGrad = ctx.createRadialGradient(item.m.x, item.m.y, 0, item.m.x, item.m.y, glowR);
-          dotGrad.addColorStop(0, rgba(IVORY_RGB, 0.32 + strength * 0.45));
-          dotGrad.addColorStop(0.45, rgba(item.m.warm ? CHAMPAGNE_RGB : pal.primary, strength * 0.28));
-          dotGrad.addColorStop(1, rgba(pal.primary, 0));
-          ctx.fillStyle = dotGrad;
-          ctx.beginPath();
-          ctx.arc(item.m.x, item.m.y, glowR, 0, Math.PI * 2);
+          ctx.arc(m.x, m.y, bokehR, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.restore();
-      } else if (hold.active) {
-        // 长按旋聚期间微尘整体温和显影
-        ctx.save();
-        for (const m of motes) {
-          const dist = Math.hypot(m.x - hold.x, m.y - hold.y);
-          if (dist >= 250) continue;
-          const strength = 1 - dist / 250;
-          const glowR = m.radius * 3.8;
-          const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, glowR);
-          g.addColorStop(0, rgba(IVORY_RGB, 0.22 + strength * 0.48));
-          g.addColorStop(0.5, rgba(CHAMPAGNE_RGB, strength * 0.26));
-          g.addColorStop(1, rgba(CHAMPAGNE_RGB, 0));
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(m.x, m.y, glowR, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
       }
 
-      // 3. 快速划动慢门长曝光光丝
-      for (let i = trail.length - 1; i >= 0; i -= 1) {
-        trail[i].age += dtSec;
-        if (trail[i].age >= trail[i].life) {
-          trail.splice(i, 1);
-        }
-      }
-      if (trail.length >= 2) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        for (let i = 1; i < trail.length; i += 1) {
-          const p0 = trail[i - 1];
-          const p1 = trail[i];
-          const segDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-          if (segDist > 220) continue;
-          const lifeRatio = 1 - p1.age / p1.life;
-          const headRatio = i / trail.length;
-          const alpha = lifeRatio * headRatio * 0.44;
-          if (alpha <= 0.008) continue;
-          ctx.strokeStyle = rgba(i % 2 === 0 ? CHAMPAGNE_RGB : pal.primary, alpha);
-          ctx.lineWidth = 0.5 + headRatio * 1.4;
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // 4. 切线微光星尘
-      for (let i = sparks.length - 1; i >= 0; i -= 1) {
-        const s = sparks[i];
-        s.age += dtSec;
-        if (s.age >= s.life) {
-          sparks.splice(i, 1);
+      // 3. 点击与长按绽放的柔焦水光散景粒子
+      for (let i = bokehMotes.length - 1; i >= 0; i -= 1) {
+        const b = bokehMotes[i];
+        b.age += dtSec;
+        if (b.age >= b.life) {
+          bokehMotes.splice(i, 1);
           continue;
         }
-        s.x += s.vx * dtSec;
-        s.y += s.vy * dtSec;
-        s.vx *= Math.pow(0.28, dtSec);
-        s.vy *= Math.pow(0.28, dtSec);
+        b.x += b.vx * dtSec;
+        b.y += b.vy * dtSec;
+        b.vx *= Math.pow(0.24, dtSec);
+        b.vy *= Math.pow(0.24, dtSec);
 
-        const p = s.age / s.life;
-        const alpha = Math.pow(1 - p, 1.5) * 0.72;
-        const r = s.radius * 3.4;
-        const grad = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
-        grad.addColorStop(0, rgba(IVORY_RGB, alpha));
-        grad.addColorStop(0.4, rgba(s.color, alpha * 0.55));
-        grad.addColorStop(1, rgba(s.color, 0));
+        const p = b.age / b.life;
+        const env = Math.sin(Math.min(1, p / 0.22) * Math.PI * 0.5) * Math.pow(1 - p, 1.45);
+        const alpha = b.alpha * env;
+        if (alpha <= 0.004) continue;
+        const r = b.radius * (2.6 + p * 2.2);
+        const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r);
+        grad.addColorStop(0, rgba(IVORY_RGB, alpha * 0.92));
+        grad.addColorStop(0.45, rgba(b.color, alpha * 0.52));
+        grad.addColorStop(1, rgba(b.color, 0));
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 5. 单击显影双层涟漪 & 5 连击测绘脉冲环
+      // 4. 温润水彩散焦光波涟漪 & 5 连击柔焦显影光潮（零硬边实线环）
       for (let i = ripples.length - 1; i >= 0; i -= 1) {
         const rp = ripples[i];
         rp.age += dtSec;
@@ -671,40 +642,36 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         const p = rp.age / rp.life;
         const ease = 1 - Math.pow(1 - p, 3);
         const curR = rp.startR + (rp.maxR - rp.startR) * ease;
-        const fade = Math.pow(1 - p, 1.65);
+        const fade = Math.sin(Math.min(1, p / 0.14) * Math.PI * 0.5) * Math.pow(1 - p, 1.55);
+        const halfBand = rp.bandWidth * (0.75 + p * 0.55);
+        const innerR = Math.max(0, curR - halfBand);
+        const outerR = curR + halfBand;
+        const peakStop = outerR > innerR ? (curR - innerR) / (outerR - innerR) : 0.5;
+        const peakAlpha = fade * (rp.isPulse ? 0.24 : 0.2);
 
         ctx.save();
-        // 外柔光主色波纹
-        ctx.beginPath();
-        ctx.arc(rp.x, rp.y, curR, 0, Math.PI * 2);
-        ctx.strokeStyle = rgba(rp.color, fade * (rp.isPulse ? 0.56 : 0.44));
-        ctx.lineWidth = rp.isPulse ? 1.5 : 1.2;
-        ctx.stroke();
+        ctx.globalCompositeOperation = 'screen';
+        const bandGrad = ctx.createRadialGradient(rp.x, rp.y, innerR, rp.x, rp.y, outerR);
+        bandGrad.addColorStop(0, rgba(rp.color, 0));
+        bandGrad.addColorStop(
+          Math.max(0.05, peakStop - 0.18),
+          rgba(rp.secondaryColor, peakAlpha * 0.42)
+        );
+        bandGrad.addColorStop(peakStop, rgba(rp.color, peakAlpha));
+        bandGrad.addColorStop(
+          Math.min(0.95, peakStop + 0.18),
+          rgba(IVORY_RGB, peakAlpha * 0.34)
+        );
+        bandGrad.addColorStop(1, rgba(rp.color, 0));
 
-        // 内极细象牙白显影环
-        const innerR = curR * 0.68;
+        ctx.fillStyle = bandGrad;
         ctx.beginPath();
-        ctx.arc(rp.x, rp.y, innerR, 0, Math.PI * 2);
-        ctx.strokeStyle = rgba(IVORY_RGB, fade * (rp.isPulse ? 0.34 : 0.28));
-        ctx.lineWidth = 0.75;
-        ctx.stroke();
-
-        if (rp.isPulse) {
-          // 5 连击测绘 4 方向精密短刻度
-          ctx.strokeStyle = rgba(CHAMPAGNE_RGB, fade * 0.62);
-          ctx.lineWidth = 0.9;
-          for (let d = 0; d < 4; d += 1) {
-            const ang = (d * Math.PI) / 2;
-            ctx.beginPath();
-            ctx.moveTo(rp.x + Math.cos(ang) * (curR - 7), rp.y + Math.sin(ang) * (curR - 7));
-            ctx.lineTo(rp.x + Math.cos(ang) * (curR + 7), rp.y + Math.sin(ang) * (curR + 7));
-            ctx.stroke();
-          }
-        }
+        ctx.arc(rp.x, rp.y, outerR, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
 
-      // 6. 长按暗房慢门曝光对焦刻度环
+      // 5. 长按暗房慢门曝光对焦环（克制柔化）
       if (hold.active) {
         const elapsedSec = Math.max(0.4, (nowMs - hold.activeStartMs + HOLD_THRESHOLD_MS) / 1000);
         const expand = Math.min(1, (nowMs - hold.activeStartMs) / 900);
@@ -712,37 +679,34 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         const innerR = 22 + expand * 10;
 
         ctx.save();
-        // 柔和曝光底晕
-        const holdGlow = ctx.createRadialGradient(hold.x, hold.y, 2, hold.x, hold.y, outerR * 1.65);
-        holdGlow.addColorStop(0, rgba(CHAMPAGNE_RGB, 0.16));
-        holdGlow.addColorStop(0.55, rgba(pal.primary, 0.08));
+        const holdGlow = ctx.createRadialGradient(hold.x, hold.y, 2, hold.x, hold.y, outerR * 1.9);
+        holdGlow.addColorStop(0, rgba(CHAMPAGNE_RGB, 0.14));
+        holdGlow.addColorStop(0.5, rgba(pal.primary, 0.08));
         holdGlow.addColorStop(1, rgba(pal.primary, 0));
         ctx.fillStyle = holdGlow;
         ctx.beginPath();
-        ctx.arc(hold.x, hold.y, outerR * 1.65, 0, Math.PI * 2);
+        ctx.arc(hold.x, hold.y, outerR * 1.9, 0, Math.PI * 2);
         ctx.fill();
 
-        // 外虚线慢旋光圈环
         ctx.save();
         ctx.translate(hold.x, hold.y);
-        ctx.rotate(tickPhase * 0.55);
-        ctx.setLineDash([3, 7]);
-        ctx.strokeStyle = rgba(CHAMPAGNE_RGB, 0.62);
-        ctx.lineWidth = 0.95;
+        ctx.rotate(tickPhase * 0.5);
+        ctx.setLineDash([2, 8]);
+        ctx.strokeStyle = rgba(CHAMPAGNE_RGB, 0.46);
+        ctx.lineWidth = 0.85;
         ctx.beginPath();
         ctx.arc(0, 0, outerR, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
 
-        // 内 12 刻度逆向慢旋对焦环
         ctx.save();
         ctx.translate(hold.x, hold.y);
-        ctx.rotate(-tickPhase * 0.38);
-        ctx.strokeStyle = rgba(IVORY_RGB, 0.45);
-        ctx.lineWidth = 0.85;
+        ctx.rotate(-tickPhase * 0.32);
+        ctx.strokeStyle = rgba(IVORY_RGB, 0.34);
+        ctx.lineWidth = 0.75;
         for (let t = 0; t < 12; t += 1) {
           const a = (t / 12) * Math.PI * 2;
-          const r0 = innerR - (t % 3 === 0 ? 4 : 2);
+          const r0 = innerR - (t % 3 === 0 ? 3.5 : 1.8);
           ctx.beginPath();
           ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
           ctx.lineTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
@@ -750,26 +714,15 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         }
         ctx.restore();
 
-        // 中心极微准星
-        ctx.strokeStyle = rgba(CHAMPAGNE_RGB, 0.78);
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(hold.x - 5, hold.y);
-        ctx.lineTo(hold.x + 5, hold.y);
-        ctx.moveTo(hold.x, hold.y - 5);
-        ctx.lineTo(hold.x, hold.y + 5);
-        ctx.stroke();
-
-        // 实时慢门读数
         const readoutX = Math.min(width - 118, hold.x + outerR + 10);
         const readoutY = Math.max(24, hold.y + 4);
         ctx.font = '500 10px "Noto Sans SC", system-ui, sans-serif';
-        ctx.fillStyle = rgba(CHAMPAGNE_RGB, 0.86);
+        ctx.fillStyle = rgba(CHAMPAGNE_RGB, 0.78);
         ctx.fillText(`f/1.4 · ${elapsedSec.toFixed(1)}s`, readoutX, readoutY);
         ctx.restore();
       }
 
-      // 7. 松手短暂闪灭的 EXP LOCKED 微标
+      // 6. 松手短暂闪灭的 EXP LOCKED 微标
       for (let i = badges.length - 1; i >= 0; i -= 1) {
         const b = badges[i];
         b.age += dtSec;
@@ -783,19 +736,19 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         const by = Math.max(28, b.y - 12 - p * 12);
         ctx.save();
         ctx.font = '500 10px "Noto Sans SC", system-ui, sans-serif';
-        ctx.fillStyle = rgba(IVORY_RGB, alpha * 0.82);
+        ctx.fillStyle = rgba(IVORY_RGB, alpha * 0.76);
         ctx.fillText(b.label, bx, by);
         ctx.restore();
       }
 
       const stillActive =
-        pointer.inside ||
+        pointer.presence > 0.004 ||
         hold.active ||
         ripples.length > 0 ||
-        trail.length > 0 ||
-        sparks.length > 0 ||
+        bokehMotes.length > 0 ||
         badges.length > 0 ||
-        excessMotion > 6;
+        maxGlow > 0.015 ||
+        excessMotion > 5;
 
       if (!stillActive) {
         ctx.clearRect(0, 0, width, height);
@@ -850,6 +803,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       aria-hidden="true"
       data-testid="cinema-pointer-canvas"
       data-playground-state={reduced ? 'reduced' : 'idle'}
+      data-playground-style="soft-bokeh"
       data-hold-active="false"
       data-ripple-count="0"
       className="pointer-events-none fixed inset-0 z-[15] h-full w-full select-none"

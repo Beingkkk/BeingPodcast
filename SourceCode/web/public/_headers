@@ -1,29 +1,41 @@
 /
-  Cache-Control: public, max-age=60, stale-while-revalidate=600
+  Cache-Control: public, max-age=0, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
 
 /worlds
-  Cache-Control: public, max-age=60, stale-while-revalidate=600
+  Cache-Control: public, max-age=0, must-revalidate
 
 /episode/*
-  Cache-Control: public, max-age=60, stale-while-revalidate=600
+  Cache-Control: public, max-age=0, must-revalidate
 
 /column/*
-  Cache-Control: public, max-age=60, stale-while-revalidate=600
+  Cache-Control: public, max-age=0, must-revalidate
 
 /about
-  Cache-Control: public, max-age=60, stale-while-revalidate=600
+  Cache-Control: public, max-age=0, must-revalidate
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+/assets/404.html
+  Cache-Control: no-store
+
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
+
+/fonts/404.html
+  Cache-Control: no-store
 
 /media/*
   Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
 
+/media/404.html
+  Cache-Control: no-store
+
 /data/*
-  Cache-Control: public, max-age=60, stale-while-revalidate=300
+  Cache-Control: public, max-age=0, must-revalidate
 
 /og-cover.png
   Cache-Control: public, max-age=604800

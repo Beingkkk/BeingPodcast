@@ -148,6 +148,12 @@ review-verdict: pass
 - 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建、Playwright Chrome 端到端 13/13 全绿（新增跨篇原声与文稿朗读不断流、翻页不断流、回首页保留聚焦与主动点播目标篇收起异篇浮条全链路断言），并审阅单篇异篇续播浮条真机截图确认无遮挡。
 - 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变；本地预览已同步最新构建产物，本地提交与线上部署等待单独指令。
 
+## 首页指针柔焦显影光池升级与发版缓存黑屏根治归档（2026-12-14）
+
+- [proposal-0019](../../Document/archive/proposal-0019-20261214-merged.md)（`Type-B` + `Type-C` 缓存修复）已由 Being 拍板批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.18`，旧快照 [design-note-v1.0.17.md](../../Document/archive/design-note-v1.0.17.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建（自动产出 `dist/assets/404.html`、`dist/fonts/404.html`、`dist/media/404.html`）、Playwright Chrome 端到端 13/13 全绿，逐帧审阅桌面悬停柔焦显影光池、5 连击柔焦光潮手记与长按曝光环真机截图确认零硬线条与零尾迹。
+- 打包备忘：HTML 入口与 `/data/*` 改为 `public, max-age=0, must-revalidate`，`_redirects` 仅列精确 SPA 路由并由构建钩子生成资源子目录 `404.html`；Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai` 形态不变。
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml

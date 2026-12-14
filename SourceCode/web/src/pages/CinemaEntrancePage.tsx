@@ -667,7 +667,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         recalibrateKey={recalibrateKey}
       />
 
-      {/* 首页专属暗房点击 × 移动光学彩蛋画布（微光星链、慢门光丝、显影涟漪、5 连击脉冲、长按曝光井） */}
+      {/* 首页专属暗房点击 × 移动光学彩蛋画布（柔焦显影光池、微尘轻漾、散焦光波、5 连击光潮、长按曝光井） */}
       <CinemaPointerPlayground
         palette={palette}
         disabled={aboutOpen || lightboxOpen || coinOpen}

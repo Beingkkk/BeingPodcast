@@ -1,1 +1,5 @@
-/* /index.html 200
+/worlds /index.html 200
+/worlds/* /index.html 200
+/episode/* /index.html 200
+/column/* /index.html 200
+/about /index.html 200

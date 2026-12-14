@@ -872,27 +872,29 @@ test('syncs homepage narration audio, watercolor bleed, live transcript caption,
     'spinning'
   );
 
-  // 5. 首页点击 × 移动暗房光学彩蛋验证
+  // 5. 首页点击 × 移动暗房光学彩蛋验证（方案 A：零硬线条柔焦显影光池 + 微尘无声轻漾 + 散焦光波）
   const playgroundCanvas = page.getByTestId('cinema-pointer-canvas');
   await expect(playgroundCanvas).toBeVisible();
+  await expect(playgroundCanvas).toHaveAttribute('data-playground-style', 'soft-bokeh');
 
-  // 5a. 快速划动暗房空白区域触发光学检视微光、星链与慢门光丝动态绘制
+  // 5a. 移动指针经过暗房空白区域触发无边界柔焦显影光池与微尘轻漾动态绘制
   await page.mouse.move(1160, 140);
-  await page.mouse.move(1240, 210, { steps: 3 });
-  await page.mouse.move(1340, 120, { steps: 3 });
+  await page.mouse.move(1240, 210, { steps: 6 });
+  await page.mouse.move(1290, 165, { steps: 6 });
   await expect(playgroundCanvas).toHaveAttribute('data-playground-state', 'live');
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(260);
   const pgHasPixels = await playgroundCanvas.evaluate((el) => {
     const c = el as HTMLCanvasElement;
     const ctx = c.getContext('2d');
     if (!ctx || !c.width || !c.height) return false;
     const data = ctx.getImageData(0, 0, c.width, c.height).data;
     for (let i = 3; i < data.length; i += 32) {
-      if (data[i] > 5) return true;
+      if (data[i] > 3) return true;
     }
     return false;
   });
   expect(pgHasPixels).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-hover-soft-bokeh.png') });
 
   // 5b. 连续 5 次轻点暗房空白区触发全屏测绘脉冲与隐秘暗房手记签
   for (let i = 0; i < 5; i += 1) {
