@@ -31,6 +31,34 @@ export function formatPadNumber(num: number): string {
   return String(num).padStart(2, '0');
 }
 
+/**
+ * Format an episode's Feishu creation date (or publishedAt fallback) into
+ * editorial dotted notation (YYYY.MM.DD) without host-timezone drift.
+ */
+export function formatEpisodeDate(
+  episode: Pick<EpisodeItem, 'createdAt' | 'publishedAt'> | null | undefined
+): string {
+  const raw = String(episode?.createdAt || episode?.publishedAt || '').trim();
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return '';
+  return `${match[1]}.${match[2]}.${match[3]}`;
+}
+
+/**
+ * Build a precise human-readable tooltip from createdAt (to minute) or publishedAt.
+ */
+export function formatEpisodeDateTimeTooltip(
+  episode: Pick<EpisodeItem, 'createdAt' | 'publishedAt'> | null | undefined
+): string {
+  const created = String(episode?.createdAt || '').trim();
+  const dtMatch = created.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+  if (dtMatch) {
+    return `写于 ${dtMatch[1]} ${dtMatch[2]}`;
+  }
+  const dateOnly = String(episode?.publishedAt || created).match(/^(\d{4}-\d{2}-\d{2})/);
+  return dateOnly ? `写于 ${dateOnly[1]}` : '';
+}
+
 const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
 /**

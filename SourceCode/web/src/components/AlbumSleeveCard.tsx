@@ -3,7 +3,13 @@ import { memo, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useSpatialTransition, type RectBox } from '../context/SpatialTransitionContext';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
-import { formatEpisodeNumber, formatPadNumber, resolveMediaUrl } from '../lib/media';
+import {
+  formatEpisodeDate,
+  formatEpisodeDateTimeTooltip,
+  formatEpisodeNumber,
+  formatPadNumber,
+  resolveMediaUrl,
+} from '../lib/media';
 import type { EpisodeItem } from '../types/podcast';
 import { VinylSleeveArt } from './VinylSleeveArt';
 
@@ -17,7 +23,7 @@ interface AlbumSleeveCardProps {
 }
 
 /**
- * 极简美术馆封套卡：去日期、去摘要堆砌，只保留满幅画作、篇名与同情绪原声曲试听。
+ * 极简美术馆封套卡：保留满幅画作、篇号与写作日期、篇名及同情绪原声曲试听。
  */
 export const AlbumSleeveCard = memo(function AlbumSleeveCard({
   episode,
@@ -31,6 +37,8 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
   const hasPlayableSong = Boolean(song?.audioUrl);
   const palette = episode.coverPalette || DEFAULT_STUDY_PALETTE;
   const coverUrl = episode.coverUrl ? resolveMediaUrl(episode.coverUrl) : undefined;
+  const writtenDate = formatEpisodeDate(episode);
+  const writtenDateTooltip = formatEpisodeDateTimeTooltip(episode);
   const isDark = tone === 'dark';
   const { launchArtworkFlight, getElementRect } = useSpatialTransition();
   const cardWrapRef = useRef<HTMLElement | null>(null);
@@ -79,13 +87,23 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
       />
 
       <div className="mt-5 flex flex-1 flex-col pr-1 sm:pr-4">
-        <span
-          className={`font-num-tabular text-[11px] tracking-[0.18em] ${
+        <div
+          className={`flex items-center justify-between gap-2 font-num-tabular text-[11px] tracking-[0.18em] ${
             isDark ? 'text-[#F5F2EB]/44' : 'text-[#9B9B96]'
           }`}
         >
-          {formatPadNumber(episode.episodeNumber)}
-        </span>
+          <span>{formatPadNumber(episode.episodeNumber)}</span>
+          {writtenDate && (
+            <time
+              dateTime={episode.createdAt || episode.publishedAt}
+              title={writtenDateTooltip}
+              data-testid="sleeve-date"
+              className="tracking-[0.14em]"
+            >
+              {writtenDate}
+            </time>
+          )}
+        </div>
 
         <Link
           to={`/episode/${episode.slug}`}

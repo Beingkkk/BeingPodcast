@@ -4,7 +4,13 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
-import { formatPadNumber, getSignatureLyricLine, resolveMediaUrl } from '../lib/media';
+import {
+  formatEpisodeDate,
+  formatEpisodeDateTimeTooltip,
+  formatPadNumber,
+  getSignatureLyricLine,
+  resolveMediaUrl,
+} from '../lib/media';
 import { getOrbitCoord } from '../lib/orbitMeta';
 import type { EpisodeItem } from '../types/podcast';
 
@@ -79,6 +85,8 @@ export function ArtworkLightbox({
   const hasPlayableSong = Boolean(episode?.themeSong?.audioUrl);
   const hasPlayableNarration = Boolean(episode?.audioUrl);
   const coord = episode ? getOrbitCoord(episode.episodeNumber) : '';
+  const writtenDate = formatEpisodeDate(episode);
+  const writtenDateTooltip = formatEpisodeDateTimeTooltip(episode);
 
   return (
     <AnimatePresence>
@@ -172,6 +180,18 @@ export function ArtworkLightbox({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{coord}</span>
+                {writtenDate && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <time
+                      dateTime={episode.createdAt || episode.publishedAt}
+                      title={writtenDateTooltip}
+                      className="tracking-[0.14em] text-[#F5F2EB]/60"
+                    >
+                      {writtenDate}
+                    </time>
+                  </>
+                )}
               </div>
 
               <h2 className="mt-2 font-editorial text-xl font-medium tracking-[0.02em] text-[#F8F6F0] sm:text-2xl">

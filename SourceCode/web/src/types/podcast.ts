@@ -42,6 +42,7 @@ export interface EpisodeItem {
   column: string;
   summary: string;
   publishedAt: string;
+  createdAt?: string;
   durationSec: number;
   chapterCount: number;
   feishuUrl?: string;

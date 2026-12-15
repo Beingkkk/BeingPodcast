@@ -154,6 +154,12 @@ review-verdict: pass
 - 门禁与验证：管线单测 29/29、TypeScript 检查与生产构建（自动产出 `dist/assets/404.html`、`dist/fonts/404.html`、`dist/media/404.html`）、Playwright Chrome 端到端 13/13 全绿，逐帧审阅桌面悬停柔焦显影光池、5 连击柔焦光潮手记与长按曝光环真机截图确认零硬线条与零尾迹。
 - 打包备忘：HTML 入口与 `/data/*` 改为 `public, max-age=0, must-revalidate`，`_redirects` 仅列精确 SPA 路由并由构建钩子生成资源子目录 `404.html`；Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai` 形态不变。
 
+## 首页默认最新一篇、文章飞书创建时间标记与 EP05 对齐归档（2026-12-15）
+
+- [proposal-0020](../../Document/archive/proposal-0020-20261215-merged.md)（`Type-B` + EP05 内容同步）已由 Being 批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.19`，旧快照 [design-note-v1.0.18.md](../../Document/archive/design-note-v1.0.18.md)）与 [architecture.md](../../Document/architecture.md)（`v1.0.4`，旧快照 [architecture-v1.0.3.md](../../Document/archive/architecture-v1.0.3.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：EP05 仅重跑 `S02` 本地 TTS 与对齐（覆盖率 100%，全集 5/5 通过）并重混音，`feishu-diff` 核对正文逐字一致；`sync-site.mjs` 完成 6 集同步与 1535 字思源宋体子集重建；管线单测 31/31、TypeScript 检查与生产构建、Playwright Chrome 端到端 13/13 全绿，并逐帧审阅桌面与 `390px` 移动端真机截图（顺手修复窄屏眉区换行孤点并复验通过）。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），新增可选字段 `createdAt` 完全向后兼容，无需调整部署形态；本地提交与线上部署等待单独指令。
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml

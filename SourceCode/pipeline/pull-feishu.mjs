@@ -1,7 +1,17 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_DIR, EPISODES_DIR, FEISHU_PULL, episodeDir, readJson, resolveEpisodeColumn, writeJson } from './lib/paths.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  CONFIG_DIR,
+  EPISODES_DIR,
+  FEISHU_LIB,
+  FEISHU_PULL,
+  episodeDir,
+  readJson,
+  resolveEpisodeColumn,
+  writeJson,
+} from './lib/paths.mjs';
 
 function parseArgs(argv) {
   const out = { url: '', slug: '', column: '' };
@@ -16,6 +26,48 @@ function parseArgs(argv) {
     }
   }
   return out;
+}
+
+/**
+ * Convert a Feishu Unix epoch timestamp (seconds) into fixed-offset ISO timestamps
+ * (default UTC+8 / Asia/Shanghai) without depending on host OS timezone.
+ */
+export function formatFeishuTimestamp(epochSec, tzOffsetMinutes = 480) {
+  const sec = Number(epochSec);
+  if (!Number.isFinite(sec) || sec <= 0) return null;
+  const shifted = new Date(sec * 1000 + tzOffsetMinutes * 60_000);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const y = shifted.getUTCFullYear();
+  const m = pad2(shifted.getUTCMonth() + 1);
+  const d = pad2(shifted.getUTCDate());
+  const hh = pad2(shifted.getUTCHours());
+  const mm = pad2(shifted.getUTCMinutes());
+  const ss = pad2(shifted.getUTCSeconds());
+  const sign = tzOffsetMinutes >= 0 ? '+' : '-';
+  const absOffset = Math.abs(tzOffsetMinutes);
+  const tzH = pad2(Math.floor(absOffset / 60));
+  const tzM = pad2(absOffset % 60);
+  const publishedAt = `${y}-${m}-${d}`;
+  return {
+    publishedAt,
+    createdAt: `${publishedAt}T${hh}:${mm}:${ss}${sign}${tzH}:${tzM}`,
+  };
+}
+
+async function fetchFeishuCreateTime(url) {
+  const wikiMatch = String(url || '').match(/\/wiki\/([A-Za-z0-9]+)/);
+  if (!wikiMatch || !fs.existsSync(FEISHU_LIB)) return null;
+  try {
+    const { Feishu } = await import(pathToFileURL(FEISHU_LIB).href);
+    const client = new Feishu();
+    const data = await client.call('GET', `/wiki/v2/spaces/get_node?token=${wikiMatch[1]}&obj_type=wiki`);
+    const node = data?.node;
+    const rawTime = node?.obj_create_time || node?.node_create_time;
+    return formatFeishuTimestamp(rawTime);
+  } catch (err) {
+    console.warn(`读取飞书文档创建时间失败，将回退为今日日期：${err?.message || err}`);
+    return null;
+  }
 }
 
 function nextEpisodeNumber() {
@@ -41,7 +93,7 @@ function findFirstMarkdown(dir) {
   return null;
 }
 
-function main() {
+async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.url || !args.slug) {
     console.error('用法：node SourceCode/pipeline/pull-feishu.mjs <飞书链接> --slug <slug> [--column <columnId>]');
@@ -78,6 +130,7 @@ function main() {
   const episodeJsonPath = path.join(epRoot, 'episode.json');
 
   if (!fs.existsSync(episodeJsonPath)) {
+    const feishuTime = await fetchFeishuCreateTime(args.url);
     const today = new Date().toISOString().slice(0, 10);
     writeJson(episodeJsonPath, {
       slug: args.slug,
@@ -85,7 +138,8 @@ function main() {
       title: inferredTitle,
       column: selectedColumn,
       summary: '',
-      publishedAt: today,
+      publishedAt: feishuTime?.publishedAt || today,
+      ...(feishuTime?.createdAt ? { createdAt: feishuTime.createdAt } : {}),
       durationSec: 0,
       chapterCount: 0,
       feishuUrl: args.url,
@@ -107,4 +161,8 @@ function main() {
   console.log(`拉取完成。下一步：node SourceCode/pipeline/prepare-script.mjs --slug ${args.slug}`);
 }
 
-main();
+const isMainModule =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  await main();
+}

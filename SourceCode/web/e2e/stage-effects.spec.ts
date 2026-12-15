@@ -4,12 +4,19 @@ interface CatalogEpisode {
   slug: string;
   episodeNumber: number;
   title: string;
+  publishedAt: string;
+  createdAt?: string;
   themeSong?: {
     title: string;
     audioUrl?: string;
     lyrics?: string;
     lyricTimings?: [number, number][];
   };
+}
+
+function formatExpectedDotDate(ep: Pick<CatalogEpisode, 'createdAt' | 'publishedAt'>): string {
+  const m = String(ep.createdAt || ep.publishedAt || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[1]}.${m[2]}.${m[3]}` : '';
 }
 
 interface CatalogPayload {
@@ -35,14 +42,19 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   const catalog = (await catalogRes.json()) as CatalogPayload;
   const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
   expect(ordered.length).toBeGreaterThanOrEqual(2);
+  const latestEp = ordered[ordered.length - 1];
 
-  // 1. 第一页（/）：100dvh 暗房光学巨幕 × 精密天文游标，零溢出、无目录堆砌
+  // 1. 第一页（/）：100dvh 暗房光学巨幕 × 精密天文游标，默认聚焦最新一篇，零溢出、无目录堆砌
   await expect(page.getByTestId('cinema-entrance')).toBeVisible();
-  await expect(page.getByTestId('aperture-backdrop')).toHaveAttribute('data-atmosphere-orbit', '1');
+  await expect(page.getByTestId('aperture-backdrop')).toHaveAttribute(
+    'data-atmosphere-orbit',
+    String(latestEp.episodeNumber)
+  );
   await expect(page.getByTestId('cinema-stage')).toBeVisible();
   await expect(page.getByTestId('aperture-dial-rail')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Being 的世界' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: ordered[0].title })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: latestEp.title })).toBeVisible();
+  await expect(page.getByTestId('cinema-episode-date')).toHaveText(formatExpectedDotDate(latestEp));
   await expect(page.getByTestId('open-all-worlds-link')).toBeVisible();
   await expect(page.getByTestId('album-floating-bar')).toHaveCount(0);
 
@@ -54,7 +66,7 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   );
   expect(fitsViewport).toBe(true);
 
-  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-home-ep01.png') });
+  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-home-latest.png') });
 
   // 2. 通过底部精密天文游标切换到第 3 篇，验证暗房光场与标题丝滑联动
   const thirdOrdered = ordered[2];
@@ -112,6 +124,7 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   expect(renderedIds).toEqual(ordered.map((ep) => `album-card-${ep.slug}`));
 
   const firstCard = page.getByTestId(`album-card-${ordered[0].slug}`);
+  await expect(firstCard.getByTestId('sleeve-date')).toHaveText(formatExpectedDotDate(ordered[0]));
   await expect(firstCard.locator('[data-vinyl-state="spinning"]')).toHaveCount(1);
   await page.waitForTimeout(650);
   await page.screenshot({ path: testInfo.outputPath('desktop-worlds-gallery.png') });
@@ -131,6 +144,9 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   await expect(leftPage).toBeVisible();
   await expect(rightPage).toBeVisible();
   await expect(rightPage.getByRole('heading', { level: 1, name: secondEp.title })).toBeVisible();
+  await expect(rightPage.getByTestId('episode-header-date')).toHaveText(
+    `写于 ${formatExpectedDotDate(secondEp)}`
+  );
 
   // 带原声曲进入单篇：左页呈现唯一统一双轨控台与旋转洒光黑胶，右侧自动切至舒展「同情绪歌词」
   await expect(leftPage.getByTestId('unified-track-console')).toBeVisible();
@@ -149,13 +165,19 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   expect(spreadMusicFrameA).not.toBe(spreadMusicFrameB);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-music.png') });
 
-  // 4b. 听歌期间一键切回「文章正文」：边听歌边读文不断流，黑胶持续旋转
+  // 4b. 听歌期间一键切回「文章正文」：边听歌边读文不断流，黑胶持续旋转，文末展示飞书创建时间落款
   await rightPage.getByTestId('content-tab-article').click();
   await expect(rightPage.getByRole('article', { name: '文章正文' })).toBeVisible();
+  const colophon = rightPage.getByTestId('episode-colophon-date');
+  await expect(colophon).toHaveText(`写于 ${formatExpectedDotDate(secondEp)}`);
   await expect(leftPage.locator('[data-vinyl-state="spinning"]')).toHaveCount(1);
   await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
   await page.waitForTimeout(250);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-music-reading.png') });
+  await colophon.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-colophon-date.png') });
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   // 5. 在左页统一控台切至「听我读」并开播：音频互斥切回朗读态，黑胶收拢停转，画作四边呈现真色水彩漫洇
   await leftPage.getByTestId('console-tab-narration').click();
@@ -428,63 +450,65 @@ test('upgrades bottom aperture dial rail into smooth sliding Leica ring when epi
   const dialRail = page.getByTestId('aperture-dial-rail');
   await expect(dialRail).toBeVisible();
   await expect(dialRail).toHaveAttribute('data-dial-scrollable', 'true');
-  await expect(dialRail).toHaveAttribute('data-dial-offset', '0');
+  await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 14');
+  await expect
+    .poll(async () => Number(await dialRail.getAttribute('data-dial-offset')), { timeout: 2000 })
+    .toBeLessThan(-300);
 
-  // 1. 真实鼠标轻微拖拽 12px 不得跨篇瞬移（仍稳在卷 1）；再拖拽一个步距丝滑切至卷 2
+  // 1. 真实鼠标轻微拖拽 12px 不得跨篇瞬移（仍稳在卷 14）；向右拖一个步距丝滑切至卷 13，再拖回卷 14 验证右边界末篇可达
   const dialViewport = dialRail.locator('div.cursor-grab').first();
   const vpBox = await dialViewport.boundingBox();
   expect(vpBox).toBeTruthy();
   if (vpBox) {
-    const startX = vpBox.x + vpBox.width * 0.65;
+    const startX = vpBox.x + vpBox.width * 0.35;
     const startY = vpBox.y + vpBox.height / 2;
 
     await page.mouse.move(startX, startY);
     await page.mouse.down();
-    await page.mouse.move(startX - 12, startY, { steps: 3 });
+    await page.mouse.move(startX + 12, startY, { steps: 3 });
     await page.mouse.up();
-    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 1');
+    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 14');
 
-    // 按步距拖至卷 2，验证相邻篇顺滑可达
+    // 按步距拖至卷 13，验证相邻篇顺滑可达
     await page.mouse.move(startX, startY);
     await page.mouse.down();
-    await page.mouse.move(startX - 90, startY, { steps: 6 });
+    await page.mouse.move(startX + 90, startY, { steps: 6 });
     await page.mouse.up();
-    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 2');
+    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 13');
 
-    // 向右拖回卷 1，验证左边界首篇可达
-    await page.mouse.move(vpBox.x + vpBox.width * 0.35, startY);
+    // 向左拖回卷 14，验证右边界末篇可达
+    await page.mouse.move(vpBox.x + vpBox.width * 0.65, startY);
     await page.mouse.down();
-    await page.mouse.move(vpBox.x + vpBox.width * 0.35 + 100, startY, { steps: 6 });
+    await page.mouse.move(vpBox.x + vpBox.width * 0.65 - 100, startY, { steps: 6 });
     await page.mouse.up();
-    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 1');
+    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 14');
 
     // 轨内按下后垂直移出并在轨外松开，再无按键重新滑入移动，断言无悬空粘连拖拽
     await page.mouse.move(startX, startY);
     await page.mouse.down();
-    await page.mouse.move(startX - 2, startY - 80, { steps: 3 });
+    await page.mouse.move(startX + 2, startY - 80, { steps: 3 });
     await page.mouse.up();
     await page.mouse.move(startX, startY);
-    await page.mouse.move(startX - 260, startY, { steps: 8 });
-    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 1');
+    await page.mouse.move(startX + 260, startY, { steps: 8 });
+    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 14');
   }
 
-  // 2. 连续按右方向键步进到第 10 篇，验证标尺带向左平滑滚动居中锁定，且整页仍零横向溢出
+  // 2. 连续按左方向键步进到第 5 篇，再向右拖至首篇卷 1，验证左边界首篇同样可拖达且偏移回到 0
   for (let i = 0; i < 9; i += 1) {
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
   }
   await page.waitForTimeout(650);
-  const offsetAfter = Number(await dialRail.getAttribute('data-dial-offset'));
-  expect(offsetAfter).toBeLessThan(-300);
+  await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 5');
 
-  // 3. 从第 10 篇向左拖至末篇卷 14，验证右边界末篇同样可拖达
   if (vpBox) {
-    const dragStart = vpBox.x + vpBox.width * 0.78;
+    const dragStart = vpBox.x + vpBox.width * 0.22;
     const dragY = vpBox.y + vpBox.height / 2;
     await page.mouse.move(dragStart, dragY);
     await page.mouse.down();
-    await page.mouse.move(dragStart - 450, dragY, { steps: 12 });
+    await page.mouse.move(dragStart + 450, dragY, { steps: 12 });
     await page.mouse.up();
-    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 14');
+    await expect(page.getByRole('heading', { level: 2 })).toContainText('卷 1');
+    await expect(dialRail).toHaveAttribute('data-dial-offset', '0');
   }
 
   const noOverflow = await page.evaluate(
@@ -785,8 +809,8 @@ test('syncs homepage narration audio, watercolor bleed, live transcript caption,
   expect(catalogRes.ok()).toBe(true);
   const catalog = (await catalogRes.json()) as CatalogPayload;
   const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
-  const firstEp = ordered[0];
-  expect(firstEp).toBeTruthy();
+  const latestEp = ordered[ordered.length - 1];
+  expect(latestEp).toBeTruthy();
 
   // 2. 首页一键点击「听我读」：文稿音频开播、四边真色水彩漫洇生效、黑胶收拢、浮条切换朗读态并支持倍速与实时文稿句同步
   const narrationBtn = page.getByTestId('stage-play-narration-btn');
@@ -845,7 +869,7 @@ test('syncs homepage narration audio, watercolor bleed, live transcript caption,
 
   // 3. 带朗读从首页「翻开此篇」进入单篇，再点「← 首页」返回：全程不断流并同步首页朗读画境
   await floatingBar.getByRole('link', { name: /翻开此篇|读文/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/episode/${firstEp.slug}$`));
+  await expect(page).toHaveURL(new RegExp(`/episode/${latestEp.slug}$`));
   await expect(page.getByTestId('spread-left-page').getByRole('button', { name: '暂停朗读' })).toBeVisible();
 
   await page.getByTestId('back-to-gallery-link').click();
@@ -972,11 +996,11 @@ test('keeps active playback uninterrupted across different chapters unless user 
   const catalog = (await catalogRes.json()) as CatalogPayload;
   const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
   expect(ordered.length).toBeGreaterThanOrEqual(4);
-  const ep1 = ordered[0];
+  const latestEp = ordered[ordered.length - 1];
   const ep3 = ordered[2];
   const ep4 = ordered[3];
 
-  // 1. 首页播第 1 篇原声曲，然后滑到第 3 篇点「翻开这一篇」：EP01 音乐必须继续播不断流，不切走、不抢跳回 EP01
+  // 1. 首页默认聚焦最新一篇，播其原声曲，然后滑到第 3 篇点「翻开这一篇」：最新一篇音乐必须继续播不断流，不切走、不抢跳回最新一篇
   await page.getByTestId('stage-play-focused-btn').click();
   await expect(page.getByTestId('album-floating-bar')).toBeVisible();
 
@@ -991,7 +1015,7 @@ test('keeps active playback uninterrupted across different chapters unless user 
   await expect(page.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 2500 });
   await page.waitForTimeout(350);
 
-  // 稳稳停留在 EP03，未被连播逻辑强跳回 EP01；EP03 控台静默待播，底部浮条保持 EP01 原声继续播放
+  // 稳稳停留在 EP03，未被连播逻辑强跳回最新一篇；EP03 控台静默待播，底部浮条保持最新一篇原声继续播放
   await expect(page).toHaveURL(new RegExp(`/episode/${ep3.slug}$`));
   const leftPage = page.getByTestId('spread-left-page');
   const rightPage = page.getByTestId('spread-right-page');
@@ -1001,8 +1025,8 @@ test('keeps active playback uninterrupted across different chapters unless user 
 
   const spreadFloatingBar = page.getByTestId('album-floating-bar');
   await expect(spreadFloatingBar).toBeVisible();
-  if (ep1.themeSong?.title) {
-    await expect(spreadFloatingBar).toContainText(`《${ep1.themeSong.title}》`);
+  if (latestEp.themeSong?.title) {
+    await expect(spreadFloatingBar).toContainText(`《${latestEp.themeSong.title}》`);
   }
   await expect(spreadFloatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-other-episode-continuing.png') });

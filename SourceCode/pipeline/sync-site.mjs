@@ -150,14 +150,16 @@ export function copyEpisodeWebFiles(ep, srcDir, destDir) {
   return prepareEpisodeWebFiles(ep, srcDir, destDir).copied;
 }
 
-function buildRssXml({ site, episodes }) {
+export function buildRssXml({ site, episodes }) {
   const baseUrl = site.siteUrl.replace(/\/$/, '');
   const items = episodes
     .map((ep) => {
       const link = `${baseUrl}/episode/${ep.slug}`;
       const audioAbs = ep.audioUrl.startsWith('http') ? ep.audioUrl : `${baseUrl}${ep.audioUrl}`;
       const mime = /\.wav(\?|$)/i.test(ep.audioUrl) ? 'audio/wav' : 'audio/mpeg';
-      const pubDate = new Date(`${ep.publishedAt}T08:00:00+08:00`).toUTCString();
+      const rawDate = ep.createdAt || (ep.publishedAt ? `${ep.publishedAt}T08:00:00+08:00` : '');
+      const parsedDate = rawDate ? new Date(rawDate) : new Date(0);
+      const pubDate = Number.isNaN(parsedDate.getTime()) ? new Date(0).toUTCString() : parsedDate.toUTCString();
       return `    <item>
       <title>${escapeXml(ep.title)}</title>
       <link>${escapeXml(link)}</link>
@@ -243,6 +245,7 @@ export function buildCatalogEpisode(ep, {
     column: ep.column || '',
     summary: ep.summary || '',
     publishedAt: ep.publishedAt,
+    ...(ep.createdAt ? { createdAt: ep.createdAt } : {}),
     durationSec: ep.durationSec,
     chapterCount: ep.chapterCount,
     feishuUrl: ep.feishuUrl || '',
@@ -380,7 +383,12 @@ function main() {
   }
 
   episodes.sort((a, b) => {
-    if (a.publishedAt !== b.publishedAt) return a.publishedAt < b.publishedAt ? 1 : -1;
+    const aDay = a.publishedAt || a.createdAt?.slice(0, 10) || '';
+    const bDay = b.publishedAt || b.createdAt?.slice(0, 10) || '';
+    if (aDay !== bDay) return aDay < bDay ? 1 : -1;
+    if (a.createdAt && b.createdAt && a.createdAt !== b.createdAt) {
+      return a.createdAt < b.createdAt ? 1 : -1;
+    }
     return (b.episodeNumber || 0) - (a.episodeNumber || 0);
   });
 

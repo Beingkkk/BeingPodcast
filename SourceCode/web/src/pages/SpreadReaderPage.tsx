@@ -34,6 +34,8 @@ import {
 import {
   findActivePosition,
   flattenSentences,
+  formatEpisodeDate,
+  formatEpisodeDateTimeTooltip,
   formatPadNumber,
   formatTime,
   resolveMediaUrl,
@@ -547,6 +549,8 @@ export function SpreadReaderPage() {
   );
 
   const coverUrl = activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined;
+  const writtenDate = formatEpisodeDate(activeEpisode);
+  const writtenDateTooltip = formatEpisodeDateTimeTooltip(activeEpisode);
 
   const launchBackToCinema = useCallback(() => {
     if (!activeEpisode || !coverUrl) return;
@@ -750,35 +754,52 @@ export function SpreadReaderPage() {
 
               {/* 统一篇章眉区 + 思源宋体大标题 + 导语 */}
               <div className="max-w-[66ch]">
-                <div className="flex flex-wrap items-center gap-2 font-num-tabular text-[11px] tracking-[0.14em] text-[#F5F2EB]/46">
-                  <span className="font-semibold text-[#D4AF6A]">
-                    {formatPadNumber(activeEpisode.episodeNumber)}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-num-tabular text-[11px] tracking-[0.12em] text-[#F5F2EB]/46 sm:tracking-[0.14em]">
+                  <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-semibold text-[#D4AF6A]">
+                      {formatPadNumber(activeEpisode.episodeNumber)}
+                    </span>
+                    {writtenDate && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <time
+                          dateTime={activeEpisode.createdAt || activeEpisode.publishedAt}
+                          title={writtenDateTooltip}
+                          data-testid="episode-header-date"
+                          className="text-[#F5F2EB]/66"
+                        >
+                          写于 {writtenDate}
+                        </time>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span>朗读 {formatTime(activeEpisode.durationSec)}</span>
                   </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activeEpisode.publishedAt}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>朗读 {formatTime(activeEpisode.durationSec)}</span>
-                  {activeEpisode.themeSong?.title && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#F5F2EB]/60">
-                        原声《{activeEpisode.themeSong.title}》
+                  {(activeEpisode.themeSong?.title || activeEpisode.feishuUrl) && (
+                    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span aria-hidden="true" className="hidden sm:inline">
+                        ·
                       </span>
-                    </>
-                  )}
-                  {activeEpisode.feishuUrl && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <a
-                        href={activeEpisode.feishuUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[#F5F2EB]/62 transition-colors hover:text-[#F5F2EB]"
-                      >
-                        <span>飞书原文</span>
-                        <ArrowSquareOut size={12} />
-                      </a>
-                    </>
+                      {activeEpisode.themeSong?.title && (
+                        <span className="text-[#F5F2EB]/60">
+                          原声《{activeEpisode.themeSong.title}》
+                        </span>
+                      )}
+                      {activeEpisode.themeSong?.title && activeEpisode.feishuUrl && (
+                        <span aria-hidden="true">·</span>
+                      )}
+                      {activeEpisode.feishuUrl && (
+                        <a
+                          href={activeEpisode.feishuUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[#F5F2EB]/62 transition-colors hover:text-[#F5F2EB]"
+                        >
+                          <span>飞书原文</span>
+                          <ArrowSquareOut size={12} />
+                        </a>
+                      )}
+                    </span>
                   )}
                 </div>
 
@@ -958,16 +979,36 @@ export function SpreadReaderPage() {
                     />
                   </section>
                 ) : (
-                  <TranscriptView
-                    transcript={transcript}
-                    loading={transcriptLoading}
-                    error={transcriptError}
-                    activePos={activePos}
-                    isPlayingNarration={isNarrationPlaying}
-                    scrollContainerRef={transcriptScrollRef}
-                    onSeekSentence={handleSeekSentence}
-                    onDoubleClickQuote={handleDoubleClickQuote}
-                  />
+                  <>
+                    <TranscriptView
+                      transcript={transcript}
+                      loading={transcriptLoading}
+                      error={transcriptError}
+                      activePos={activePos}
+                      isPlayingNarration={isNarrationPlaying}
+                      scrollContainerRef={transcriptScrollRef}
+                      onSeekSentence={handleSeekSentence}
+                      onDoubleClickQuote={handleDoubleClickQuote}
+                    />
+                    {writtenDate && transcript && !transcriptLoading && !transcriptError && (
+                      <div
+                        data-testid="episode-colophon-date"
+                        className="mt-7 flex items-center justify-end gap-3 text-right"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-[1px] w-8 bg-gradient-to-r from-transparent to-[#D4AF6A]/45"
+                        />
+                        <time
+                          dateTime={activeEpisode.createdAt || activeEpisode.publishedAt}
+                          title={writtenDateTooltip}
+                          className="font-num-tabular text-[11.5px] tracking-[0.16em] text-[#F5F2EB]/56"
+                        >
+                          写于 {writtenDate}
+                        </time>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 

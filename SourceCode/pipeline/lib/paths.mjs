@@ -17,6 +17,7 @@ export const WEB_PUBLIC_DIR = path.join(WEB_DIR, 'public');
 const SKILLS_DIR = path.join(os.homedir(), '.agents', 'skills');
 
 export const FEISHU_PULL = path.join(SKILLS_DIR, 'feishu-wiki', 'scripts', 'feishu-pull.mjs').replaceAll('\\', '/');
+export const FEISHU_LIB = path.join(SKILLS_DIR, 'feishu-wiki', 'scripts', 'feishu-lib.mjs').replaceAll('\\', '/');
 export const BEING_TTS_DIR = path.join(SKILLS_DIR, 'being-tts', 'scripts').replaceAll('\\', '/');
 export const GEMINI_IMAGE = path.join(SKILLS_DIR, 'gemini-aigc', 'scripts', 'gemini-image.mjs').replaceAll('\\', '/');
 export const GEMINI_MUSIC = path.join(SKILLS_DIR, 'gemini-aigc', 'scripts', 'gemini-music.mjs').replaceAll('\\', '/');

@@ -38,6 +38,8 @@ import {
   findActivePosition,
   flattenSentences,
   formatChineseChapter,
+  formatEpisodeDate,
+  formatEpisodeDateTimeTooltip,
   formatPadNumber,
   getActiveLyricLine,
   getSignatureLyricLine,
@@ -208,7 +210,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   useEffect(() => {
     if (episodes.length === 0) return;
     if (!episodes.some((ep) => ep.slug === focusedSlug)) {
-      setFocusedSlug(episodes[0].slug);
+      setFocusedSlug(episodes[episodes.length - 1].slug);
     }
   }, [episodes, focusedSlug]);
 
@@ -240,17 +242,18 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const focusedIndex = useMemo(() => {
     if (episodes.length === 0) return 0;
     const idx = episodes.findIndex((ep) => ep.slug === focusedSlug);
-    return idx >= 0 ? idx : 0;
+    return idx >= 0 ? idx : episodes.length - 1;
   }, [episodes, focusedSlug]);
 
-  const focusedEpisode: EpisodeItem | null = episodes[focusedIndex] || episodes[0] || null;
+  const focusedEpisode: EpisodeItem | null =
+    episodes[focusedIndex] || episodes[episodes.length - 1] || null;
 
   const handleStep = useCallback(
     (delta: -1 | 1) => {
       if (episodes.length <= 1) return;
       setFocusedSlug((prev) => {
         const idx = episodes.findIndex((ep) => ep.slug === prev);
-        const base = idx >= 0 ? idx : 0;
+        const base = idx >= 0 ? idx : episodes.length - 1;
         const nextIdx = (base + delta + episodes.length) % episodes.length;
         return episodes[nextIdx].slug;
       });
@@ -552,6 +555,8 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   );
 
   const song = focusedEpisode?.themeSong;
+  const focusedDate = formatEpisodeDate(focusedEpisode);
+  const focusedDateTooltip = formatEpisodeDateTimeTooltip(focusedEpisode);
   const hasPlayableSong = Boolean(song?.audioUrl);
   const hasPlayableNarration = Boolean(focusedEpisode?.audioUrl);
   const isFocusedMusicActive = Boolean(
@@ -1163,27 +1168,44 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                       transition={{ duration: reduced ? 0.01 : 0.36, ease: [0.22, 1, 0.36, 1] }}
                       className="w-full"
                     >
-                      <div className="flex flex-wrap items-center gap-2 font-num-tabular text-[11px] tracking-[0.2em] text-[#F5F2EB]/54">
-                        <span className="font-semibold text-[#F6F4EE]">
-                          {formatPadNumber(focusedEpisode.episodeNumber)}
-                        </span>
-                        <span aria-hidden="true">/</span>
-                        <span>{formatPadNumber(episodes.length)}</span>
-                        <span aria-hidden="true" className="text-white/25">
-                          ·
-                        </span>
-                        <span className="font-editorial tracking-[0.14em] text-[#F5F2EB]/74">
-                          {formatChineseChapter(focusedEpisode.episodeNumber)}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-num-tabular text-[11px] tracking-[0.11em] text-[#F5F2EB]/54 sm:gap-x-2 sm:tracking-[0.2em]">
+                        <span className="inline-flex items-center gap-1.5 sm:gap-2">
+                          <span className="font-semibold text-[#F6F4EE]">
+                            {formatPadNumber(focusedEpisode.episodeNumber)}
+                          </span>
+                          <span aria-hidden="true">/</span>
+                          <span>{formatPadNumber(episodes.length)}</span>
+                          <span aria-hidden="true" className="text-white/25">
+                            ·
+                          </span>
+                          <span className="font-editorial tracking-[0.1em] text-[#F5F2EB]/74 sm:tracking-[0.14em]">
+                            {formatChineseChapter(focusedEpisode.episodeNumber)}
+                          </span>
+                          {focusedDate && (
+                            <>
+                              <span aria-hidden="true" className="text-white/25">
+                                ·
+                              </span>
+                              <time
+                                dateTime={focusedEpisode.createdAt || focusedEpisode.publishedAt}
+                                title={focusedDateTooltip}
+                                data-testid="cinema-episode-date"
+                                className="tracking-[0.1em] text-[#F5F2EB]/60 sm:tracking-[0.14em]"
+                              >
+                                {focusedDate}
+                              </time>
+                            </>
+                          )}
                         </span>
                         {song?.title && (
-                          <>
-                            <span aria-hidden="true" className="text-white/25">
+                          <span className="inline-flex items-center gap-1.5 sm:gap-2">
+                            <span aria-hidden="true" className="hidden text-white/25 min-[380px]:inline">
                               ·
                             </span>
-                            <span className="font-editorial tracking-[0.06em] text-[#D4AF6A]/92">
+                            <span className="font-editorial tracking-[0.04em] text-[#D4AF6A]/92 sm:tracking-[0.06em]">
                               原声《{song.title}》
                             </span>
-                          </>
+                          </span>
                         )}
                       </div>
 
