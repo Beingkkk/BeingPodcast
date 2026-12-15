@@ -1,12 +1,12 @@
 import { MusicNotes } from '@phosphor-icons/react';
 import { memo, useEffect, useMemo, useRef } from 'react';
+import { usePlayerTimeSelector } from '../context/PlayerContext';
 import type { ThemeSongInfo } from '../types/podcast';
 
 interface LyricsViewProps {
   title?: string;
   lyrics?: string;
   lyricTimings?: ThemeSongInfo['lyricTimings'];
-  currentTime: number;
   isMusicActive: boolean;
   following: boolean;
   hasAudio: boolean;
@@ -85,7 +85,6 @@ export const LyricsView = memo(function LyricsView({
   title,
   lyrics,
   lyricTimings,
-  currentTime,
   isMusicActive,
   following,
   hasAudio,
@@ -101,14 +100,17 @@ export const LyricsView = memo(function LyricsView({
   );
   const hasTimeline =
     hasAudio && Boolean(lyricTimings?.length) && lyricTimings?.length === totalLines;
-
-  const activeLine =
-    hasTimeline && isMusicActive
-      ? (lyricTimings?.findIndex(([start, end]) => currentTime >= start && currentTime < end) ?? -1)
-      : -1;
   const firstStart = hasTimeline ? lyricTimings?.[0]?.[0] : undefined;
-  const isBeforeFirstLine =
-    hasTimeline && isMusicActive && typeof firstStart === 'number' && currentTime < firstStart;
+
+  const lyricStateKey = usePlayerTimeSelector((t) => {
+    if (!hasTimeline || !isMusicActive || !lyricTimings) return '-1:0';
+    const idx = lyricTimings.findIndex(([start, end]) => t >= start && t < end);
+    const before = typeof firstStart === 'number' && t < firstStart ? 1 : 0;
+    return `${idx}:${before}`;
+  });
+  const [activeLineStr, beforeStr] = lyricStateKey.split(':');
+  const activeLine = Number(activeLineStr);
+  const isBeforeFirstLine = beforeStr === '1';
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const followedPosition = useRef<ReturnType<typeof readLyricScroll> | null>(null);

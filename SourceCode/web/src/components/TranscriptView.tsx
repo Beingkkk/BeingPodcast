@@ -1,25 +1,113 @@
 import { ArrowDown, Crosshair, MagnifyingGlass, X } from '@phosphor-icons/react';
 import type React from 'react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { formatTime } from '../lib/media';
-import type { ActiveTranscriptPosition, Paragraph, Sentence, TranscriptData } from '../types/podcast';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePlayerTimeSelector } from '../context/PlayerContext';
+import { findActivePosition, formatTime } from '../lib/media';
+import type { Paragraph, Sentence, TranscriptData } from '../types/podcast';
 
 interface TranscriptViewProps {
   transcript: TranscriptData | null;
   loading: boolean;
   error: string | null;
-  activePos: ActiveTranscriptPosition;
+  isNarrationActive: boolean;
   isPlayingNarration: boolean;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onSeekSentence: (startTime: number) => void;
   onDoubleClickQuote?: (sentenceText: string) => void;
 }
 
+interface TranscriptSentenceItemProps {
+  sentence: Sentence;
+  isActive: boolean;
+  activeWordIndex: number;
+  isMatch: boolean;
+  isFlashed: boolean;
+  registerRef: (id: string, node: HTMLSpanElement | null) => void;
+  onSentenceClick: (sent: Sentence) => void;
+  onSentenceEnterKey: (sent: Sentence) => void;
+}
+
+const TranscriptSentenceItem = memo(function TranscriptSentenceItem({
+  sentence,
+  isActive,
+  activeWordIndex,
+  isMatch,
+  isFlashed,
+  registerRef,
+  onSentenceClick,
+  onSentenceEnterKey,
+}: TranscriptSentenceItemProps) {
+  const renderContent = () => {
+    if (isActive && sentence.words && sentence.words.length > 0 && activeWordIndex >= 0) {
+      const joinedWords = sentence.words.map((token) => token.w).join('');
+      if (joinedWords === sentence.text) {
+        return sentence.words.map((token, idx) => {
+          const passed = idx <= activeWordIndex;
+          return (
+            <span
+              key={`${sentence.id}-w-${idx}`}
+              className={
+                passed
+                  ? 'text-[#F8F6F0] transition-colors duration-75'
+                  : 'text-[#F5F2EB]/45 transition-colors duration-75'
+              }
+            >
+              {token.w}
+            </span>
+          );
+        });
+      }
+
+      const chars = Array.from(sentence.text);
+      const ratio = Math.min(1, Math.max(0, (activeWordIndex + 1) / sentence.words.length));
+      const splitIdx = Math.round(chars.length * ratio);
+      return (
+        <>
+          <span className="text-[#F8F6F0] transition-colors duration-75">
+            {chars.slice(0, splitIdx).join('')}
+          </span>
+          <span className="text-[#F5F2EB]/45 transition-colors duration-75">
+            {chars.slice(splitIdx).join('')}
+          </span>
+        </>
+      );
+    }
+    return sentence.text;
+  };
+
+  return (
+    <span
+      ref={(node) => registerRef(sentence.id, node)}
+      role="button"
+      tabIndex={0}
+      onClick={() => onSentenceClick(sentence)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSentenceEnterKey(sentence);
+        }
+      }}
+      title={`单击由 Being 朗读此句（${formatTime(sentence.start)}） · 双击抄录金句`}
+      className={`inline cursor-pointer rounded-[3px] py-0.5 transition-colors duration-200 focus:outline-none focus:ring-1 focus:ring-[#D4AF6A]/60 ${
+        isFlashed
+          ? 'quote-flash-gold text-[#F8F6F0]'
+          : isActive
+            ? 'bg-white/[0.11] text-[#F8F6F0]'
+            : isMatch
+              ? 'bg-[#D4AF6A]/20 text-[#F8F6F0] underline decoration-[#D4AF6A]/70 underline-offset-4'
+              : 'hover:bg-white/[0.05] hover:text-[#F5F2EB]'
+      }`}
+    >
+      {renderContent()}
+    </span>
+  );
+});
+
 export const TranscriptView = memo(function TranscriptView({
   transcript,
   loading,
   error,
-  activePos,
+  isNarrationActive,
   isPlayingNarration,
   scrollContainerRef,
   onSeekSentence,
@@ -45,40 +133,66 @@ export const TranscriptView = memo(function TranscriptView({
     };
   }, []);
 
-  const handleSentenceClick = (sent: Sentence) => {
-    if (!onDoubleClickQuote) {
+  const activePosKey = usePlayerTimeSelector((t) => {
+    if (!isNarrationActive || !transcript) return '';
+    const pos = findActivePosition(transcript, t);
+    if (!pos.sentenceId) return '';
+    return `${pos.sentenceId}|${pos.wordIndex}`;
+  });
+
+  const sepIdx = activePosKey.indexOf('|');
+  const activeSentenceId = sepIdx > 0 ? activePosKey.slice(0, sepIdx) : null;
+  const activeWordIndex = sepIdx > 0 ? Number(activePosKey.slice(sepIdx + 1)) : -1;
+
+  const registerSentenceRef = useCallback((id: string, node: HTMLSpanElement | null) => {
+    sentenceRefs.current[id] = node;
+  }, []);
+
+  const handleSentenceEnterKey = useCallback(
+    (sent: Sentence) => {
       setUserDetached(false);
       onSeekSentence(sent.start);
-      return;
-    }
+    },
+    [onSeekSentence]
+  );
 
-    if (clickSeekTimerRef.current && clickSeekSentIdRef.current === sent.id) {
-      window.clearTimeout(clickSeekTimerRef.current);
-      clickSeekTimerRef.current = null;
-      clickSeekSentIdRef.current = null;
-      setFlashedSentenceId(sent.id);
-      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = window.setTimeout(() => {
-        setFlashedSentenceId((prev) => (prev === sent.id ? null : prev));
-      }, 1200);
-      onDoubleClickQuote(sent.text);
-      return;
-    }
+  const handleSentenceClick = useCallback(
+    (sent: Sentence) => {
+      if (!onDoubleClickQuote) {
+        setUserDetached(false);
+        onSeekSentence(sent.start);
+        return;
+      }
 
-    if (clickSeekTimerRef.current) {
-      window.clearTimeout(clickSeekTimerRef.current);
-    }
-    clickSeekSentIdRef.current = sent.id;
-    clickSeekTimerRef.current = window.setTimeout(() => {
-      clickSeekTimerRef.current = null;
-      clickSeekSentIdRef.current = null;
-      setUserDetached(false);
-      onSeekSentence(sent.start);
-    }, 260);
-  };
+      if (clickSeekTimerRef.current && clickSeekSentIdRef.current === sent.id) {
+        window.clearTimeout(clickSeekTimerRef.current);
+        clickSeekTimerRef.current = null;
+        clickSeekSentIdRef.current = null;
+        setFlashedSentenceId(sent.id);
+        if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = window.setTimeout(() => {
+          setFlashedSentenceId((prev) => (prev === sent.id ? null : prev));
+        }, 1200);
+        onDoubleClickQuote(sent.text);
+        return;
+      }
+
+      if (clickSeekTimerRef.current) {
+        window.clearTimeout(clickSeekTimerRef.current);
+      }
+      clickSeekSentIdRef.current = sent.id;
+      clickSeekTimerRef.current = window.setTimeout(() => {
+        clickSeekTimerRef.current = null;
+        clickSeekSentIdRef.current = null;
+        setUserDetached(false);
+        onSeekSentence(sent.start);
+      }, 260);
+    },
+    [onDoubleClickQuote, onSeekSentence]
+  );
 
   const normalizedQuery = query.trim().toLowerCase();
-  const canRecenter = userDetached && isPlayingNarration && Boolean(activePos.sentenceId);
+  const canRecenter = userDetached && isPlayingNarration && Boolean(activeSentenceId);
 
   const continuousParagraphs = useMemo<Paragraph[]>(() => {
     if (!transcript) return [];
@@ -131,54 +245,16 @@ export const TranscriptView = memo(function TranscriptView({
   };
 
   useEffect(() => {
-    if (!autoFollow || userDetached || !isPlayingNarration || !activePos.sentenceId) return;
-    scrollToSentence(activePos.sentenceId, true);
-  }, [activePos.sentenceId, autoFollow, userDetached, isPlayingNarration]);
+    if (!autoFollow || userDetached || !isPlayingNarration || !activeSentenceId) return;
+    scrollToSentence(activeSentenceId, true);
+  }, [activeSentenceId, autoFollow, userDetached, isPlayingNarration]);
 
   const handleRecenter = () => {
     setUserDetached(false);
     setAutoFollow(true);
-    if (activePos.sentenceId) {
-      scrollToSentence(activePos.sentenceId, true);
+    if (activeSentenceId) {
+      scrollToSentence(activeSentenceId, true);
     }
-  };
-
-  const renderSentenceText = (sent: Sentence, isActiveSentence: boolean) => {
-    if (isActiveSentence && sent.words && sent.words.length > 0 && activePos.wordIndex >= 0) {
-      const joinedWords = sent.words.map((token) => token.w).join('');
-      if (joinedWords === sent.text) {
-        return sent.words.map((token, idx) => {
-          const passed = idx <= activePos.wordIndex;
-          return (
-            <span
-              key={`${sent.id}-w-${idx}`}
-              className={
-                passed
-                  ? 'text-[#F8F6F0] transition-colors duration-75'
-                  : 'text-[#F5F2EB]/45 transition-colors duration-75'
-              }
-            >
-              {token.w}
-            </span>
-          );
-        });
-      }
-
-      const chars = Array.from(sent.text);
-      const ratio = Math.min(1, Math.max(0, (activePos.wordIndex + 1) / sent.words.length));
-      const splitIdx = Math.round(chars.length * ratio);
-      return (
-        <>
-          <span className="text-[#F8F6F0] transition-colors duration-75">
-            {chars.slice(0, splitIdx).join('')}
-          </span>
-          <span className="text-[#F5F2EB]/45 transition-colors duration-75">
-            {chars.slice(splitIdx).join('')}
-          </span>
-        </>
-      );
-    }
-    return sent.text;
   };
 
   if (loading) {
@@ -283,39 +359,19 @@ export const TranscriptView = memo(function TranscriptView({
             className={`indent-[2em] ${para.continuesPrevious ? 'mt-1.5' : '[&:not(:first-child)]:mt-6'}`}
           >
             {para.sentences.map((sent) => {
-              const isActive = isPlayingNarration && activePos.sentenceId === sent.id;
-              const isMatch = matchIds.has(sent.id);
-              const isFlashed = flashedSentenceId === sent.id;
-
+              const isActive = isPlayingNarration && activeSentenceId === sent.id;
               return (
-                <span
+                <TranscriptSentenceItem
                   key={sent.id}
-                  ref={(node) => {
-                    sentenceRefs.current[sent.id] = node;
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleSentenceClick(sent)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setUserDetached(false);
-                      onSeekSentence(sent.start);
-                    }
-                  }}
-                  title={`单击由 Being 朗读此句（${formatTime(sent.start)}） · 双击抄录金句`}
-                  className={`inline cursor-pointer rounded-[3px] py-0.5 transition-colors duration-200 focus:outline-none focus:ring-1 focus:ring-[#D4AF6A]/60 ${
-                    isFlashed
-                      ? 'quote-flash-gold text-[#F8F6F0]'
-                      : isActive
-                        ? 'bg-white/[0.11] text-[#F8F6F0]'
-                        : isMatch
-                          ? 'bg-[#D4AF6A]/20 text-[#F8F6F0] underline decoration-[#D4AF6A]/70 underline-offset-4'
-                          : 'hover:bg-white/[0.05] hover:text-[#F5F2EB]'
-                  }`}
-                >
-                  {renderSentenceText(sent, isActive)}
-                </span>
+                  sentence={sent}
+                  isActive={isActive}
+                  activeWordIndex={isActive ? activeWordIndex : -1}
+                  isMatch={matchIds.has(sent.id)}
+                  isFlashed={flashedSentenceId === sent.id}
+                  registerRef={registerSentenceRef}
+                  onSentenceClick={handleSentenceClick}
+                  onSentenceEnterKey={handleSentenceEnterKey}
+                />
               );
             })}
           </p>

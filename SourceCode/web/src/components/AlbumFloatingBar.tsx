@@ -11,9 +11,9 @@ import {
   Waveform,
   X,
 } from '@phosphor-icons/react';
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlayer, usePlayerTime } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 import { formatPadNumber, formatTime, resolveMediaUrl } from '../lib/media';
@@ -23,17 +23,106 @@ interface AlbumFloatingBarProps {
   tone?: 'light' | 'dark';
 }
 
+interface FloatingProgressScrubberProps {
+  isDark: boolean;
+  total: number;
+  scrubTime: number | null;
+  onScrubChange: (val: number | null) => void;
+  onSeek: (val: number) => void;
+}
+
+const FloatingProgressScrubber = memo(function FloatingProgressScrubber({
+  isDark,
+  total,
+  scrubTime,
+  onScrubChange,
+  onSeek,
+}: FloatingProgressScrubberProps) {
+  const currentTime = usePlayerTime();
+  const isScrubbingRef = useRef(false);
+  const displayTime = scrubTime !== null ? scrubTime : currentTime;
+  const progressRatio = total > 0 ? Math.min(1, Math.max(0, displayTime / total)) : 0;
+
+  const commitScrub = (explicitVal?: number) => {
+    if (!isScrubbingRef.current && scrubTime === null) return;
+    const target = explicitVal ?? scrubTime;
+    isScrubbingRef.current = false;
+    onScrubChange(null);
+    if (typeof target === 'number' && Number.isFinite(target)) {
+      onSeek(target);
+    }
+  };
+
+  return (
+    <div className={`group relative h-[2px] w-full ${isDark ? 'bg-white/10' : 'bg-[#EFEFEC]'}`}>
+      <div
+        className={`h-full w-full origin-left will-change-transform ${
+          isDark ? 'bg-[#F5F2EB]' : 'bg-[#141414]'
+        }`}
+        style={{ transform: `scaleX(${progressRatio})` }}
+      />
+      <input
+        type="range"
+        min={0}
+        max={total || 1}
+        step={0.1}
+        value={Math.min(displayTime, total || 1)}
+        onPointerDown={() => {
+          isScrubbingRef.current = true;
+        }}
+        onTouchStart={() => {
+          isScrubbingRef.current = true;
+        }}
+        onChange={(e) => {
+          const val = Number(e.target.value);
+          if (isScrubbingRef.current) onScrubChange(val);
+          else onSeek(val);
+        }}
+        onPointerUp={(e) => commitScrub(Number(e.currentTarget.value))}
+        onTouchEnd={(e) => commitScrub(Number(e.currentTarget.value))}
+        onPointerCancel={() => commitScrub()}
+        onBlur={() => commitScrub()}
+        aria-label="拖动全辑播放进度"
+        className="absolute -top-2 inset-x-0 h-5 w-full cursor-pointer opacity-0"
+      />
+    </div>
+  );
+});
+
+const FloatingTimeDisplay = memo(function FloatingTimeDisplay({
+  isDark,
+  total,
+  scrubTime,
+}: {
+  isDark: boolean;
+  total: number;
+  scrubTime: number | null;
+}) {
+  const currentTime = usePlayerTime();
+  const displayTime = scrubTime !== null ? scrubTime : currentTime;
+  return (
+    <span
+      className={`hidden font-num-tabular text-[11px] md:inline ${
+        isDark ? 'text-[#F5F2EB]/45' : 'text-[#9B9B96]'
+      }`}
+    >
+      {formatTime(displayTime)} / {formatTime(total)}
+    </span>
+  );
+});
+
 /**
  * 底部按需浮起的全辑极简唱机条：
  * 仅在触发「连播整张 EP」或试听歌曲后升起，支持深色暗房毛玻璃（dark）与浅色画廊（light）双态。
  */
-export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
+export const AlbumFloatingBar = memo(function AlbumFloatingBar({
+  tone = 'dark',
+}: AlbumFloatingBarProps) {
   const {
     currentEpisode,
     trackMode,
     isPlaying,
     isMusicLoop,
-    currentTime,
     duration,
     playbackRate,
     albumQueue,
@@ -53,7 +142,6 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
   } = usePlayer();
 
   const [scrubTime, setScrubTime] = useState<number | null>(null);
-  const isScrubbingRef = useRef(false);
   const miniArtWrapRef = useRef<HTMLDivElement | null>(null);
   const { launchArtworkFlight, getElementRect } = useSpatialTransition();
 
@@ -72,8 +160,6 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
       : isMusic
         ? currentEpisode.themeSong?.durationSec || 0
         : currentEpisode.durationSec || 0;
-  const displayTime = scrubTime !== null ? scrubTime : currentTime;
-  const progressPct = total > 0 ? Math.min(100, (displayTime / total) * 100) : 0;
 
   const trackIdx = albumQueue.findIndex((item) => item.slug === currentEpisode.slug);
   const hasNarrationTrack = Boolean(currentEpisode.audioUrl);
@@ -85,16 +171,6 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
       ? `${formatPadNumber(trackIdx + 1)} / ${formatPadNumber(albumQueue.length)} · 原声 EP`
       : '原声 EP'
     : `${formatPadNumber(currentEpisode.episodeNumber)} · ${isPlaying ? '朗读中' : '朗读已暂停'}`;
-
-  const commitScrub = (explicitVal?: number) => {
-    if (!isScrubbingRef.current && scrubTime === null) return;
-    const target = explicitVal ?? scrubTime;
-    isScrubbingRef.current = false;
-    setScrubTime(null);
-    if (typeof target === 'number' && Number.isFinite(target)) {
-      seek(target);
-    }
-  };
 
   return (
     <aside
@@ -112,40 +188,13 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
         }`}
       >
         {/* 顶部 2px 可拖动进度细线 */}
-        <div
-          className={`group relative h-[2px] w-full ${isDark ? 'bg-white/10' : 'bg-[#EFEFEC]'}`}
-        >
-          <div
-            className={`h-full transition-[width] duration-75 ${
-              isDark ? 'bg-[#F5F2EB]' : 'bg-[#141414]'
-            }`}
-            style={{ width: `${progressPct}%` }}
-          />
-          <input
-            type="range"
-            min={0}
-            max={total || 1}
-            step={0.1}
-            value={Math.min(displayTime, total || 1)}
-            onPointerDown={() => {
-              isScrubbingRef.current = true;
-            }}
-            onTouchStart={() => {
-              isScrubbingRef.current = true;
-            }}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              if (isScrubbingRef.current) setScrubTime(val);
-              else seek(val);
-            }}
-            onPointerUp={(e) => commitScrub(Number(e.currentTarget.value))}
-            onTouchEnd={(e) => commitScrub(Number(e.currentTarget.value))}
-            onPointerCancel={() => commitScrub()}
-            onBlur={() => commitScrub()}
-            aria-label="拖动全辑播放进度"
-            className="absolute -top-2 inset-x-0 h-5 w-full cursor-pointer opacity-0"
-          />
-        </div>
+        <FloatingProgressScrubber
+          isDark={isDark}
+          total={total}
+          scrubTime={scrubTime}
+          onScrubChange={setScrubTime}
+          onSeek={seek}
+        />
 
         <div className="flex items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-5 sm:py-2.5">
           {/* 左侧：音乐态微缩旋转黑胶 / 朗读态静谧方框水彩封面 + 曲名 */}
@@ -353,13 +402,7 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
 
           {/* 右侧：时间 + 翻开对应篇章 + 收起 */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
-            <span
-              className={`hidden font-num-tabular text-[11px] md:inline ${
-                isDark ? 'text-[#F5F2EB]/45' : 'text-[#9B9B96]'
-              }`}
-            >
-              {formatTime(displayTime)} / {formatTime(total)}
-            </span>
+            <FloatingTimeDisplay isDark={isDark} total={total} scrubTime={scrubTime} />
 
             <Link
               to={`/episode/${currentEpisode.slug}`}
@@ -402,4 +445,4 @@ export function AlbumFloatingBar({ tone = 'dark' }: AlbumFloatingBarProps) {
       </div>
     </aside>
   );
-}
+});

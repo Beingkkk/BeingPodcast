@@ -1,12 +1,15 @@
 import { ArrowLeft, ArrowSquareOut, Pause, Play } from '@phosphor-icons/react';
 import { motion, useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AboutModal } from '../components/AboutModal';
 import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { AlbumSleeveCard } from '../components/AlbumSleeveCard';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { BrandLogo } from '../components/BrandLogo';
+
+const AboutModal = lazy(() =>
+  import('../components/AboutModal').then((m) => ({ default: m.AboutModal }))
+);
 import { usePlayer } from '../context/PlayerContext';
 import { isRectVisibleInViewport, useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
@@ -354,11 +357,15 @@ export function WorldsGalleryPage() {
 
       <AlbumFloatingBar tone="dark" />
 
-      <AboutModal
-        open={aboutOpen}
-        onClose={() => setAboutOpen(false)}
-        site={catalog?.site}
-      />
+      <Suspense fallback={null}>
+        {aboutOpen && (
+          <AboutModal
+            open={aboutOpen}
+            onClose={() => setAboutOpen(false)}
+            site={catalog?.site}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

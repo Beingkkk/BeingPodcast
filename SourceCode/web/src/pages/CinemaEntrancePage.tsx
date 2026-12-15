@@ -8,24 +8,32 @@ import {
   useTransform,
 } from 'motion/react';
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import beingWorldWordmarkLight from '../assets/brand/being-world-wordmark-light.webp';
-import { AboutModal } from '../components/AboutModal';
 import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { ApertureDialRail } from '../components/ApertureDialRail';
-import { ArtworkLightbox } from '../components/ArtworkLightbox';
 import { BrandLogoButton } from '../components/BrandLogoButton';
 import {
   CinemaPointerPlayground,
   type CanvasStreakNoteEvent,
 } from '../components/CinemaPointerPlayground';
-import { CoinOracleOverlay, type CoinOriginRect } from '../components/CoinOracleOverlay';
+import type { CoinOriginRect } from '../components/CoinOracleOverlay';
 import { CraftVinylDisc } from '../components/CraftVinylDisc';
 import { MagneticSurface } from '../components/MagneticSurface';
 import { RhythmLightStage, type RhythmLightMode } from '../components/RhythmLightStage';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlayer, usePlayerTimeSelector } from '../context/PlayerContext';
+
+const AboutModal = lazy(() =>
+  import('../components/AboutModal').then((m) => ({ default: m.AboutModal }))
+);
+const ArtworkLightbox = lazy(() =>
+  import('../components/ArtworkLightbox').then((m) => ({ default: m.ArtworkLightbox }))
+);
+const CoinOracleOverlay = lazy(() =>
+  import('../components/CoinOracleOverlay').then((m) => ({ default: m.CoinOracleOverlay }))
+);
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
 import {
@@ -93,6 +101,91 @@ function rgbStr(c: [number, number, number], a: number): string {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 }
 
+interface CinemaLiveCaptionProps {
+  episode: EpisodeItem;
+  transcript: TranscriptData | null;
+  palettePrimary: [number, number, number];
+  isNarrationActive: boolean;
+  isNarrationPlaying: boolean;
+  isMusicActive: boolean;
+  isMusicPlaying: boolean;
+}
+
+const CinemaLiveCaption = memo(function CinemaLiveCaption({
+  episode,
+  transcript,
+  palettePrimary,
+  isNarrationActive,
+  isNarrationPlaying,
+  isMusicActive,
+  isMusicPlaying,
+}: CinemaLiveCaptionProps) {
+  const captionMode: 'narration' | 'music' | 'idle' = isNarrationActive
+    ? 'narration'
+    : isMusicActive
+      ? 'music'
+      : 'idle';
+
+  const captionLine = usePlayerTimeSelector((t) => {
+    if (isNarrationActive) {
+      if (transcript) {
+        const pos = findActivePosition(transcript, t);
+        if (pos.sentenceId) {
+          const hit = flattenSentences(transcript).find(
+            (item) => item.sentence.id === pos.sentenceId
+          );
+          if (hit?.sentence.text) return hit.sentence.text;
+        }
+      }
+      return episode.summary || getSignatureLyricLine(episode);
+    }
+    if (isMusicActive) {
+      return getActiveLyricLine(episode, t) || getSignatureLyricLine(episode);
+    }
+    return getSignatureLyricLine(episode);
+  });
+
+  if (!captionLine) return null;
+
+  return (
+    <div className="mt-4 flex min-h-[28px] items-start gap-3">
+      <span
+        aria-hidden="true"
+        className="mt-3 h-[1px] w-4 shrink-0 transition-colors duration-500"
+        style={{
+          backgroundColor:
+            isMusicPlaying || isNarrationPlaying
+              ? rgbStr(palettePrimary, 0.95)
+              : 'rgba(212, 175, 106, 0.5)',
+        }}
+      />
+      <div className="min-w-0 flex-1">
+        {isNarrationActive && (
+          <span
+            data-testid="cinema-narration-badge"
+            className="mb-1 inline-flex items-center gap-1.5 font-num-tabular text-[10px] tracking-[0.18em] text-[#F5F2EB]/54"
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor: rgbStr(palettePrimary, isNarrationPlaying ? 0.96 : 0.45),
+              }}
+            />
+            <span>{isNarrationPlaying ? 'BEING 朗读中' : '朗读已暂停'}</span>
+          </span>
+        )}
+        <p
+          data-testid="cinema-caption-line"
+          data-caption-mode={captionMode}
+          className="line-clamp-2 font-editorial text-[14.5px] leading-relaxed text-[#F5F2EB]/78 sm:text-[15.5px]"
+        >
+          {captionLine}
+        </p>
+      </div>
+    </div>
+  );
+});
+
 /**
  * 第一页（/）：暗房光学巨幕 × 建筑几何线条 × 徕卡滑动游标 × 命运星盘彩蛋
  * 100dvh 零滚动聚焦入口；「全部小世界」陈列拆至第二页 /worlds。
@@ -107,7 +200,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     currentEpisode,
     trackMode,
     isPlaying,
-    currentTime,
+    hasPlaybackProgress,
     isAlbumSession,
     isFloatingSession,
     setAlbumQueue,
@@ -623,34 +716,12 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     };
   }, [focusedEpisode?.slug, focusedEpisode?.transcriptUrl, isFocusedNarrationActive]);
 
-  const liveNarrationLine = useMemo(() => {
-    if (!isFocusedNarrationActive || !focusedTranscript) return null;
-    const pos = findActivePosition(focusedTranscript, currentTime);
-    if (!pos.sentenceId) return null;
-    const hit = flattenSentences(focusedTranscript).find(
-      (item) => item.sentence.id === pos.sentenceId
-    );
-    return hit?.sentence.text || null;
-  }, [isFocusedNarrationActive, focusedTranscript, currentTime]);
-
-  const liveLyric =
-    focusedEpisode && isFocusedMusicActive ? getActiveLyricLine(focusedEpisode, currentTime) : null;
-  const captionMode: 'narration' | 'music' | 'idle' = isFocusedNarrationActive
-    ? 'narration'
-    : isFocusedMusicActive
-      ? 'music'
-      : 'idle';
-  const captionLine = focusedEpisode
-    ? isFocusedNarrationActive
-      ? liveNarrationLine || focusedEpisode.summary || getSignatureLyricLine(focusedEpisode)
-      : liveLyric || getSignatureLyricLine(focusedEpisode)
-    : '';
   const displayedTagline =
     whisperTagline || catalog?.site?.tagline || '一些没写进架构图里的念头与心绪。';
   const narrationButtonPrimary = isFocusedNarrationPlaying || !hasPlayableSong;
   const narrationButtonText = isFocusedNarrationPlaying
     ? '暂停朗读'
-    : isFocusedNarrationActive && currentTime > 0
+    : isFocusedNarrationActive && hasPlaybackProgress
       ? '继续朗读'
       : '听我读';
 
@@ -985,23 +1056,27 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                             className="h-full w-full"
                           >
                             {coverUrl ? (
-                              <img
-                                src={coverUrl}
-                                alt={focusedEpisode.title}
-                                width={768}
-                                height={768}
-                                fetchPriority="high"
-                                decoding="async"
-                                style={
-                                  isFocusedNarrationPlaying
-                                    ? {
-                                        filter:
-                                          'brightness(calc(1 + var(--rhythm-voice, 0) * 0.05)) saturate(calc(1 + var(--rhythm-voice, 0) * 0.08))',
-                                      }
-                                    : undefined
-                                }
-                                className="h-full w-full object-cover"
-                              />
+                              <div className="relative h-full w-full">
+                                <img
+                                  src={coverUrl}
+                                  alt={focusedEpisode.title}
+                                  width={768}
+                                  height={768}
+                                  fetchPriority="high"
+                                  decoding="async"
+                                  className="h-full w-full object-cover"
+                                />
+                                {isFocusedNarrationPlaying && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0"
+                                    style={{
+                                      backgroundColor: 'rgba(255, 250, 240, 0.085)',
+                                      opacity: 'var(--rhythm-voice, 0)',
+                                    }}
+                                  />
+                                )}
+                              </div>
                             ) : (
                               <div className="flex h-full w-full items-center justify-center text-white/30">
                                 <MusicNotes size={36} />
@@ -1219,46 +1294,15 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         </Link>
                       </h2>
 
-                      {captionLine && (
-                        <div className="mt-4 flex min-h-[28px] items-start gap-3">
-                          <span
-                            aria-hidden="true"
-                            className="mt-3 h-[1px] w-4 shrink-0 transition-colors duration-500"
-                            style={{
-                              backgroundColor:
-                                isFocusedMusicPlaying || isFocusedNarrationPlaying
-                                  ? rgbStr(palette.primary, 0.95)
-                                  : 'rgba(212, 175, 106, 0.5)',
-                            }}
-                          />
-                          <div className="min-w-0 flex-1">
-                            {isFocusedNarrationActive && (
-                              <span
-                                data-testid="cinema-narration-badge"
-                                className="mb-1 inline-flex items-center gap-1.5 font-num-tabular text-[10px] tracking-[0.18em] text-[#F5F2EB]/54"
-                              >
-                                <span
-                                  className="h-1.5 w-1.5 rounded-full"
-                                  style={{
-                                    backgroundColor: rgbStr(
-                                      palette.primary,
-                                      isFocusedNarrationPlaying ? 0.96 : 0.45
-                                    ),
-                                  }}
-                                />
-                                <span>{isFocusedNarrationPlaying ? 'BEING 朗读中' : '朗读已暂停'}</span>
-                              </span>
-                            )}
-                            <p
-                              data-testid="cinema-caption-line"
-                              data-caption-mode={captionMode}
-                              className="line-clamp-2 font-editorial text-[14.5px] leading-relaxed text-[#F5F2EB]/78 sm:text-[15.5px]"
-                            >
-                              {captionLine}
-                            </p>
-                          </div>
-                        </div>
-                      )}
+                      <CinemaLiveCaption
+                        episode={focusedEpisode}
+                        transcript={focusedTranscript}
+                        palettePrimary={palette.primary}
+                        isNarrationActive={isFocusedNarrationActive}
+                        isNarrationPlaying={isFocusedNarrationPlaying}
+                        isMusicActive={isFocusedMusicActive}
+                        isMusicPlaying={isFocusedMusicPlaying}
+                      />
 
                       {/* 高定音响实体键质感双主角按钮组：原声曲 × 听我读 × 翻开这一篇 */}
                       <div className="mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
@@ -1400,31 +1444,43 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
 
       <AlbumFloatingBar tone="dark" />
 
-      <ArtworkLightbox
-        episode={lightboxOpen ? focusedEpisode : null}
-        totalEpisodes={episodes.length || 6}
-        isPlayingMusic={isFocusedMusicPlaying}
-        isPlayingNarration={isFocusedNarrationPlaying}
-        showOpenChapterLink
-        onPlaySong={handlePlayFocusedSong}
-        onPlayNarration={handlePlayFocusedNarration}
-        onClose={() => setLightboxOpen(false)}
-      />
+      <Suspense fallback={null}>
+        {lightboxOpen && (
+          <ArtworkLightbox
+            episode={focusedEpisode}
+            totalEpisodes={episodes.length || 6}
+            isPlayingMusic={isFocusedMusicPlaying}
+            isPlayingNarration={isFocusedNarrationPlaying}
+            showOpenChapterLink
+            onPlaySong={handlePlayFocusedSong}
+            onPlayNarration={handlePlayFocusedNarration}
+            onClose={() => setLightboxOpen(false)}
+          />
+        )}
+      </Suspense>
 
-      <CoinOracleOverlay
-        open={coinOpen}
-        tossId={coinTossId}
-        originRect={coinOriginRect}
-        slogan={catalog?.site?.enTitle || "BEING'S SMALL WORLD"}
-        palette={palette}
-        onComplete={handleCoinOracleComplete}
-      />
+      <Suspense fallback={null}>
+        {coinOpen && (
+          <CoinOracleOverlay
+            open={coinOpen}
+            tossId={coinTossId}
+            originRect={coinOriginRect}
+            slogan={catalog?.site?.enTitle || "BEING'S SMALL WORLD"}
+            palette={palette}
+            onComplete={handleCoinOracleComplete}
+          />
+        )}
+      </Suspense>
 
-      <AboutModal
-        open={aboutOpen}
-        onClose={() => setAboutOpen(false)}
-        site={catalog?.site}
-      />
+      <Suspense fallback={null}>
+        {aboutOpen && (
+          <AboutModal
+            open={aboutOpen}
+            onClose={() => setAboutOpen(false)}
+            site={catalog?.site}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

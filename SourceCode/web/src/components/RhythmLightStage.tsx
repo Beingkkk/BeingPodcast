@@ -1,6 +1,7 @@
 import { useReducedMotion } from 'motion/react';
 import { memo, useEffect, useRef } from 'react';
 import { usePlayer } from '../context/PlayerContext';
+import { createBokehDotSprite, createRadialGlowSprite } from '../lib/blurBackdrop';
 import {
   buildFallbackEdgeColors,
   DEFAULT_STUDY_PALETTE,
@@ -8,6 +9,10 @@ import {
   type CoverPalette,
   type RgbTuple,
 } from '../lib/coverPalette';
+import {
+  getTargetCanvasDpr,
+  isCompactViewportOrTouch,
+} from '../lib/perfProfile';
 
 export type RhythmLightMode = 'idle' | 'music' | 'narration';
 
@@ -43,7 +48,7 @@ interface LightMote {
   age: number;
   life: number;
   alpha: number;
-  color: RgbTuple;
+  kind: 'gold' | 'warm' | 'primary';
 }
 
 interface PigmentWisp {
@@ -56,7 +61,7 @@ interface PigmentWisp {
   age: number;
   life: number;
   alpha: number;
-  color: RgbTuple;
+  anchorIdx: number;
 }
 
 const CHAMPAGNE_RGB: RgbTuple = [246, 224, 178];
@@ -147,6 +152,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
 
   const wakeLoopRef = useRef<() => void>(() => {});
   const drawReducedRef = useRef<() => void>(() => {});
+  const scheduleGeoRefreshRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -156,52 +162,18 @@ export const RhythmLightStage = memo(function RhythmLightStage({
 
     let width = 0;
     let height = 0;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = getTargetCanvasDpr(1.25, 2);
+    let compactMode = isCompactViewportOrTouch();
+    let featherMaskGrad: CanvasGradient | null = null;
+    let featherScaleY = 1;
+    let featherRx = 1;
+    let cachedGeo: {
+      cover: { x: number; y: number; w: number; h: number };
+      vinyl: { cx: number; cy: number; r: number };
+    } | null = null;
+    const geoTimers: number[] = [];
 
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      width = rect.width;
-      height = rect.height;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
-    ro?.observe(canvas);
-    window.addEventListener('resize', resize, { passive: true });
-
-    const ripples: BeatRipple[] = [];
-    const motes: LightMote[] = [];
-    const wisps: PigmentWisp[] = [];
-
-    let rafId = 0;
-    let lastNowMs = 0;
-    let phase = 0;
-    let musicBlend = mode === 'music' && active ? 1 : 0;
-    let narrationBlend = mode === 'narration' && active ? 1 : 0;
-    let lastMoteEmitMs = 0;
-    let lastWispEmitMs = 0;
-    let seed = 1337;
-
-    const nextRand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-
-    const setCssVars = (energy: number, beat: number, sheenDeg: number, voice: number) => {
-      const target = cssTargetRef?.current;
-      if (!target) return;
-      target.style.setProperty('--rhythm-energy', energy.toFixed(3));
-      target.style.setProperty('--rhythm-beat', beat.toFixed(3));
-      target.style.setProperty('--rhythm-sheen-deg', `${sheenDeg.toFixed(2)}deg`);
-      target.style.setProperty('--rhythm-voice', voice.toFixed(3));
-    };
-
-    const measureGeometry = () => {
+    const measureGeometryNow = () => {
       const canvasRect = canvas.getBoundingClientRect();
       const fallbackW = width || canvasRect.width || 560;
       const fallbackH = height || canvasRect.height || 520;
@@ -238,26 +210,173 @@ export const RhythmLightStage = memo(function RhythmLightStage({
               r: cover.h * 0.46,
             };
 
-      return { cover, vinyl };
+      cachedGeo = { cover, vinyl };
+      return cachedGeo;
     };
 
-    // 在扩展画布最外沿做柔和椭圆渐隐兜底，确保任何光晕或水彩漫洇绝不出现矩形裁切边缘
-    const applyEdgeSafetyFeather = () => {
-      if (!width || !height) return;
-      ctx.save();
-      ctx.globalCompositeOperation = 'destination-in';
-      const cx = width * 0.5;
-      const cy = height * 0.5;
-      const rx = width * 0.5;
-      const ry = height * 0.5;
-      ctx.translate(cx, cy);
-      ctx.scale(1, ry / Math.max(1, rx));
-      const mask = ctx.createRadialGradient(0, 0, rx * 0.62, 0, 0, rx * 0.99);
+    const scheduleGeometryRefresh = () => {
+      while (geoTimers.length > 0) {
+        const id = geoTimers.pop();
+        if (id) window.clearTimeout(id);
+      }
+      if (width > 0 && height > 0) {
+        measureGeometryNow();
+      }
+      // 跟随黑胶 500ms 滑出/收拢过渡仅在 3 个采样点刷新几何，稳态 60fps 期间 0 次回流
+      for (const delay of [180, 360, 560]) {
+        geoTimers.push(
+          window.setTimeout(() => {
+            if (width > 0 && height > 0) {
+              measureGeometryNow();
+            }
+          }, delay)
+        );
+      }
+    };
+    scheduleGeoRefreshRef.current = scheduleGeometryRefresh;
+
+    const rebuildFeatherMask = () => {
+      if (!width || !height) {
+        featherMaskGrad = null;
+        return;
+      }
+      featherRx = Math.max(1, width * 0.5);
+      featherScaleY = (height * 0.5) / featherRx;
+      const mask = ctx.createRadialGradient(0, 0, featherRx * 0.62, 0, 0, featherRx * 0.99);
       mask.addColorStop(0, 'rgba(0, 0, 0, 1)');
       mask.addColorStop(0.74, 'rgba(0, 0, 0, 0.92)');
       mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = mask;
-      ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+      featherMaskGrad = mask;
+    };
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) {
+        width = 0;
+        height = 0;
+        cachedGeo = null;
+        return;
+      }
+      const nextCompact = isCompactViewportOrTouch();
+      const nextDpr = getTargetCanvasDpr(1.25, 2);
+      const sizeChanged =
+        Math.abs(rect.width - width) > 0.5 ||
+        Math.abs(rect.height - height) > 0.5 ||
+        nextDpr !== dpr;
+      compactMode = nextCompact;
+      if (sizeChanged) {
+        width = rect.width;
+        height = rect.height;
+        dpr = nextDpr;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        rebuildFeatherMask();
+      }
+      measureGeometryNow();
+    };
+    resize();
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    ro?.observe(canvas);
+    window.addEventListener('resize', resize, { passive: true });
+
+    // 预烘焙光斑与水彩漫洇离屏图章缓存（仅当 palette / edgeColors 变化时重建，消除帧内 createRadialGradient 风暴）
+    let cachedMusicPalKey = '';
+    let goldRaySprite: HTMLCanvasElement | null = null;
+    let warmRaySprite: HTMLCanvasElement | null = null;
+    let goldMoteSprite: HTMLCanvasElement | null = null;
+    let warmMoteSprite: HTMLCanvasElement | null = null;
+    let primaryMoteSprite: HTMLCanvasElement | null = null;
+
+    const ensureMusicSprites = (pal: CoverPalette) => {
+      const key = `${pal.primary.join(',')}|${pal.secondary.join(',')}`;
+      if (key === cachedMusicPalKey) return;
+      cachedMusicPalKey = key;
+      const primaryWarm = mixRgb(pal.primary, CHAMPAGNE_RGB, 0.34);
+      const brightGold = mixRgb(CHAMPAGNE_RGB, IVORY_RGB, 0.44);
+      goldRaySprite = createRadialGlowSprite(brightGold, 64, [
+        [0, 1],
+        [0.45, 0.48],
+        [1, 0],
+      ]);
+      warmRaySprite = createRadialGlowSprite(primaryWarm, 64, [
+        [0, 1],
+        [0.45, 0.48],
+        [1, 0],
+      ]);
+      goldMoteSprite = createBokehDotSprite(brightGold, IVORY_RGB, 40);
+      warmMoteSprite = createBokehDotSprite(primaryWarm, IVORY_RGB, 40);
+      primaryMoteSprite = createBokehDotSprite(pal.primary, IVORY_RGB, 40);
+    };
+
+    let cachedEdgeKey = '';
+    let pigmentSprites: Array<HTMLCanvasElement | null> = [];
+    const ensurePigmentSprites = (edges: CoverEdgeColors) => {
+      const ring: RgbTuple[] = [
+        edges.top[0],
+        edges.top[1],
+        edges.top[2],
+        edges.right[0],
+        edges.right[1],
+        edges.right[2],
+        edges.bottom[0],
+        edges.bottom[1],
+        edges.bottom[2],
+        edges.left[0],
+        edges.left[1],
+        edges.left[2],
+      ];
+      const key = ring.map((c) => `${c[0]},${c[1]},${c[2]}`).join('|');
+      if (key === cachedEdgeKey) return;
+      cachedEdgeKey = key;
+      pigmentSprites = ring.map((col) =>
+        createRadialGlowSprite(col, 64, [
+          [0, 1],
+          [0.5, 0.46],
+          [0.82, 0.14],
+          [1, 0],
+        ])
+      );
+    };
+
+    const ripples: BeatRipple[] = [];
+    const motes: LightMote[] = [];
+    const wisps: PigmentWisp[] = [];
+
+    let rafId = 0;
+    let lastNowMs = 0;
+    let lastDrawMs = 0;
+    let phase = 0;
+    let musicBlend = mode === 'music' && active ? 1 : 0;
+    let narrationBlend = mode === 'narration' && active ? 1 : 0;
+    let lastMoteEmitMs = 0;
+    let lastWispEmitMs = 0;
+    let seed = 1337;
+
+    const nextRand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    const setCssVars = (energy: number, beat: number, sheenDeg: number, voice: number) => {
+      const target = cssTargetRef?.current;
+      if (!target) return;
+      target.style.setProperty('--rhythm-energy', energy.toFixed(3));
+      target.style.setProperty('--rhythm-beat', beat.toFixed(3));
+      target.style.setProperty('--rhythm-sheen-deg', `${sheenDeg.toFixed(2)}deg`);
+      target.style.setProperty('--rhythm-voice', voice.toFixed(3));
+    };
+
+    // 在扩展画布最外沿做柔和椭圆渐隐兜底（复用 resize 阶段缓存的渐变，零每帧分配）
+    const applyEdgeSafetyFeather = () => {
+      if (!width || !height || !featherMaskGrad) return;
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.translate(width * 0.5, height * 0.5);
+      ctx.scale(1, featherScaleY);
+      ctx.fillStyle = featherMaskGrad;
+      ctx.fillRect(-featherRx, -featherRx, featherRx * 2, featherRx * 2);
       ctx.restore();
     };
 
@@ -333,7 +452,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         return;
       }
 
-      const { cover, vinyl } = measureGeometry();
+      const { cover, vinyl } = cachedGeo || measureGeometryNow();
       if (curMode === 'music') {
         const primaryWarm = mixRgb(pal.primary, CHAMPAGNE_RGB, 0.32);
         ctx.save();
@@ -395,6 +514,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       const intensityScale = isCinema ? 0.96 : 1.08;
       const primaryWarm = mixRgb(pal.primary, CHAMPAGNE_RGB, 0.34);
       const brightGold = mixRgb(CHAMPAGNE_RGB, IVORY_RGB, 0.44);
+      ensureMusicSprites(pal);
 
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
@@ -426,7 +546,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       ctx.fillStyle = washGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // 2. 纯柔焦椭圆光学洒光束（四面柔化零硬边，随节拍舒展）
+      // 2. 纯柔焦椭圆光学洒光束（复用离屏柔光贴图，四面柔化零硬边）
       const rayAngles = [-1.18, -0.78, -0.38, 0.0, 0.38, 0.78, 1.18];
       for (let i = 0; i < rayAngles.length; i += 1) {
         const drift = Math.sin(phase * (0.52 + (i % 3) * 0.16) + i * 1.65) * 0.12;
@@ -439,8 +559,9 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         const rx = Math.max(12, rayReach * 0.78);
         const ry = Math.max(10, rayHalfWidth);
 
-        const rayAlpha = (0.09 + band * 0.14 + beatPulse * 0.16) * blend * intensityScale;
-        const colCore = i % 2 === 0 ? brightGold : primaryWarm;
+        const rayAlpha = Math.min(1, (0.09 + band * 0.14 + beatPulse * 0.16) * blend * intensityScale);
+        const raySprite = i % 2 === 0 ? goldRaySprite : warmRaySprite;
+        if (!raySprite || rayAlpha <= 0.003) continue;
 
         ctx.save();
         ctx.translate(
@@ -448,17 +569,11 @@ export const RhythmLightStage = memo(function RhythmLightStage({
           vinyl.cy + Math.sin(angle) * centerDist
         );
         ctx.rotate(angle);
-        ctx.scale(rx / ry, 1);
-        const rayGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, ry);
-        rayGrad.addColorStop(0, rgba(colCore, rayAlpha));
-        rayGrad.addColorStop(0.45, rgba(pal.primary, rayAlpha * 0.48));
-        rayGrad.addColorStop(1, rgba(pal.primary, 0));
-        ctx.fillStyle = rayGrad;
-        ctx.beginPath();
-        ctx.arc(0, 0, ry, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = rayAlpha;
+        ctx.drawImage(raySprite, -rx, -ry, rx * 2, ry * 2);
         ctx.restore();
       }
+      ctx.globalAlpha = 1;
 
       // 3. 外露黑胶香槟银缘的实时节拍光环
       const rimGlowAlpha = (0.18 + bass * 0.2 + beatPulse * 0.38) * blend * intensityScale;
@@ -496,7 +611,8 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         }
 
         const emitCount = isCinema ? 3 : 4;
-        for (let k = 0; k < emitCount && motes.length < 36; k += 1) {
+        const maxMotes = compactMode ? 24 : 36;
+        for (let k = 0; k < emitCount && motes.length < maxMotes; k += 1) {
           const a = -Math.PI * 0.56 + nextRand() * (Math.PI * 1.12);
           const spawnR = vinyl.r * (0.99 + nextRand() * 0.04);
           const rx = Math.cos(a);
@@ -513,11 +629,16 @@ export const RhythmLightStage = memo(function RhythmLightStage({
             age: 0,
             life: 1.3 + nextRand() * 1.1,
             alpha: (0.48 + nextRand() * 0.38) * intensityScale,
-            color: nextRand() > 0.38 ? brightGold : primaryWarm,
+            kind: nextRand() > 0.38 ? 'gold' : 'warm',
           });
         }
         lastMoteEmitMs = nowMs;
-      } else if (blend > 0.55 && high > 0.28 && nowMs - lastMoteEmitMs > 180 && motes.length < 30) {
+      } else if (
+        blend > 0.55 &&
+        high > 0.28 &&
+        nowMs - lastMoteEmitMs > 180 &&
+        motes.length < (compactMode ? 20 : 30)
+      ) {
         lastMoteEmitMs = nowMs;
         const a = -Math.PI * 0.5 + nextRand() * Math.PI;
         const rx = Math.cos(a);
@@ -532,7 +653,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
           age: 0,
           life: 1.15 + nextRand() * 0.9,
           alpha: (0.3 + high * 0.36) * intensityScale,
-          color: nextRand() > 0.45 ? brightGold : pal.primary,
+          kind: nextRand() > 0.45 ? 'gold' : 'primary',
         });
       }
 
@@ -562,7 +683,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         ctx.stroke();
       }
 
-      // 渲染音乐切线金尘
+      // 渲染音乐切线金尘（复用离屏光斑图章）
       for (let i = motes.length - 1; i >= 0; i -= 1) {
         const m = motes[i];
         m.age += dtSec;
@@ -577,19 +698,22 @@ export const RhythmLightStage = memo(function RhythmLightStage({
 
         const p = m.age / m.life;
         const env = Math.sin(Math.min(1, p / 0.18) * Math.PI * 0.5) * Math.pow(1 - p, 1.45);
-        const alpha = m.alpha * env * Math.max(0.25, blend);
+        const alpha = Math.min(1, m.alpha * env * Math.max(0.25, blend));
         if (alpha <= 0.004) continue;
 
         const haloR = m.radius * 4.6;
-        const grad = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, haloR);
-        grad.addColorStop(0, rgba(IVORY_RGB, alpha * 0.94));
-        grad.addColorStop(0.32, rgba(m.color, alpha * 0.6));
-        grad.addColorStop(1, rgba(m.color, 0));
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, haloR, 0, Math.PI * 2);
-        ctx.fill();
+        const sprite =
+          m.kind === 'gold'
+            ? goldMoteSprite
+            : m.kind === 'warm'
+              ? warmMoteSprite
+              : primaryMoteSprite;
+        if (sprite) {
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, m.x - haloR, m.y - haloR, haloR * 2, haloR * 2);
+        }
       }
+      ctx.globalAlpha = 1;
 
       ctx.restore();
     };
@@ -610,13 +734,16 @@ export const RhythmLightStage = memo(function RhythmLightStage({
     ) => {
       const anchors = buildEdgeAnchors(cover, edges);
       const tide = voiceCadence * 0.62 + voiceLevel * 0.38;
+      ensurePigmentSprites(edges);
 
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
 
-      // 1. 12 锚点真实边缘水彩云团漫洇：每条边各自向外渗出对应构图颜料，停顿温柔退潮
+      // 1. 12 锚点真实边缘水彩云团漫洇（复用 12 枚预烘焙颜料贴图，零每帧 createRadialGradient）
       for (let i = 0; i < anchors.length; i += 1) {
         const anc = anchors[i];
+        const sprite = pigmentSprites[i];
+        if (!sprite) continue;
         const slowWave = Math.sin(phase * 0.48 + anc.phaseOff);
         const crossWave = Math.cos(phase * 0.36 + anc.phaseOff * 1.3);
 
@@ -632,40 +759,23 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         const rx = isHorizontalEdge ? majorR : minorR;
         const ry = isHorizontalEdge ? minorR : majorR;
 
-        const washAlpha = (0.14 + tide * 0.21 + speechPeak * 0.07) * blend;
-
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.scale(rx / Math.max(1, ry), 1);
-        const washGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, ry);
-        washGrad.addColorStop(0, rgba(anc.color, washAlpha));
-        washGrad.addColorStop(0.5, rgba(anc.color, washAlpha * 0.46));
-        washGrad.addColorStop(0.82, rgba(anc.color, washAlpha * 0.14));
-        washGrad.addColorStop(1, rgba(anc.color, 0));
-        ctx.fillStyle = washGrad;
-        ctx.beginPath();
-        ctx.arc(0, 0, ry, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const washAlpha = Math.min(1, (0.14 + tide * 0.21 + speechPeak * 0.07) * blend);
+        ctx.globalAlpha = washAlpha;
+        ctx.drawImage(sprite, bx - rx, by - ry, rx * 2, ry * 2);
 
         // 次层浓彩水晕（更贴近画框湿润边缘，带来真实水彩叠色层次）
         const innerDist = cover.w * (0.015 + voiceLevel * 0.065);
         const ix = anc.x + anc.nx * innerDist - (anc.ny !== 0 ? tangentShift * 0.6 : 0);
         const iy = anc.y + anc.ny * innerDist - (anc.nx !== 0 ? tangentShift * 0.6 : 0);
         const innerR = cover.w * (0.16 + voiceLevel * 0.085);
-        const innerAlpha = (0.11 + voiceLevel * 0.16) * blend;
+        const innerAlpha = Math.min(1, (0.11 + voiceLevel * 0.16) * blend);
 
-        const innerGrad = ctx.createRadialGradient(ix, iy, 0, ix, iy, innerR);
-        innerGrad.addColorStop(0, rgba(anc.color, innerAlpha));
-        innerGrad.addColorStop(0.58, rgba(anc.color, innerAlpha * 0.35));
-        innerGrad.addColorStop(1, rgba(anc.color, 0));
-        ctx.fillStyle = innerGrad;
-        ctx.beginPath();
-        ctx.arc(ix, iy, innerR, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = innerAlpha;
+        ctx.drawImage(sprite, ix - innerR, iy - innerR, innerR * 2, innerR * 2);
       }
+      ctx.globalAlpha = 1;
 
-      // 2. 细腻纸面湿边水痕轮廓（2 层带手绘有机起伏的同色系水彩水痕潮汐，无发光感）
+      // 2. 细腻纸面湿边水痕轮廓（按 12 锚点合批连线描边，保留 72 点有机形态同时将 stroke 次数压至 1/6）
       const contourLayers = [
         {
           baseOffset: cover.w * (0.045 + voiceCadence * 0.095 + voiceLevel * 0.045),
@@ -690,15 +800,16 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       const centerX = cover.x + halfW;
       const centerY = cover.y + halfH;
       const segCount = 72;
+      const batchGroups = 12;
+      const ptsPerGroup = segCount / batchGroups;
 
       for (const layer of contourLayers) {
         if (layer.alpha <= 0.006) continue;
-        const pts: Array<{ x: number; y: number; color: RgbTuple }> = [];
+        const pts: Array<{ x: number; y: number }> = [];
 
         for (let i = 0; i < segCount; i += 1) {
           const t = i / segCount;
           const theta = -Math.PI * 0.75 + t * Math.PI * 2;
-          // 以平滑超椭圆（p=3.4）自然贴合 1:1 画框并在四角柔润圆化，如湿纸漫水前沿
           const cosT = Math.cos(theta);
           const sinT = Math.sin(theta);
           const exp = 0.58;
@@ -711,12 +822,9 @@ export const RhythmLightStage = memo(function RhythmLightStage({
             Math.sin(t * Math.PI * 14 + phase * 0.25) * 0.15;
 
           const radialExpand = layer.baseOffset + organic * layer.amp;
-          const px = centerX + sx * (halfW + radialExpand);
-          const py = centerY + sy * (halfH + radialExpand);
           pts.push({
-            x: px,
-            y: py,
-            color: samplePerimeterPigment(edges, t),
+            x: centerX + sx * (halfW + radialExpand),
+            y: centerY + sy * (halfH + radialExpand),
           });
         }
 
@@ -724,26 +832,32 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         ctx.lineJoin = 'round';
         ctx.lineWidth = layer.lineWidth;
 
-        for (let i = 0; i < segCount; i += 1) {
-          const p0 = pts[i];
-          const p1 = pts[(i + 1) % segCount];
+        for (let g = 0; g < batchGroups; g += 1) {
+          const startIdx = g * ptsPerGroup;
+          const midT = (startIdx + ptsPerGroup * 0.5) / segCount;
+          const col = samplePerimeterPigment(edges, midT);
           ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
-          ctx.strokeStyle = rgba(p0.color, layer.alpha);
+          ctx.moveTo(pts[startIdx].x, pts[startIdx].y);
+          for (let k = 1; k <= ptsPerGroup; k += 1) {
+            const p = pts[(startIdx + k) % segCount];
+            ctx.lineTo(p.x, p.y);
+          }
+          ctx.strokeStyle = rgba(col, layer.alpha);
           ctx.stroke();
         }
       }
 
-      // 3. 随语流微峰自对应画边逸出的低饱和水彩水雾团（替代闪亮金点，呈水中散墨感）
+      // 3. 随语流微峰自对应画边逸出的低饱和水彩水雾团（复用离屏颜料贴图）
+      const maxWisps = compactMode ? 10 : 14;
       if (
         blend > 0.45 &&
         (speechPeak > 0.11 || voiceLevel > 0.28) &&
         nowMs - lastWispEmitMs > 340 &&
-        wisps.length < 14
+        wisps.length < maxWisps
       ) {
         lastWispEmitMs = nowMs;
-        const pick = anchors[Math.floor(nextRand() * anchors.length)];
+        const anchorIdx = Math.floor(nextRand() * anchors.length);
+        const pick = anchors[anchorIdx];
         const speed = 10 + nextRand() * 14 + voiceLevel * 10;
         wisps.push({
           x: pick.x + pick.nx * 4 + (nextRand() - 0.5) * 26,
@@ -755,7 +869,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
           age: 0,
           life: 2.1 + nextRand() * 1.4,
           alpha: 0.12 + voiceLevel * 0.14,
-          color: pick.color,
+          anchorIdx,
         });
       }
 
@@ -774,18 +888,16 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         const p = w.age / w.life;
         const r = w.startR + (w.endR - w.startR) * (1 - Math.pow(1 - p, 2));
         const env = Math.sin(Math.min(1, p / 0.24) * Math.PI * 0.5) * Math.pow(1 - p, 1.55);
-        const alpha = w.alpha * env * Math.max(0.25, blend);
+        const alpha = Math.min(1, w.alpha * env * Math.max(0.25, blend));
         if (alpha <= 0.003) continue;
 
-        const g = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, r);
-        g.addColorStop(0, rgba(w.color, alpha));
-        g.addColorStop(0.55, rgba(w.color, alpha * 0.42));
-        g.addColorStop(1, rgba(w.color, 0));
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(w.x, w.y, r, 0, Math.PI * 2);
-        ctx.fill();
+        const sprite = pigmentSprites[w.anchorIdx];
+        if (sprite) {
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, w.x - r, w.y - r, r * 2, r * 2);
+        }
       }
+      ctx.globalAlpha = 1;
 
       ctx.restore();
     };
@@ -796,6 +908,10 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       drawStaticReducedFrame();
       wakeLoopRef.current = drawStaticReducedFrame;
       return () => {
+        while (geoTimers.length > 0) {
+          const id = geoTimers.pop();
+          if (id) window.clearTimeout(id);
+        }
         ro?.disconnect();
         window.removeEventListener('resize', resize);
       };
@@ -808,8 +924,15 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         return;
       }
 
+      // 移动端温和限频至 ~30fps，保持 dtSec 连续物理速度一致，大幅减轻 GPU 填充负担
+      if (compactMode && lastDrawMs > 0 && nowMs - lastDrawMs < 31) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastDrawMs = nowMs;
+
       const dtSec =
-        lastNowMs > 0 ? Math.min(0.05, Math.max(0.004, (nowMs - lastNowMs) / 1000)) : 0.0167;
+        lastNowMs > 0 ? Math.min(0.06, Math.max(0.004, (nowMs - lastNowMs) / 1000)) : 0.0167;
       lastNowMs = nowMs;
 
       const {
@@ -836,20 +959,23 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         wisps.length === 0 &&
         !isAct
       ) {
-        ctx.clearRect(0, 0, width, height);
+        if (width && height) {
+          ctx.clearRect(0, 0, width, height);
+        }
         setCssVars(0, 0, 0, 0);
         rafId = 0;
         lastNowMs = 0;
+        lastDrawMs = 0;
         return;
       }
 
-      if (!width || !height) resize();
+      // 画布宽高由 ResizeObserver 维护，不在 rAF 内调用 getBoundingClientRect() 强同步回流
       if (width && height) {
         const frame = sampleAudioRhythm(nowMs);
         phase += dtSec * (1.1 + frame.energy * 1.4 + frame.voiceLevel * 0.78);
 
         ctx.clearRect(0, 0, width, height);
-        const { cover, vinyl } = measureGeometry();
+        const { cover, vinyl } = cachedGeo || measureGeometryNow();
 
         if (narrationBlend > 0.004 || wisps.length > 0) {
           drawWatercolorPigmentBleed(
@@ -902,9 +1028,12 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       if (rafId !== 0) return;
       if (propsRef.current.active || musicBlend > 0 || narrationBlend > 0) {
         lastNowMs = 0;
+        lastDrawMs = 0;
         rafId = window.requestAnimationFrame(tick);
       } else {
-        ctx.clearRect(0, 0, width, height);
+        if (width && height) {
+          ctx.clearRect(0, 0, width, height);
+        }
         setCssVars(0, 0, 0, 0);
       }
     };
@@ -913,6 +1042,10 @@ export const RhythmLightStage = memo(function RhythmLightStage({
     wake();
 
     return () => {
+      while (geoTimers.length > 0) {
+        const id = geoTimers.pop();
+        if (id) window.clearTimeout(id);
+      }
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = 0;
       ro?.disconnect();
@@ -924,6 +1057,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
     if (reduced) {
       drawReducedRef.current();
     } else {
+      scheduleGeoRefreshRef.current();
       wakeLoopRef.current();
     }
   }, [active, mode, palette, resolvedEdges, scope, reduced]);

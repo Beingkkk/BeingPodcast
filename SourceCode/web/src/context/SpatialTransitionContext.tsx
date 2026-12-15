@@ -2,6 +2,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type React from 'react';
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -10,9 +12,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { VortexPortalCanvas } from '../components/VortexPortalCanvas';
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
+
+const loadVortexPortalModule = () => import('../components/VortexPortalCanvas');
+const VortexPortalCanvas = lazy(() =>
+  loadVortexPortalModule().then((m) => ({ default: m.VortexPortalCanvas }))
+);
 
 export type SpatialFlightKind =
   | 'dive-into-painting'
@@ -97,6 +103,24 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
   }, []);
 
   useEffect(() => clearTimers, [clearTimers]);
+
+  // 首屏空闲期异步预热唯一 WebGL 星盘上下文与着色器，彻底消除首次进出单篇的冷编译停顿
+  useEffect(() => {
+    if (reduced || typeof window === 'undefined') return;
+    const warmUp = () => {
+      void loadVortexPortalModule().then((m) => m.warmUpVortexPortal());
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(warmUp, { timeout: 1400 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timerId = window.setTimeout(warmUp, 700);
+    return () => window.clearTimeout(timerId);
+  }, [reduced]);
 
   const registerArtworkTarget = useCallback((key: string, el: HTMLElement | null) => {
     if (el) {
@@ -198,7 +222,7 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
     <SpatialTransitionContext.Provider value={contextValue}>
       {children}
 
-      {/* A. 60fps WebGL 旋转扭曲漩涡传送门（进入单篇吸入画中 / 离开单篇解旋退出） */}
+      {/* A. GPU WebGL 旋转扭曲漩涡传送门（热复用池化 + 移动端降采） */}
       {flight && isVortexFlight && (
         <div
           key={`vortex-flight-${flight.id}`}
@@ -206,92 +230,98 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
           data-flight-kind={flight.kind}
           className="pointer-events-none fixed inset-0 z-50"
         >
-          <VortexPortalCanvas
-            coverUrl={flight.coverUrl}
-            direction={flight.kind === 'dive-into-painting' ? 'dive' : 'emerge'}
-            fromRect={flight.fromRect}
-            toRect={flight.toRect}
-            palette={pal}
-            durationMs={1020}
-            onLanded={() => handleVortexLanded(flight.id)}
-            onComplete={() => handleVortexComplete(flight.id)}
-          />
+          <Suspense fallback={null}>
+            <VortexPortalCanvas
+              coverUrl={flight.coverUrl}
+              direction={flight.kind === 'dive-into-painting' ? 'dive' : 'emerge'}
+              fromRect={flight.fromRect}
+              toRect={flight.toRect}
+              palette={pal}
+              durationMs={1020}
+              onLanded={() => handleVortexLanded(flight.id)}
+              onComplete={() => handleVortexComplete(flight.id)}
+            />
+          </Suspense>
         </div>
       )}
 
-      {/* B. 首页 ↔ 全部小世界展墙：共享画幅空间滑移通道 */}
+      {/* B. 首页 ↔ 全部小世界展墙：纯 GPU FLIP transform 共享画幅滑移（零布局重排） */}
       <AnimatePresence>
-        {flight && !isVortexFlight && flight.fromRect && (
-          <motion.div
-            key={`spatial-flight-${flight.id}`}
-            aria-hidden="true"
-            data-testid="spatial-artwork-flight"
-            data-flight-kind={flight.kind}
-            initial={{ opacity: 1 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.14 }}
-            className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
-          >
-            <motion.div
-              initial={{ opacity: 0.25 }}
-              animate={{ opacity: flight.toRect ? 0 : 0.35 }}
-              transition={{ duration: 0.48 }}
-              className="absolute inset-0"
-              style={{
-                background: `radial-gradient(50% 50% at 45% 48%, ${rgbStr(
-                  pal.primary,
-                  0.22
-                )} 0%, transparent 72%)`,
-              }}
-            />
+        {flight && !isVortexFlight && flight.fromRect && (() => {
+          const from = flight.fromRect;
+          const to = flight.toRect;
+          const dx = to ? to.left - from.left : 0;
+          const dy = to ? to.top - from.top : 0;
+          const sx = to
+            ? to.width / Math.max(1, from.width)
+            : flight.kind === 'pull-out-worlds'
+              ? 0.96
+              : 1.035;
+          const sy = to
+            ? to.height / Math.max(1, from.height)
+            : flight.kind === 'pull-out-worlds'
+              ? 0.96
+              : 1.035;
+          const preX = to ? dx : (from.width * (1 - sx)) * 0.5;
+          const preY = to ? dy : (from.height * (1 - sy)) * 0.5;
 
+          return (
             <motion.div
-              initial={{
-                left: flight.fromRect.left,
-                top: flight.fromRect.top,
-                width: flight.fromRect.width,
-                height: flight.fromRect.height,
-                scale: 1,
-              }}
-              animate={
-                flight.toRect
-                  ? {
-                      left: flight.toRect.left,
-                      top: flight.toRect.top,
-                      width: flight.toRect.width,
-                      height: flight.toRect.height,
-                      scale: 1,
-                    }
-                  : {
-                      left: flight.fromRect.left,
-                      top: flight.fromRect.top,
-                      width: flight.fromRect.width,
-                      height: flight.fromRect.height,
-                      scale: flight.kind === 'pull-out-worlds' ? 0.96 : 1.035,
-                    }
-              }
-              transition={{
-                duration: flight.toRect ? 0.5 : 0.2,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              className="fixed overflow-hidden rounded-[2px] border border-[#D4AF6A]/45 bg-[#121419] shadow-[0_38px_96px_-22px_rgba(0,0,0,0.92)]"
+              key={`spatial-flight-${flight.id}`}
+              aria-hidden="true"
+              data-testid="spatial-artwork-flight"
+              data-flight-kind={flight.kind}
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
             >
-              <img
-                src={flight.coverUrl}
-                alt=""
-                aria-hidden="true"
-                className="h-full w-full object-cover"
+              <motion.div
+                initial={{ opacity: 0.25 }}
+                animate={{ opacity: to ? 0 : 0.35 }}
+                transition={{ duration: 0.48 }}
+                className="absolute inset-0"
+                style={{
+                  background: `radial-gradient(50% 50% at 45% 48%, ${rgbStr(
+                    pal.primary,
+                    0.22
+                  )} 0%, transparent 72%)`,
+                }}
               />
-              <motion.span
-                initial={{ opacity: 0.7 }}
-                animate={{ opacity: 0 }}
-                transition={{ duration: 0.5 }}
-                className="pointer-events-none absolute inset-0 border border-[#E5C98B]/65"
-              />
+
+              <motion.div
+                style={{
+                  left: from.left,
+                  top: from.top,
+                  width: from.width,
+                  height: from.height,
+                  transformOrigin: 'top left',
+                }}
+                initial={{ x: 0, y: 0, scaleX: 1, scaleY: 1 }}
+                animate={{ x: preX, y: preY, scaleX: sx, scaleY: sy }}
+                transition={{
+                  duration: to ? 0.5 : 0.2,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className="fixed overflow-hidden rounded-[2px] border border-[#D4AF6A]/45 bg-[#121419] will-change-transform shadow-[0_38px_96px_-22px_rgba(0,0,0,0.92)]"
+              >
+                <img
+                  src={flight.coverUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="h-full w-full object-cover"
+                />
+                <motion.span
+                  initial={{ opacity: 0.7 }}
+                  animate={{ opacity: 0 }}
+                  transition={{ duration: 0.5 }}
+                  className="pointer-events-none absolute inset-0 border border-[#E5C98B]/65"
+                />
+              </motion.div>
             </motion.div>
-          </motion.div>
-        )}
+          );
+        })()}
       </AnimatePresence>
     </SpatialTransitionContext.Provider>
   );

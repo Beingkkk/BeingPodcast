@@ -183,24 +183,28 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
   const vinylInteractive = Boolean(hasSong && onVinylClick);
 
   const coverContent = coverUrl ? (
-    <img
-      src={coverUrl}
-      alt={alt}
-      width={640}
-      height={640}
-      loading={priority ? 'eager' : 'lazy'}
-      decoding="async"
-      fetchPriority={priority ? 'high' : 'auto'}
-      style={
-        isPlayingNarration && enableRhythmLight
-          ? {
-              filter:
-                'brightness(calc(1 + var(--rhythm-voice, 0) * 0.05)) saturate(calc(1 + var(--rhythm-voice, 0) * 0.08))',
-            }
-          : undefined
-      }
-      className="h-full w-full object-cover"
-    />
+    <div className="relative h-full w-full">
+      <img
+        src={coverUrl}
+        alt={alt}
+        width={640}
+        height={640}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
+        fetchPriority={priority ? 'high' : 'auto'}
+        className="h-full w-full object-cover"
+      />
+      {isPlayingNarration && enableRhythmLight && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundColor: 'rgba(255, 250, 240, 0.085)',
+            opacity: 'var(--rhythm-voice, 0)',
+          }}
+        />
+      )}
+    </div>
   ) : (
     <div
       className={`flex h-full w-full flex-col items-center justify-center gap-2 ${

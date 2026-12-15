@@ -6,10 +6,20 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import {
+  createRadialGlowSprite,
+  getBlurredBackdrop,
+  getCachedBlurredBackdrop,
+} from '../lib/blurBackdrop';
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 import { getOrbitCoord } from '../lib/orbitMeta';
+import {
+  getTargetCanvasDpr,
+  isCompactViewportOrTouch,
+  isIgnorableMobileAddressBarResize,
+} from '../lib/perfProfile';
 
 interface ApertureBackdropProps {
   coverUrl?: string;
@@ -57,6 +67,42 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
   const isCinema = mode === 'cinema';
   const isReader = mode === 'reader';
 
+  const [blurredEntry, setBlurredEntry] = useState<{
+    source: string;
+    baked: string | null;
+    failed: boolean;
+  }>(() => ({
+    source: coverUrl || '',
+    baked: getCachedBlurredBackdrop(coverUrl),
+    failed: false,
+  }));
+
+  useEffect(() => {
+    if (!coverUrl) {
+      setBlurredEntry({ source: '', baked: null, failed: false });
+      return;
+    }
+    const cached = getCachedBlurredBackdrop(coverUrl);
+    if (cached) {
+      setBlurredEntry({ source: coverUrl, baked: cached, failed: false });
+      return;
+    }
+    let cancelled = false;
+    getBlurredBackdrop(coverUrl).then((baked) => {
+      if (cancelled) return;
+      setBlurredEntry({ source: coverUrl, baked, failed: !baked });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [coverUrl]);
+
+  const activeBakedUrl =
+    coverUrl && blurredEntry.source === coverUrl ? blurredEntry.baked : getCachedBlurredBackdrop(coverUrl);
+  const useFallbackCssBlur = Boolean(
+    coverUrl && blurredEntry.source === coverUrl && blurredEntry.failed && !activeBakedUrl
+  );
+
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
   const smoothX = useSpring(mouseX, { stiffness: 45, damping: 24, mass: 0.9 });
@@ -83,14 +129,21 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let width = 0;
+    let height = 0;
+    let dpr = getTargetCanvasDpr(1, 2);
+    let compactMode = isCompactViewportOrTouch();
 
     const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextW = window.innerWidth;
+      const nextH = window.innerHeight;
+      if (isIgnorableMobileAddressBarResize(width, height, nextW, nextH)) {
+        return;
+      }
+      width = nextW;
+      height = nextH;
+      compactMode = isCompactViewportOrTouch();
+      dpr = getTargetCanvasDpr(1, 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
@@ -99,7 +152,7 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
     };
     resize();
 
-    const moteCount = stateRef.current.isReader ? 14 : 24;
+    const moteCount = stateRef.current.isReader ? (compactMode ? 10 : 14) : compactMode ? 16 : 24;
     const motes: OpticalMote[] = Array.from({ length: moteCount }, (_, i) => ({
       x: (((i * 0.6180339887) % 1) * 0.94 + 0.03) * width,
       y: (((i * 0.3819660113 + 0.17) % 1) * 0.92 + 0.04) * height,
@@ -110,6 +163,25 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
       speed: 0.45 + (i % 4) * 0.22,
       warm: i % 3 === 0,
     }));
+
+    const warmSprite = createRadialGlowSprite([246, 232, 204], 32, [
+      [0, 1],
+      [1, 0],
+    ]);
+    let cachedPrimaryKey = '';
+    let primarySprite: HTMLCanvasElement | null = null;
+
+    const getPrimarySprite = (rgb: [number, number, number]) => {
+      const key = `${rgb[0]},${rgb[1]},${rgb[2]}`;
+      if (key !== cachedPrimaryKey) {
+        cachedPrimaryKey = key;
+        primarySprite = createRadialGlowSprite(rgb, 32, [
+          [0, 1],
+          [1, 0],
+        ]);
+      }
+      return primarySprite;
+    };
 
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch' || width <= 0 || height <= 0) return;
@@ -128,13 +200,16 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
 
     let rafId = 0;
     let tick = 0;
+    let lastDrawMs = 0;
 
-    const renderFrame = (advance: boolean) => {
+    const renderFrame = (advance: boolean, dtScale: number) => {
       const { palette: pal, isPlaying: playing, isReader: reader } = stateRef.current;
       ctx.clearRect(0, 0, width, height);
-      const speedMul = playing ? 1.4 : 1;
+      const speedMul = (playing ? 1.4 : 1) * dtScale;
       const alphaMul = reader ? 0.45 : 1;
       if (advance) tick += 0.014 * speedMul;
+
+      const pSprite = getPrimarySprite(pal.primary);
 
       for (const m of motes) {
         if (advance) {
@@ -148,24 +223,35 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
 
         const pulse = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(tick * 1.3 * m.speed + m.phase));
         const baseAlpha = (playing ? 0.32 : 0.18) * pulse * alphaMul;
-        const col = m.warm ? [246, 232, 204] : pal.primary;
         const glowRadius = m.radius * (playing ? 4.2 : 3.2);
+        const sprite = m.warm ? warmSprite : pSprite;
 
-        const grad = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, glowRadius);
-        grad.addColorStop(0, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${baseAlpha})`);
-        grad.addColorStop(1, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0)`);
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, glowRadius, 0, Math.PI * 2);
-        ctx.fill();
+        if (sprite) {
+          ctx.globalAlpha = baseAlpha;
+          ctx.drawImage(
+            sprite,
+            m.x - glowRadius,
+            m.y - glowRadius,
+            glowRadius * 2,
+            glowRadius * 2
+          );
+        }
       }
+      ctx.globalAlpha = 1;
     };
 
     if (stateRef.current.reduced) {
-      renderFrame(false);
+      renderFrame(false, 1);
     } else {
-      const loop = () => {
-        if (!document.hidden) renderFrame(true);
+      const loop = (nowMs: number) => {
+        if (!document.hidden) {
+          const minInterval = compactMode ? 32 : 0;
+          if (lastDrawMs === 0 || nowMs - lastDrawMs >= minInterval) {
+            const dtMs = lastDrawMs > 0 ? Math.min(80, Math.max(8, nowMs - lastDrawMs)) : 16.67;
+            lastDrawMs = nowMs;
+            renderFrame(true, dtMs / 16.67);
+          }
+        }
         rafId = window.requestAnimationFrame(loop);
       };
       rafId = window.requestAnimationFrame(loop);
@@ -198,28 +284,56 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
       data-atmosphere-orbit={variant}
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#0A0B0E] select-none"
     >
-      {/* Layer 0：大光圈光学虚化油画光场（真迹交叉溶图） */}
+      {/* Layer 0：大光圈光学虚化油画光场（离屏一次性预模糊 + 交叉溶图，零实时 80px GPU 模糊） */}
       <AnimatePresence mode="sync">
-        {coverUrl && (
+        {coverUrl && (activeBakedUrl || useFallbackCssBlur) && (
           <motion.div
             key={coverUrl}
-            initial={reduced ? { opacity: isReader ? 0.46 : 0.84 } : { opacity: 0 }}
+            initial={
+              reduced
+                ? { opacity: activeBakedUrl ? (isReader ? 0.16 : 0.44) : isReader ? 0.46 : 0.84 }
+                : { opacity: 0 }
+            }
             animate={{
-              opacity: isReader ? (isPlaying ? 0.56 : 0.44) : isPlaying ? 0.94 : 0.84,
+              opacity: activeBakedUrl
+                ? isReader
+                  ? isPlaying
+                    ? 0.22
+                    : 0.17
+                  : isPlaying
+                    ? 0.5
+                    : 0.44
+                : isReader
+                  ? isPlaying
+                    ? 0.56
+                    : 0.44
+                  : isPlaying
+                    ? 0.94
+                    : 0.84,
             }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: reduced ? 0.01 : 0.95, ease: [0.22, 1, 0.36, 1] }}
             className="absolute -inset-[14%]"
           >
-            <img
-              src={coverUrl}
-              alt=""
-              aria-hidden="true"
-              decoding="async"
-              className={`h-full w-full scale-110 object-cover blur-[80px] saturate-[1.36] contrast-[1.05] ${
-                isReader ? 'brightness-[0.34]' : 'brightness-[0.52]'
-              }`}
-            />
+            {activeBakedUrl ? (
+              <img
+                src={activeBakedUrl}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                className="h-full w-full scale-110 object-cover"
+              />
+            ) : (
+              <img
+                src={coverUrl}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                className={`h-full w-full scale-110 object-cover blur-[28px] saturate-[1.36] contrast-[1.05] ${
+                  isReader ? 'brightness-[0.34]' : 'brightness-[0.52]'
+                }`}
+              />
+            )}
           </motion.div>
         )}
       </AnimatePresence>

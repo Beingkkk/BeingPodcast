@@ -11,18 +11,16 @@ import {
   Waveform,
 } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AboutModal } from '../components/AboutModal';
 import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
-import { ArtworkLightbox } from '../components/ArtworkLightbox';
 import { BrandLogo } from '../components/BrandLogo';
 import { LyricsView } from '../components/LyricsView';
 import { TranscriptView } from '../components/TranscriptView';
 import { UnifiedTrackConsole } from '../components/UnifiedTrackConsole';
 import { VinylSleeveArt } from '../components/VinylSleeveArt';
-import { usePlayer, type TrackMode } from '../context/PlayerContext';
+import { usePlayer, usePlayerTime, type TrackMode } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
 import { copyTextToClipboard } from '../lib/clipboard';
@@ -41,16 +39,75 @@ import {
   resolveMediaUrl,
   sortEpisodesChronological,
 } from '../lib/media';
-import type { ActiveTranscriptPosition, EpisodeItem, TranscriptData } from '../types/podcast';
+import { useIsDesktopLg } from '../lib/perfProfile';
+import type { EpisodeItem, TranscriptData } from '../types/podcast';
+
+const AboutModal = lazy(() =>
+  import('../components/AboutModal').then((m) => ({ default: m.AboutModal }))
+);
+const ArtworkLightbox = lazy(() =>
+  import('../components/ArtworkLightbox').then((m) => ({ default: m.ArtworkLightbox }))
+);
 
 type ReaderContentTab = 'article' | 'lyrics';
 
-const EMPTY_ACTIVE_POS: ActiveTranscriptPosition = {
-  chapterId: null,
-  paragraphId: null,
-  sentenceId: null,
-  wordIndex: -1,
-};
+interface MobileMiniPlayerProps {
+  title: string;
+  isMusicActive: boolean;
+  total: number;
+  onTogglePlay: () => void;
+}
+
+const MobileMiniPlayer = memo(function MobileMiniPlayer({
+  title,
+  isMusicActive,
+  total,
+  onTogglePlay,
+}: MobileMiniPlayerProps) {
+  const currentTime = usePlayerTime();
+  const progressRatio = total > 0 ? Math.min(1, Math.max(0, currentTime / total)) : 0;
+
+  return (
+    <div
+      data-testid="mobile-mini-player"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-white/12 bg-[#101218]/94 px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.85)] backdrop-blur-xl lg:hidden"
+    >
+      <div className="mb-1.5 h-[2px] w-full overflow-hidden bg-white/12">
+        <div
+          className="h-full w-full origin-left bg-[#F5F2EB] will-change-transform"
+          style={{ transform: `scaleX(${progressRatio})` }}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.1] text-[#D4AF6A]">
+            {isMusicActive ? (
+              <MusicNotes size={13} weight="fill" />
+            ) : (
+              <Waveform size={13} weight="bold" />
+            )}
+          </span>
+          <span className="truncate font-editorial text-xs font-medium text-[#F6F4EE]">
+            {title}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="font-num-tabular text-[11px] text-[#F5F2EB]/50">
+            {formatTime(currentTime)}
+          </span>
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label="暂停当前播放"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F2EB] text-[#0E0F12]"
+          >
+            <Pause size={12} weight="fill" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 /**
  * 单篇播放与阅读页（/episode/:slug）：
@@ -62,6 +119,7 @@ export function SpreadReaderPage() {
   const { slug: paramSlug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const reduced = useReducedMotion();
+  const isDesktopLg = useIsDesktopLg();
   const { launchArtworkFlight } = useSpatialTransition();
 
   const { catalog, loading: catalogLoading, error: catalogError } = useCatalog();
@@ -71,8 +129,8 @@ export function SpreadReaderPage() {
     isPlaying,
     isAlbumSession,
     isFloatingSession,
-    currentTime,
     duration,
+    getCurrentTime,
     playEpisode,
     selectEpisode,
     loadEpisodeOnly,
@@ -97,7 +155,6 @@ export function SpreadReaderPage() {
 
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileDeckRef = useRef<HTMLDivElement | null>(null);
-  const activePosRef = useRef<ActiveTranscriptPosition>(EMPTY_ACTIVE_POS);
   const quoteToastTimerRef = useRef<number | null>(null);
   const syncedRouteSlugRef = useRef<string | null>(null);
   const wasAlignedToActiveSlugRef = useRef<boolean>(false);
@@ -247,22 +304,32 @@ export function SpreadReaderPage() {
   }, [activeEpisode?.slug, activeEpisode?.title, catalog?.site?.title]);
 
   useEffect(() => {
+    if (isDesktopLg) {
+      setShowMobileMiniBar(false);
+      return;
+    }
+    const deckEl = mobileDeckRef.current;
+    if (!deckEl) {
+      setShowMobileMiniBar(false);
+      return;
+    }
+    if (typeof IntersectionObserver !== 'undefined') {
+      const io = new IntersectionObserver(
+        ([entry]) => {
+          setShowMobileMiniBar(!entry.isIntersecting && entry.boundingClientRect.bottom < 64);
+        },
+        { rootMargin: '-64px 0px 0px 0px', threshold: 0 }
+      );
+      io.observe(deckEl);
+      return () => io.disconnect();
+    }
     const onScroll = () => {
-      const deckEl = mobileDeckRef.current;
-      if (deckEl && deckEl.offsetParent !== null) {
-        setShowMobileMiniBar(deckEl.getBoundingClientRect().bottom < 64);
-      } else {
-        setShowMobileMiniBar(window.scrollY > 520);
-      }
+      setShowMobileMiniBar(deckEl.getBoundingClientRect().bottom < 64);
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
-    };
-  }, [activeEpisode?.slug]);
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [isDesktopLg, activeEpisode?.slug, catalogLoading]);
 
   useEffect(() => {
     if (!activeEpisode) {
@@ -312,24 +379,6 @@ export function SpreadReaderPage() {
     };
   }, [activeEpisode?.coverUrl, activeEpisode?.coverPalette]);
 
-  const activePos = useMemo(() => {
-    const next = findActivePosition(
-      transcript,
-      isNarrationActive ? currentTime : 0
-    );
-    const prev = activePosRef.current;
-    if (
-      prev.chapterId === next.chapterId &&
-      prev.paragraphId === next.paragraphId &&
-      prev.sentenceId === next.sentenceId &&
-      prev.wordIndex === next.wordIndex
-    ) {
-      return prev;
-    }
-    activePosRef.current = next;
-    return next;
-  }, [transcript, isNarrationActive, currentTime]);
-
   useEffect(() => {
     if (!activeEpisode) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -370,7 +419,8 @@ export function SpreadReaderPage() {
         e.preventDefault();
         const flat = flattenSentences(transcript);
         if (flat.length === 0) return;
-        const curIdx = flat.findIndex((item) => item.sentence.id === activePos.sentenceId);
+        const pos = findActivePosition(transcript, isNarrationActive ? getCurrentTime() : 0);
+        const curIdx = flat.findIndex((item) => item.sentence.id === pos.sentenceId);
         const nextIdx =
           e.code === 'ArrowUp'
             ? Math.max(0, (curIdx === -1 ? 0 : curIdx) - 1)
@@ -399,7 +449,7 @@ export function SpreadReaderPage() {
     playableSongs,
     seekDelta,
     transcript,
-    activePos.sentenceId,
+    getCurrentTime,
   ]);
 
   const handleStartMusicUI = useCallback(() => {
@@ -580,8 +630,6 @@ export function SpreadReaderPage() {
       : isMusicActive
         ? activeEpisode?.themeSong?.durationSec || 0
         : activeEpisode?.durationSec || 0;
-  const mobileBarProgressPct =
-    activeAudioTotal > 0 ? Math.min(100, (currentTime / activeAudioTotal) * 100) : 0;
 
   return (
     <div className="relative min-h-[100dvh] overflow-x-clip bg-[#0A0B0E] text-[#F5F2EB]">
@@ -670,47 +718,48 @@ export function SpreadReaderPage() {
         </div>
       ) : (
         <main className="relative z-10 mx-auto max-w-[1380px]">
-          {/* 桌面端（>=1024px）：左驻留声光画境与统一双轨控台 × 右舒展正文／歌词舞台（整页共享统一暗房光学底盘） */}
+          {/* 桌面端（>=1024px）：左驻留声光画境与统一双轨控台 × 右舒展正文／歌词舞台（按断点单实例挂载，彻底杜绝手机端隐藏舞台空转） */}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(360px,42%)_minmax(0,58%)]">
-            {/* 桌面端左页：Sticky 居中驻留，四周留足暗房负空间让黑胶／画作光亮自由洒出 */}
-            <aside
-              aria-label="声光画境与统一播放控台"
-              data-testid="spread-left-page"
-              className="hidden border-r border-white/[0.06] lg:sticky lg:top-14 lg:flex lg:h-[calc(100dvh-3.5rem)] lg:flex-col lg:justify-center lg:px-8 lg:py-8 xl:px-12"
-            >
-              <div className="group relative mx-auto w-full max-w-[348px] shrink-0 xl:max-w-[388px]">
-                <VinylSleeveArt
-                  coverUrl={coverUrl}
-                  alt={activeEpisode.title}
-                  palette={coverPalette}
-                  episodeNumber={activeEpisode.episodeNumber}
-                  isPlayingMusic={isMusicPlaying}
-                  isPlayingNarration={isNarrationPlaying}
-                  isActiveAudio={isThisEpisode && isPlaying}
-                  enableRhythmLight
-                  hasSong={Boolean(activeEpisode.themeSong)}
-                  songTitle={activeEpisode.themeSong?.title}
-                  variant="spread"
-                  tone="dark"
-                  priority
-                  onCoverClick={() => setLightboxOpen(true)}
-                  onCoverDoubleClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
-                  onVinylClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
-                />
-              </div>
+            {isDesktopLg && (
+              <aside
+                aria-label="声光画境与统一播放控台"
+                data-testid="spread-left-page"
+                className="flex border-r border-white/[0.06] sticky top-14 h-[calc(100dvh-3.5rem)] flex-col justify-center px-8 py-8 xl:px-12"
+              >
+                <div className="group relative mx-auto w-full max-w-[348px] shrink-0 xl:max-w-[388px]">
+                  <VinylSleeveArt
+                    coverUrl={coverUrl}
+                    alt={activeEpisode.title}
+                    palette={coverPalette}
+                    episodeNumber={activeEpisode.episodeNumber}
+                    isPlayingMusic={isMusicPlaying}
+                    isPlayingNarration={isNarrationPlaying}
+                    isActiveAudio={isThisEpisode && isPlaying}
+                    enableRhythmLight
+                    hasSong={Boolean(activeEpisode.themeSong)}
+                    songTitle={activeEpisode.themeSong?.title}
+                    variant="spread"
+                    tone="dark"
+                    priority
+                    onCoverClick={() => setLightboxOpen(true)}
+                    onCoverDoubleClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
+                    onVinylClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
+                  />
+                </div>
 
-              <div className="relative z-10 mx-auto mt-8 w-full max-w-[368px] shrink-0 xl:max-w-[396px]">
-                <UnifiedTrackConsole
-                  episode={activeEpisode}
-                  albumQueue={playableSongs}
-                  selectedTrack={selectedTrack}
-                  onSelectTrack={setSelectedTrack}
-                  onStartMusic={handleStartMusicUI}
-                  onStartNarration={handleStartNarrationUI}
-                  onStepMusicTrack={handleStepMusicTrack}
-                />
-              </div>
-            </aside>
+                <div className="relative z-10 mx-auto mt-8 w-full max-w-[368px] shrink-0 xl:max-w-[396px]">
+                  <UnifiedTrackConsole
+                    episode={activeEpisode}
+                    albumQueue={playableSongs}
+                    selectedTrack={selectedTrack}
+                    onSelectTrack={setSelectedTrack}
+                    onStartMusic={handleStartMusicUI}
+                    onStartNarration={handleStartNarrationUI}
+                    onStepMusicTrack={handleStepMusicTrack}
+                  />
+                </div>
+              </aside>
+            )}
 
             {/* 右页（移动端单列顺流）：共享暗房通透画布，统一标题导语 + 正文／歌词双舞台 */}
             <motion.div
@@ -730,27 +779,29 @@ export function SpreadReaderPage() {
                     : 'pb-16 lg:pb-24'
               }`}
             >
-              {/* 窄屏顶部声光画境（与桌面端同源节奏洒光，留足四周光晕呼吸边距） */}
-              <div className="group relative mx-auto mt-2 mb-8 max-w-[268px] sm:max-w-[318px] lg:hidden">
-                <VinylSleeveArt
-                  coverUrl={coverUrl}
-                  alt={activeEpisode.title}
-                  palette={coverPalette}
-                  episodeNumber={activeEpisode.episodeNumber}
-                  isPlayingMusic={isMusicPlaying}
-                  isPlayingNarration={isNarrationPlaying}
-                  isActiveAudio={isThisEpisode && isPlaying}
-                  enableRhythmLight
-                  hasSong={Boolean(activeEpisode.themeSong)}
-                  songTitle={activeEpisode.themeSong?.title}
-                  variant="spread"
-                  tone="dark"
-                  priority
-                  onCoverClick={() => setLightboxOpen(true)}
-                  onCoverDoubleClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
-                  onVinylClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
-                />
-              </div>
+              {/* 窄屏顶部声光画境（仅在 <1024px 挂载，与桌面端严格单实例互斥） */}
+              {!isDesktopLg && (
+                <div className="group relative mx-auto mt-2 mb-8 max-w-[268px] sm:max-w-[318px]">
+                  <VinylSleeveArt
+                    coverUrl={coverUrl}
+                    alt={activeEpisode.title}
+                    palette={coverPalette}
+                    episodeNumber={activeEpisode.episodeNumber}
+                    isPlayingMusic={isMusicPlaying}
+                    isPlayingNarration={isNarrationPlaying}
+                    isActiveAudio={isThisEpisode && isPlaying}
+                    enableRhythmLight
+                    hasSong={Boolean(activeEpisode.themeSong)}
+                    songTitle={activeEpisode.themeSong?.title}
+                    variant="spread"
+                    tone="dark"
+                    priority
+                    onCoverClick={() => setLightboxOpen(true)}
+                    onCoverDoubleClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
+                    onVinylClick={hasPlayableMusic ? handleToggleCurrentMusic : undefined}
+                  />
+                </div>
+              )}
 
               {/* 统一篇章眉区 + 思源宋体大标题 + 导语 */}
               <div className="max-w-[66ch]">
@@ -814,23 +865,25 @@ export function SpreadReaderPage() {
                 )}
               </div>
 
-              {/* 窄屏统一双轨控台（与桌面端左页完全同源） */}
-              <div
-                ref={mobileDeckRef}
-                data-testid="mobile-dual-track-deck"
-                className="relative z-10 mt-6 lg:hidden"
-              >
-                <UnifiedTrackConsole
-                  episode={activeEpisode}
-                  albumQueue={playableSongs}
-                  selectedTrack={selectedTrack}
-                  onSelectTrack={setSelectedTrack}
-                  onStartMusic={handleStartMusicUI}
-                  onStartNarration={handleStartNarrationUI}
-                  onStepMusicTrack={handleStepMusicTrack}
-                  compact
-                />
-              </div>
+              {/* 窄屏统一双轨控台（仅在 <1024px 挂载，与桌面端左页严格单实例互斥） */}
+              {!isDesktopLg && (
+                <div
+                  ref={mobileDeckRef}
+                  data-testid="mobile-dual-track-deck"
+                  className="relative z-10 mt-6"
+                >
+                  <UnifiedTrackConsole
+                    episode={activeEpisode}
+                    albumQueue={playableSongs}
+                    selectedTrack={selectedTrack}
+                    onSelectTrack={setSelectedTrack}
+                    onStartMusic={handleStartMusicUI}
+                    onStartNarration={handleStartNarrationUI}
+                    onStepMusicTrack={handleStepMusicTrack}
+                    compact
+                  />
+                </div>
+              )}
 
               {/* 统一内容视图页签栏：文章正文 | 同情绪歌词（切换不断流，边听歌边读文自由共存） */}
               <div className="mt-8 flex max-w-[66ch] flex-wrap items-center justify-between gap-3 border-b border-white/[0.1]">
@@ -968,7 +1021,6 @@ export function SpreadReaderPage() {
                       title={activeEpisode.themeSong?.title}
                       lyrics={activeEpisode.themeSong?.lyrics}
                       lyricTimings={activeEpisode.themeSong?.lyricTimings}
-                      currentTime={currentTime}
                       isMusicActive={isMusicActive}
                       following={followLyrics}
                       hasAudio={hasPlayableMusic}
@@ -984,7 +1036,7 @@ export function SpreadReaderPage() {
                       transcript={transcript}
                       loading={transcriptLoading}
                       error={transcriptError}
-                      activePos={activePos}
+                      isNarrationActive={isNarrationActive}
                       isPlayingNarration={isNarrationPlaying}
                       scrollContainerRef={transcriptScrollRef}
                       onSeekSentence={handleSeekSentence}
@@ -1093,47 +1145,17 @@ export function SpreadReaderPage() {
           </div>
 
           {/* 手机端滚离顶部主控区且正在播放时的暗房单行迷你控制条 */}
-          {isThisEpisode && isPlaying && showMobileMiniBar && (
-            <div
-              data-testid="mobile-mini-player"
-              className="fixed inset-x-0 bottom-0 z-30 border-t border-white/12 bg-[#101218]/94 px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.85)] backdrop-blur-xl lg:hidden"
-            >
-              <div className="mb-1.5 h-[2px] w-full bg-white/12">
-                <div
-                  className="h-full bg-[#F5F2EB] transition-[width] duration-100"
-                  style={{ width: `${mobileBarProgressPct}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.1] text-[#D4AF6A]">
-                    {isMusicActive ? (
-                      <MusicNotes size={13} weight="fill" />
-                    ) : (
-                      <Waveform size={13} weight="bold" />
-                    )}
-                  </span>
-                  <span className="truncate font-editorial text-xs font-medium text-[#F6F4EE]">
-                    {isMusicActive
-                      ? `《${activeEpisode.themeSong?.title || activeEpisode.title}》`
-                      : activeEpisode.title}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="font-num-tabular text-[11px] text-[#F5F2EB]/50">
-                    {formatTime(currentTime)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={togglePlay}
-                    aria-label="暂停当前播放"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F2EB] text-[#0E0F12]"
-                  >
-                    <Pause size={12} weight="fill" />
-                  </button>
-                </div>
-              </div>
-            </div>
+          {!isDesktopLg && isThisEpisode && isPlaying && showMobileMiniBar && (
+            <MobileMiniPlayer
+              title={
+                isMusicActive
+                  ? `《${activeEpisode.themeSong?.title || activeEpisode.title}》`
+                  : activeEpisode.title
+              }
+              isMusicActive={isMusicActive}
+              total={activeAudioTotal}
+              onTogglePlay={togglePlay}
+            />
           )}
           {/* 异篇音频继续播放时的暗房底部浮条（与本篇手机迷你条互斥，点击本篇播放后自动收起） */}
           {hasOtherEpisodeAudio && <AlbumFloatingBar tone="dark" />}
@@ -1159,22 +1181,30 @@ export function SpreadReaderPage() {
         )}
       </AnimatePresence>
 
-      <ArtworkLightbox
-        episode={lightboxOpen ? activeEpisode : null}
-        totalEpisodes={orderedEpisodes.length || 6}
-        isPlayingMusic={isMusicPlaying}
-        isPlayingNarration={isNarrationPlaying}
-        showOpenChapterLink={false}
-        onPlaySong={hasPlayableMusic ? () => handleToggleCurrentMusic() : undefined}
-        onPlayNarration={activeEpisode?.audioUrl ? () => handleToggleCurrentNarration() : undefined}
-        onClose={() => setLightboxOpen(false)}
-      />
+      <Suspense fallback={null}>
+        {lightboxOpen && (
+          <ArtworkLightbox
+            episode={activeEpisode}
+            totalEpisodes={orderedEpisodes.length || 6}
+            isPlayingMusic={isMusicPlaying}
+            isPlayingNarration={isNarrationPlaying}
+            showOpenChapterLink={false}
+            onPlaySong={hasPlayableMusic ? () => handleToggleCurrentMusic() : undefined}
+            onPlayNarration={activeEpisode?.audioUrl ? () => handleToggleCurrentNarration() : undefined}
+            onClose={() => setLightboxOpen(false)}
+          />
+        )}
+      </Suspense>
 
-      <AboutModal
-        open={aboutOpen}
-        onClose={() => setAboutOpen(false)}
-        site={catalog?.site}
-      />
+      <Suspense fallback={null}>
+        {aboutOpen && (
+          <AboutModal
+            open={aboutOpen}
+            onClose={() => setAboutOpen(false)}
+            site={catalog?.site}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

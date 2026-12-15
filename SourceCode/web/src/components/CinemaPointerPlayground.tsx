@@ -1,6 +1,11 @@
 import { useReducedMotion } from 'motion/react';
 import { memo, useEffect, useRef } from 'react';
+import { createBokehDotSprite } from '../lib/blurBackdrop';
 import { DEFAULT_STUDY_PALETTE, type CoverPalette, type RgbTuple } from '../lib/coverPalette';
+import {
+  getTargetCanvasDpr,
+  isIgnorableMobileAddressBarResize,
+} from '../lib/perfProfile';
 
 export interface CanvasStreakNoteEvent {
   id: number;
@@ -113,14 +118,19 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let width = 0;
+    let height = 0;
+    let dpr = getTargetCanvasDpr(1, 2);
 
     const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextW = window.innerWidth;
+      const nextH = window.innerHeight;
+      if (isIgnorableMobileAddressBarResize(width, height, nextW, nextH)) {
+        return;
+      }
+      width = nextW;
+      height = nextH;
+      dpr = getTargetCanvasDpr(1, 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
@@ -128,6 +138,19 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
+
+    const champagneSprite = createBokehDotSprite(CHAMPAGNE_RGB, IVORY_RGB, 40);
+    let cachedPalKey = '';
+    let primarySprite: HTMLCanvasElement | null = null;
+    let secondarySprite: HTMLCanvasElement | null = null;
+    const ensurePaletteSprites = (pal: CoverPalette) => {
+      const key = `${pal.primary.join(',')}|${pal.secondary.join(',')}`;
+      if (key !== cachedPalKey) {
+        cachedPalKey = key;
+        primarySprite = createBokehDotSprite(pal.primary, IVORY_RGB, 40);
+        secondarySprite = createBokehDotSprite(pal.secondary, IVORY_RGB, 40);
+      }
+    };
 
     const motes: AmbientMote[] = Array.from({ length: 22 }, (_, i) => {
       const bvx = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 4) * 1.1);
@@ -220,6 +243,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
 
     const spawnClickRipple = (x: number, y: number, isPulse: boolean) => {
       const pal = propsRef.current.palette;
+      ensurePaletteSprites(pal);
       rippleCounter += 1;
       canvas.setAttribute('data-ripple-count', String(rippleCounter));
 
@@ -373,6 +397,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
 
         if (!propsRef.current.reduced) {
           const pal = propsRef.current.palette;
+      ensurePaletteSprites(pal);
           ripples.push({
             x: releaseX,
             y: releaseY,
@@ -475,6 +500,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       tickPhase += dtSec;
 
       const pal = propsRef.current.palette;
+      ensurePaletteSprites(pal);
       // 柔和阻尼追随指针与淡入淡出存在感，零生硬跳变
       const posLerp = 1 - Math.exp(-dtSec * 8.5);
       pointer.smoothX += (pointer.x - pointer.smoothX) * posLerp;
@@ -585,23 +611,20 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         if (m.glow > maxGlow) maxGlow = m.glow;
 
         if (m.glow > 0.015) {
-          const col =
-            m.tone === 'warm'
-              ? CHAMPAGNE_RGB
-              : m.tone === 'primary'
-                ? pal.primary
-                : pal.secondary;
           const bokehR = m.radius * (3.2 + m.glow * 3.6);
-          const grad = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, bokehR);
-          grad.addColorStop(0, rgba(IVORY_RGB, 0.14 + m.glow * 0.44));
-          grad.addColorStop(0.38, rgba(col, m.glow * 0.3));
-          grad.addColorStop(1, rgba(col, 0));
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(m.x, m.y, bokehR, 0, Math.PI * 2);
-          ctx.fill();
+          const sprite =
+            m.tone === 'warm'
+              ? champagneSprite
+              : m.tone === 'primary'
+                ? primarySprite
+                : secondarySprite;
+          if (sprite) {
+            ctx.globalAlpha = Math.min(1, 0.16 + m.glow * 0.46);
+            ctx.drawImage(sprite, m.x - bokehR, m.y - bokehR, bokehR * 2, bokehR * 2);
+          }
         }
       }
+      ctx.globalAlpha = 1;
 
       // 3. 点击与长按绽放的柔焦水光散景粒子
       for (let i = bokehMotes.length - 1; i >= 0; i -= 1) {
@@ -621,15 +644,13 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         const alpha = b.alpha * env;
         if (alpha <= 0.004) continue;
         const r = b.radius * (2.6 + p * 2.2);
-        const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r);
-        grad.addColorStop(0, rgba(IVORY_RGB, alpha * 0.92));
-        grad.addColorStop(0.45, rgba(b.color, alpha * 0.52));
-        grad.addColorStop(1, rgba(b.color, 0));
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
-        ctx.fill();
+        const sprite = b.color === CHAMPAGNE_RGB ? champagneSprite : primarySprite;
+        if (sprite) {
+          ctx.globalAlpha = Math.min(1, alpha);
+          ctx.drawImage(sprite, b.x - r, b.y - r, r * 2, r * 2);
+        }
       }
+      ctx.globalAlpha = 1;
 
       // 4. 温润水彩散焦光波涟漪 & 5 连击柔焦显影光潮（零硬边实线环）
       for (let i = ripples.length - 1; i >= 0; i -= 1) {

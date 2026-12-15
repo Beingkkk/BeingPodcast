@@ -91,14 +91,15 @@ function podcastPreloadAndFontsPlugin(): Plugin {
           if (numDiff !== 0) return numDiff;
           return (a.publishedAt || '').localeCompare(b.publishedAt || '');
         });
-      const firstCover = orderedEpisodes[0]?.coverUrl;
-      if (firstCover) {
-        const isWebp = /\.webp(\?|$)/i.test(firstCover);
+      // 首页默认首屏聚焦最新一期（正序末篇），精准预加载当前展示封面而非第 01 篇
+      const initialFocusCover = orderedEpisodes[orderedEpisodes.length - 1]?.coverUrl;
+      if (initialFocusCover) {
+        const isWebp = /\.webp(\?|$)/i.test(initialFocusCover);
         tags.push({
           tag: 'link',
           attrs: {
             rel: 'preload',
-            href: firstCover,
+            href: initialFocusCover,
             as: 'image',
             ...(isWebp ? { type: 'image/webp' } : {}),
             fetchpriority: 'high',
@@ -126,6 +127,25 @@ function podcastPreloadAndFontsPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), podcastPreloadAndFontsPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react-router') ||
+            id.includes('node_modules/scheduler/')
+          ) {
+            return 'react-vendor';
+          }
+          if (id.includes('node_modules/motion') || id.includes('node_modules/framer-motion')) {
+            return 'motion-vendor';
+          }
+        },
+      },
+    },
+  },
   server: {
     port: 24200,
     strictPort: false,

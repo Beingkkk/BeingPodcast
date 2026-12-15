@@ -74,16 +74,25 @@ export function formatChineseChapter(num: number): string {
   return `第${CN_DIGITS[tens]}十${ones ? CN_DIGITS[ones] : ''}回`;
 }
 
+const lyricLinesCache = new Map<string, string[]>();
+
 /**
  * Extract pure lyric text lines (excluding [Verse]/[Chorus] headers).
  */
 export function extractLyricLines(rawLyrics?: string): string[] {
   if (!rawLyrics) return [];
-  return rawLyrics
+  const cached = lyricLinesCache.get(rawLyrics);
+  if (cached) return cached;
+  const parsed = rawLyrics
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => Boolean(line) && !/^\[[^\]]+\]$/.test(line));
+  if (lyricLinesCache.size > 64) {
+    lyricLinesCache.clear();
+  }
+  lyricLinesCache.set(rawLyrics, parsed);
+  return parsed;
 }
 
 /**

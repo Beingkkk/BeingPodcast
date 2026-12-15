@@ -1,11 +1,19 @@
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Variants } from 'motion/react';
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { PlayerProvider } from './context/PlayerContext';
 import { SpatialTransitionProvider } from './context/SpatialTransitionContext';
 import { CinemaEntrancePage } from './pages/CinemaEntrancePage';
-import { SpreadReaderPage } from './pages/SpreadReaderPage';
-import { WorldsGalleryPage } from './pages/WorldsGalleryPage';
+
+const loadSpreadReaderPage = () => import('./pages/SpreadReaderPage');
+const loadWorldsGalleryPage = () => import('./pages/WorldsGalleryPage');
+
+const SpreadReaderPage = lazy(() =>
+  loadSpreadReaderPage().then((m) => ({ default: m.SpreadReaderPage }))
+);
+const WorldsGalleryPage = lazy(() =>
+  loadWorldsGalleryPage().then((m) => ({ default: m.WorldsGalleryPage }))
+);
 
 type RouteGroup = 'cinema' | 'worlds' | 'episode';
 
@@ -147,6 +155,25 @@ function AnimatedRoutes() {
   const spec = getTransitionSpec(routeNav.prevGroup, routeNav.group, routeNav.changed, reduced);
   const { flashId } = routeNav;
 
+  // 首屏稳定后在空闲时段预拉取次页分包，兼顾首屏轻量解析与跨页瞬时切换
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const prefetchSecondaryRoutes = () => {
+      void loadSpreadReaderPage();
+      void loadWorldsGalleryPage();
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prefetchSecondaryRoutes, { timeout: 2200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetchSecondaryRoutes, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <>
       {/* 穿画瞬间顶部掠过的 1.5px 香槟金光学定焦丝线 */}
@@ -177,13 +204,15 @@ function AnimatedRoutes() {
             exit="exit"
             className="min-h-[100dvh] w-full"
           >
-            <Routes location={location}>
-              <Route path="/" element={<CinemaEntrancePage />} />
-              <Route path="/worlds" element={<WorldsGalleryPage />} />
-              <Route path="/column/:columnId" element={<WorldsGalleryPage />} />
-              <Route path="/episode/:slug" element={<SpreadReaderPage />} />
-              <Route path="/about" element={<CinemaEntrancePage openAboutOnMount />} />
-            </Routes>
+            <Suspense fallback={<div className="min-h-[100dvh] w-full bg-[#0A0B0E]" />}>
+              <Routes location={location}>
+                <Route path="/" element={<CinemaEntrancePage />} />
+                <Route path="/worlds" element={<WorldsGalleryPage />} />
+                <Route path="/column/:columnId" element={<WorldsGalleryPage />} />
+                <Route path="/episode/:slug" element={<SpreadReaderPage />} />
+                <Route path="/about" element={<CinemaEntrancePage openAboutOnMount />} />
+              </Routes>
+            </Suspense>
           </motion.div>
         </AnimatePresence>
       </div>

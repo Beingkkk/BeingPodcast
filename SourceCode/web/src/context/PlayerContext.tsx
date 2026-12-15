@@ -1,4 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   AudioRhythmAnalyzer,
   isSameOriginAudioUrl,
@@ -36,8 +45,9 @@ interface PlayerContextValue {
   isPlaying: boolean;
   isLoadingAudio: boolean;
   audioError: string | null;
-  currentTime: number;
+  hasPlaybackProgress: boolean;
   duration: number;
+  getCurrentTime: () => number;
   playbackRate: number;
   volume: number;
   isMuted: boolean;
@@ -69,7 +79,13 @@ interface PlayerContextValue {
   sampleAudioRhythm: (nowMs?: number) => AudioRhythmFrame;
 }
 
+interface PlayerTimeStore {
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => number;
+}
+
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+const PlayerTimeStoreContext = createContext<PlayerTimeStore | null>(null);
 
 function filterPlayableSongs(episodes: EpisodeItem[]): EpisodeItem[] {
   return episodes.filter((ep) => Boolean(ep.themeSong?.audioUrl));
@@ -92,7 +108,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [hasPlaybackProgress, setHasPlaybackProgress] = useState(false);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRateState] = useState(1);
   const [volume, setVolumeState] = useState(0.95);
@@ -111,6 +127,37 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const isFloatingSessionRef = useRef(false);
   const savedPositionsRef = useRef<Record<string, SavedTrackPositions>>({});
   const lastCommittedTimeMsRef = useRef(0);
+  const currentTimeRef = useRef(0);
+  const hasProgressRef = useRef(false);
+  const timeListenersRef = useRef<Set<() => void>>(new Set());
+
+  const commitCurrentTime = useCallback((nextTime: number) => {
+    const safe = Number.isFinite(nextTime) && nextTime >= 0 ? nextTime : 0;
+    const prev = currentTimeRef.current;
+    const nextHasProgress = safe > 0;
+    if (nextHasProgress !== hasProgressRef.current) {
+      hasProgressRef.current = nextHasProgress;
+      setHasPlaybackProgress(nextHasProgress);
+    }
+    if (prev === safe) return;
+    currentTimeRef.current = safe;
+    timeListenersRef.current.forEach((listener) => listener());
+  }, []);
+
+  const getCurrentTime = useCallback(() => currentTimeRef.current, []);
+
+  const timeStore = useMemo<PlayerTimeStore>(
+    () => ({
+      subscribe: (listener: () => void) => {
+        timeListenersRef.current.add(listener);
+        return () => {
+          timeListenersRef.current.delete(listener);
+        };
+      },
+      getSnapshot: () => currentTimeRef.current,
+    }),
+    []
+  );
   const loadTrackSourceRef = useRef<
     (episode: EpisodeItem, mode: TrackMode, autoplay: boolean, seekTo?: number) => void
   >(() => {});
@@ -203,7 +250,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setIsPlaying(false);
         setIsLoadingAudio(false);
         setDuration(0);
-        setCurrentTime(0);
+        commitCurrentTime(0);
         syncMediaSession(episode, mode);
         return;
       }
@@ -212,7 +259,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         rhythmAnalyzerRef.current?.resetSession();
         const targetSeek = seekTo ?? getSavedPos(episode.slug, mode);
         setDuration(fallbackDuration);
-        setCurrentTime(targetSeek);
+        commitCurrentTime(targetSeek);
         pendingSeekRef.current = targetSeek > 0 ? targetSeek : null;
 
         if (autoplay) {
@@ -251,7 +298,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           } else {
             pendingSeekRef.current = clamped;
           }
-          setCurrentTime(clamped);
+          commitCurrentTime(clamped);
           saveTrackPos(episode.slug, mode, clamped);
         }
       }
@@ -264,7 +311,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [ensureAudioAnalyser, syncMediaSession]
+    [commitCurrentTime, ensureAudioAnalyser, syncMediaSession]
   );
 
   useEffect(() => {
@@ -292,7 +339,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const clamped = Math.max(0, Math.min(target, limit || target));
       pendingSeekRef.current = null;
       audio.currentTime = clamped;
-      setCurrentTime(clamped);
+      commitCurrentTime(clamped);
       if (currentEpisodeRef.current) {
         saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, clamped);
       }
@@ -348,7 +395,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isPlayingRef.current = false;
       setIsPlaying(false);
       setIsLoadingAudio(false);
-      setCurrentTime(audio.duration || 0);
+      commitCurrentTime(audio.duration || 0);
     };
     const onWaiting = () => {
       if (!audio.paused && Boolean(audio.getAttribute('src'))) {
@@ -385,7 +432,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const now = performance.now();
       if (now - lastCommittedTimeMsRef.current >= 80 || audio.paused) {
         lastCommittedTimeMsRef.current = now;
-        setCurrentTime(audio.currentTime);
+        commitCurrentTime(audio.currentTime);
       }
       if (audio.getAttribute('src') && currentEpisodeRef.current) {
         saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, audio.currentTime);
@@ -434,22 +481,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         audioCtxRef.current = null;
       }
     };
-  }, []);
+  }, [commitCurrentTime]);
 
-  // 播放态按 ~12Hz 节流提交 currentTime，避免高频全树重渲染
+  // 播放态按 ~12Hz 节流推送至独立时间订阅源，绝不触发 PlayerProvider 或整页重渲染
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
     const tick = (now: number) => {
       if (audioRef.current && pendingSeekRef.current === null && now - lastCommittedTimeMsRef.current >= 80) {
         lastCommittedTimeMsRef.current = now;
-        setCurrentTime(audioRef.current.currentTime);
+        commitCurrentTime(audioRef.current.currentTime);
       }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying]);
+  }, [isPlaying, commitCurrentTime]);
 
   const setAlbumQueue = useCallback((queue: EpisodeItem[]) => {
     const playable = filterPlayableSongs(queue);
@@ -762,10 +809,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       } else {
         pendingSeekRef.current = clamped;
       }
-      setCurrentTime(clamped);
+      commitCurrentTime(clamped);
       saveTrackPos(ep.slug, trackModeRef.current, clamped);
     },
-    [duration]
+    [commitCurrentTime, duration]
   );
 
   const seekDelta = useCallback(
@@ -862,8 +909,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isPlaying,
       isLoadingAudio,
       audioError,
-      currentTime,
+      hasPlaybackProgress,
       duration,
+      getCurrentTime,
       playbackRate,
       volume,
       isMuted,
@@ -901,8 +949,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isPlaying,
       isLoadingAudio,
       audioError,
-      currentTime,
+      hasPlaybackProgress,
       duration,
+      getCurrentTime,
       playbackRate,
       volume,
       isMuted,
@@ -937,7 +986,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <PlayerContext.Provider value={contextValue}>
-      {children}
+      <PlayerTimeStoreContext.Provider value={timeStore}>
+        {children}
+      </PlayerTimeStoreContext.Provider>
     </PlayerContext.Provider>
   );
 }
@@ -948,4 +999,24 @@ export function usePlayer() {
     throw new Error('usePlayer 必须在 PlayerProvider 内使用');
   }
   return ctx;
+}
+
+export function usePlayerTime(): number {
+  const store = useContext(PlayerTimeStoreContext);
+  if (!store) {
+    throw new Error('usePlayerTime 必须在 PlayerProvider 内使用');
+  }
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, () => 0);
+}
+
+export function usePlayerTimeSelector<T>(selector: (currentTime: number) => T): T {
+  const store = useContext(PlayerTimeStoreContext);
+  if (!store) {
+    throw new Error('usePlayerTimeSelector 必须在 PlayerProvider 内使用');
+  }
+  const selectorRef = useRef(selector);
+  selectorRef.current = selector;
+  const getSelected = useCallback(() => selectorRef.current(store.getSnapshot()), [store]);
+  const getServerSelected = useCallback(() => selectorRef.current(0), []);
+  return useSyncExternalStore(store.subscribe, getSelected, getServerSelected);
 }

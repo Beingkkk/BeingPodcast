@@ -1,5 +1,6 @@
 # 变更日志
 
+- 2026-12-15 · Type-C：落地移动端无损性能优化（隔离 PlayerContext 高频时间订阅与单句 memo、阅读页按断点单实例挂载与 IntersectionObserver、ApertureBackdrop 离屏预模糊与微尘/洒光图章烘焙及零回流几何缓存、VortexPortalCanvas 单例热复用与移动端降采、FLIP transform 画幅滑移、路由/弹层分包懒加载与首屏最新篇封面预加载修正）。
 - 2026-12-06 · Type-C：修复 sync-site.mjs 仅同步单集声明的官网媒体文件，避免将 dist 目录下的录屏 .mp4 视频拷贝到静态站点触发 Cloudflare Pages 25 MiB 限制。
 - 2026-12-01 · Type-B（proposal-0011）：小屏播放控件改为单行紧凑布局，新增 320px、390px 朗读与音乐状态的 Playwright 端到端验证。
 - 2026-12-01 · Type-B（proposal-0010）：修复延续段与末段缺少首行缩进的问题，favicon 改为无字母 B 的银白电波并增加缓存版本参数。

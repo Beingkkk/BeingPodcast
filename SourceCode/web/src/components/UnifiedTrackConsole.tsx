@@ -12,8 +12,8 @@ import {
   SpeakerSlash,
   Waveform,
 } from '@phosphor-icons/react';
-import { useRef, useState } from 'react';
-import { PLAYBACK_RATES, usePlayer, type TrackMode } from '../context/PlayerContext';
+import { memo, useRef, useState } from 'react';
+import { PLAYBACK_RATES, usePlayer, usePlayerTime, type TrackMode } from '../context/PlayerContext';
 import { formatPadNumber, formatTime } from '../lib/media';
 import type { EpisodeItem } from '../types/podcast';
 
@@ -28,12 +28,93 @@ interface UnifiedTrackConsoleProps {
   compact?: boolean;
 }
 
+interface ConsoleProgressTrackProps {
+  isSelectedTrackLoaded: boolean;
+  total: number;
+  isMusicTab: boolean;
+  onSeek: (val: number) => void;
+}
+
+const ConsoleProgressTrack = memo(function ConsoleProgressTrack({
+  isSelectedTrackLoaded,
+  total,
+  isMusicTab,
+  onSeek,
+}: ConsoleProgressTrackProps) {
+  const currentTime = usePlayerTime();
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const isScrubbingRef = useRef(false);
+
+  const baseTime = isSelectedTrackLoaded ? currentTime : 0;
+  const displayTime = scrubTime !== null ? scrubTime : baseTime;
+  const progressRatio = total > 0 ? Math.min(1, Math.max(0, displayTime / total)) : 0;
+  const progressPct = progressRatio * 100;
+
+  const commitScrub = (explicitVal?: number) => {
+    if (!isScrubbingRef.current && scrubTime === null) return;
+    const target = explicitVal ?? scrubTime;
+    isScrubbingRef.current = false;
+    setScrubTime(null);
+    if (typeof target === 'number' && Number.isFinite(target)) {
+      onSeek(target);
+    }
+  };
+
+  return (
+    <div className="mt-3">
+      <div className="group relative flex h-5 w-full items-center">
+        <div className="h-[2px] w-full overflow-hidden rounded-full bg-white/14">
+          <div
+            className="h-full w-full origin-left rounded-full bg-[#F5F2EB] will-change-transform"
+            style={{ transform: `scaleX(${progressRatio})` }}
+          />
+        </div>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-full will-change-transform"
+          style={{ transform: `translate3d(${progressPct}%, 0, 0)` }}
+        >
+          <span className="absolute top-1/2 left-0 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#F5F2EB] shadow-[0_0_8px_rgba(245,242,235,0.65)] transition-transform group-hover:scale-125" />
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={total || 1}
+          step={0.1}
+          value={Math.min(displayTime, total || 1)}
+          onPointerDown={() => {
+            isScrubbingRef.current = true;
+          }}
+          onTouchStart={() => {
+            isScrubbingRef.current = true;
+          }}
+          onChange={(e) => {
+            const val = Number(e.target.value);
+            if (isScrubbingRef.current) setScrubTime(val);
+            else onSeek(val);
+          }}
+          onPointerUp={(e) => commitScrub(Number(e.currentTarget.value))}
+          onTouchEnd={(e) => commitScrub(Number(e.currentTarget.value))}
+          onPointerCancel={() => commitScrub()}
+          onBlur={() => commitScrub()}
+          aria-label={isMusicTab ? '拖动原声曲进度' : '拖动朗读进度'}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+      </div>
+      <div className="mt-0.5 flex items-center justify-between font-num-tabular text-[10.5px] text-[#F5F2EB]/48">
+        <span>{formatTime(displayTime)}</span>
+        <span>{formatTime(total)}</span>
+      </div>
+    </div>
+  );
+});
+
 /**
  * 单篇统一暗房双轨控台（桌面左驻留舞台与窄屏通用）：
  * 将「听我读」与「同情绪原声曲」收束至同一套精工暗房控台，
  * 共享主控微胶囊、2px 象牙白精密进度丝线与音量控制，消除左右割裂感。
  */
-export function UnifiedTrackConsole({
+export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
   episode,
   albumQueue,
   selectedTrack,
@@ -50,7 +131,7 @@ export function UnifiedTrackConsole({
     isMusicLoop,
     isLoadingAudio,
     audioError,
-    currentTime,
+    hasPlaybackProgress,
     duration,
     playbackRate,
     volume,
@@ -71,9 +152,6 @@ export function UnifiedTrackConsole({
     toggleMute,
   } = usePlayer();
 
-  const [scrubTime, setScrubTime] = useState<number | null>(null);
-  const isScrubbingRef = useRef(false);
-
   const song = episode.themeSong;
   const hasPlayableSong = Boolean(song?.audioUrl);
   const isThisEpisode = currentEpisode?.slug === episode.slug;
@@ -86,8 +164,6 @@ export function UnifiedTrackConsole({
   const isSelectedTrackLoaded = isMusicTab ? isMusicActive : isNarrationActive;
   const isSelectedTrackPlaying = isMusicTab ? isMusicPlaying : isNarrationPlaying;
 
-  const baseTime = isSelectedTrackLoaded ? currentTime : 0;
-  const displayTime = scrubTime !== null ? scrubTime : baseTime;
   const total = isMusicTab
     ? hasPlayableSong
       ? isMusicActive && duration > 0
@@ -97,7 +173,6 @@ export function UnifiedTrackConsole({
     : isNarrationActive && duration > 0
       ? duration
       : episode.durationSec || 0;
-  const progressPct = total > 0 ? Math.min(100, (displayTime / total) * 100) : 0;
 
   const effectiveVolume = isMuted ? 0 : volume;
   const volumePct = Math.min(100, Math.max(0, effectiveVolume * 100));
@@ -113,7 +188,7 @@ export function UnifiedTrackConsole({
       : '播放原声曲'
     : isNarrationPlaying
       ? '暂停朗读'
-      : isNarrationActive && displayTime > 0
+      : isNarrationActive && hasPlaybackProgress
         ? '继续朗读'
         : '播放朗读';
 
@@ -123,7 +198,7 @@ export function UnifiedTrackConsole({
       : '播放原声'
     : isNarrationPlaying
       ? '暂停朗读'
-      : isNarrationActive && displayTime > 0
+      : isNarrationActive && hasPlaybackProgress
         ? '继续朗读'
         : '听我读';
 
@@ -184,16 +259,6 @@ export function UnifiedTrackConsole({
       playEpisode(episode, val);
     } else {
       seek(val);
-    }
-  };
-
-  const commitScrub = (explicitVal?: number) => {
-    if (!isScrubbingRef.current && scrubTime === null) return;
-    const target = explicitVal ?? scrubTime;
-    isScrubbingRef.current = false;
-    setScrubTime(null);
-    if (typeof target === 'number' && Number.isFinite(target)) {
-      handleSeek(target);
     }
   };
 
@@ -350,49 +415,12 @@ export function UnifiedTrackConsole({
           这一篇暂时没有配套原声曲音频
         </p>
       ) : (
-        <div className="mt-3">
-          <div className="group relative flex h-5 w-full items-center">
-            <div className="h-[2px] w-full rounded-full bg-white/14">
-              <div
-                className="h-full rounded-full bg-[#F5F2EB] transition-[width] duration-75"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#F5F2EB] shadow-[0_0_8px_rgba(245,242,235,0.65)] transition-transform group-hover:scale-125"
-              style={{ left: `${progressPct}%` }}
-            />
-            <input
-              type="range"
-              min={0}
-              max={total || 1}
-              step={0.1}
-              value={Math.min(displayTime, total || 1)}
-              onPointerDown={() => {
-                isScrubbingRef.current = true;
-              }}
-              onTouchStart={() => {
-                isScrubbingRef.current = true;
-              }}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                if (isScrubbingRef.current) setScrubTime(val);
-                else handleSeek(val);
-              }}
-              onPointerUp={(e) => commitScrub(Number(e.currentTarget.value))}
-              onTouchEnd={(e) => commitScrub(Number(e.currentTarget.value))}
-              onPointerCancel={() => commitScrub()}
-              onBlur={() => commitScrub()}
-              aria-label={isMusicTab ? '拖动原声曲进度' : '拖动朗读进度'}
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            />
-          </div>
-          <div className="mt-0.5 flex items-center justify-between font-num-tabular text-[10.5px] text-[#F5F2EB]/48">
-            <span>{formatTime(displayTime)}</span>
-            <span>{formatTime(total)}</span>
-          </div>
-        </div>
+        <ConsoleProgressTrack
+          isSelectedTrackLoaded={isSelectedTrackLoaded}
+          total={total}
+          isMusicTab={isMusicTab}
+          onSeek={handleSeek}
+        />
       )}
 
       {/* 4. 主控操作行 + 声道专属上下文小工具 */}
@@ -514,4 +542,4 @@ export function UnifiedTrackConsole({
       )}
     </section>
   );
-}
+});
