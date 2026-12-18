@@ -71,16 +71,19 @@ python "C:/Users/PC/.agents/skills/being-tts/scripts/clone_indextts_colab.py" \
 > **全管线模型选型铁律**：所有 AIGC 环节均**优先使用当前通道可获得的最高档旗舰模型**（生图在 Google Flow 优先选用 `Nano Banana 3` / 最高阶 Banana 系列，API 通道优先 `gemini-3-pro-image`；BGM 选用 `lyria-3.5` 完整曲目档；Suno 歌曲选用最新旗舰版本）；发起任何生成前须先确认参数与预算/点数。
 
 1. 封面（`1:1` 方形，统一满幅画风基线，定稿放到 `episodes/<slug>/assets/cover.jpg`）：
-   - **全站封面画风基线**：**满幅出血手绘水彩 + 细墨线 · 小行星小王子绘本风 · 无角色纯景**（颜料与水彩纹理须铺满四边，严禁留白边、手绘方框、写实摄影、3D 渲染或出现人物/动物/文字）。
-   - **固定媒介起手式**：`Full-bleed edge-to-edge hand-painted watercolor and delicate warm-sepia ink line illustration filling the entire 1:1 square canvas from edge to edge with zero white border and zero paper margin, poetic The Little Prince storybook aesthetic`
-   - **核心构图原则**：底部自然升起的弧面小行星地平线 + 贴合文章情绪的单一核心物件隐喻 + 铺满四边的水彩星空/云霞留白 + 随单集情绪调节色温（以联动官网封面与黑胶中心彩标）。
-   - **固定负面约束**：`full-bleed pigment all the way to all four edges, strictly no white border, no frame, no pencil box outline, no paper margin, no vignette, strictly non-photorealistic, no 3D render, no glossy digital art, no people, no figures, no characters, no animals, no text, no letters, no watermark`
-   - **可选生成通道**：优先使用 Google Flow（优先选用 `Nano Banana 3` / 当前最高阶 Banana 模型，`1:1` 原始尺寸）；或按确认单走 Gemini API 旗舰模型（`gemini-3-pro-image`）：
+   - **全站封面画风基线**：**满幅出血浓烈厚涂印象派油画（Bold Impasto Impressionist Oil Painting）· 按篇定制情绪氛围 · 无人物无文字**（颜料与画布肌理须铺满四边，缩至画墙小图或黑胶中心圆标依然一眼可见粗放猪鬃刷痕、隆起刮刀厚涂色块与冷暖色彩并置；严禁留白边、写实照片感、平滑数码滤镜感、墨线勾边、儿童绘本或小行星圆弧）。
+   - **固定媒介与笔触起手式**：`Museum-grade authentic Impressionist oil painting on coarse woven linen canvas, full-bleed 1:1 square composition, painted with bold unmistakable impasto oil brushwork, heavily loaded hog-bristle strokes, expressive sculptural palette-knife slabs, vibrant unblended broken-color optical mixing, and painterly lost-and-found edges clearly legible even at small thumbnail scale`
+   - **核心构图与策展原则（去平淡、强氛围、全辑避重）**：
+     - **先读正文与歌词再定空间**：严禁套用千篇一律的乡村土路、空湖或空草坡；根据文章独有心绪挑选有叙事张力的成年人空间维度（如近景光色切片、高空都市暮景、晴日风窗画室、现代铁艺玻璃穹顶、雨霁城市光镜广场、老城暮色小庭院、海岸潮汐石堤等），用光影与空间直接烘托正文氛围。
+     - **与既有单集错开空间与色温**：在 `/worlds` 画墙中保持景别、时间与色温交替呼吸，避免相邻单集重复同款门窗、道路或水面构图。
+     - **暗房与四边颜料漫洇适配**：所有阴影严格采用高色相叠色（普鲁士蓝、群青、钴紫、梅子紫与深焦棕，绝不用死黑或浑灰），四边保持饱满颜料层次且避免整幅过曝死白贴边，以稳稳压住 `#0A0B0E` 暗房并驱动朗读态四边真色漫洇。
+   - **固定负面约束**：`full-bleed oil paint extending completely to all four edges, strictly no white border, no frame, no canvas margin, no vignette, strictly non-photographic, no photorealism, no photographic detail, no canvas-filter photo overlay, no smooth digital airbrushing, no 3D render, no ink outlines, no black contour lines, no watercolor storybook aesthetic, no childlike whimsy, no miniature curved planet, no floating planets, no generic empty dirt road or flat lake, no people, no figures, no silhouettes, no animals, no text, no letters, no signature, no watermark`
+   - **可选生成通道**：优先使用 Google Flow（`Nano Banana 3` · `1:1` · `2K` · 思考等级 `中` · `x1`，下载 `2K 原始大小`）；或按确认单走 Gemini API 旗舰模型（`gemini-3-pro-image`）：
 
 ```bash
 node "C:/Users/PC/.agents/skills/gemini-aigc/scripts/gemini-image.mjs" \
-  --prompt "Full-bleed edge-to-edge hand-painted watercolor and delicate warm-sepia ink line illustration filling the entire 1:1 square canvas from edge to edge with zero white border and zero paper margin, poetic The Little Prince storybook aesthetic, <底部弧面小行星与单一核心物件隐喻>, <铺满四边随文章情绪调整的星空或云霞色调>, full-bleed pigment all the way to all four edges, strictly no white border, no frame, no pencil box outline, no paper margin, no vignette, strictly non-photorealistic, no 3D render, no glossy digital art, no people, no figures, no characters, no animals, no text, no letters, no watermark" \
-  --model gemini-3-pro-image --ratio 1:1 --size 1K \
+  --prompt "Museum-grade authentic Impressionist oil painting on coarse woven linen canvas, full-bleed 1:1 square composition, painted with bold unmistakable impasto oil brushwork, heavily loaded hog-bristle strokes, expressive sculptural palette-knife slabs, vibrant unblended broken-color optical mixing, and painterly lost-and-found edges clearly legible even at small thumbnail scale. <按单集正文与原声情绪定制的独特空间主体、光影结构与高色相冷暖色盘，阴影使用普鲁士蓝/群青/钴紫/焦棕>. Full-bleed oil paint extending completely to all four edges, strictly no white border, no frame, no canvas margin, no vignette, strictly non-photographic, no photorealism, no photographic detail, no canvas-filter photo overlay, no smooth digital airbrushing, no 3D render, no ink outlines, no black contour lines, no watercolor storybook aesthetic, no childlike whimsy, no miniature curved planet, no floating planets, no generic empty dirt road or flat lake, no people, no figures, no silhouettes, no animals, no text, no letters, no signature, no watermark" \
+  --model gemini-3-pro-image --ratio 1:1 --size 2K \
   --label ep-03-cover --out-dir SourceCode/episodes/ep-03-your-topic/assets
 ```
 

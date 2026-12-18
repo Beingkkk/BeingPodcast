@@ -228,7 +228,7 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
               </p>
 
               <p className="font-editorial text-[14.5px] leading-[1.95] tracking-[0.02em] text-[#DDDAD1] sm:text-[15px]">
-                这里放着一些没写进架构图里的念头与心绪 -- 不急着下宏大结论，只诚实记下与 AI 并肩做事时的清醒、微光、孤独与乐趣。每一颗小行星都是一份切片：亲手写下的文字、我的声音朗读、一幅满幅水彩小行星，以及一首接住文字之外余韵的同情绪原创歌曲。
+                这里放着一些没写进架构图里的念头与心绪 -- 不急着下宏大结论，只诚实记下与 AI 并肩做事时的清醒、微光、孤独与乐趣。每一篇都是一份切片：亲手写下的文字、我的声音朗读、一幅满幅印象派油画，以及一首接住文字之外余韵的同情绪原创歌曲。
               </p>
 
               <p className="font-sans text-[13px] leading-[1.85] text-[#F5F2EB]/56">
