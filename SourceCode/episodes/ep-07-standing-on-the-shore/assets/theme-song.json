@@ -1,0 +1,24 @@
+{
+  "title": "嗨，未来小孩",
+  "clipId": "f75c58c7-44d9-4eb6-8262-3bbf9cd348ef",
+  "sunoUrl": "https://suno.com/song/f75c58c7-44d9-4eb6-8262-3bbf9cd348ef",
+  "model": "chirp-junco",
+  "instrumental": false,
+  "styleTags": "Mandopop acoustic folk, female contralto low-alto solo vocal, cool dry close-mic, conversational Mandarin phrasing, crisp fingerpicked acoustic guitar, dry upright piano, pizzicato cello and warm Rhodes electric piano interplay, subtle wry charm 86 BPM",
+  "negativeTags": "sweet, sugary, cute, girlish, bubbly, glockenspiel, lullaby, backing vocals, choir, duet, harmony, heavy reverb, drenched reverb, crowd, heavy drums, busy percussion, autotune, theatrical vibrato, melancholic",
+  "lyrics": "[Verse 1]\n嗨，过来聊聊天吧\n跟我说说，你的世界呀\n是不是那边，万物都听话\n念头刚一闪，就长成图画\n\n哪天你翻开，柜底的纸书\n划不动封面，歪着头嘀咕\n这东西怎么，到现在还没醒\n老手表滴答，安静得像风景\n\n[Pre-Chorus]\n我站在岸旁，托着腮张望\n隔着一点时差，跟你聊日常\n\n[Chorus]\n嗨，未来小孩，你那边怎么样\n我的旧尺子，量不准新海浪\n没什么绝招，好塞进你行囊\n反正明天的风，早换了方向\n\n真好奇哪天，你会笑我多老派\n还是凑过来，听我讲这时代\n心里没不安，只攒着满兜期待\n等你带新眼睛，把世界打开\n\n[Verse 2]\n哪天你趴在，我椅背后围观\n看我切窗口，敲键盘搭护栏\n像我小时候，看长辈拨算盘\n你憋着笑说，这复古挺好看\n\n你随口哼调，懒得算谁功劳\n就像按快门，谁管镜头多巧\n听我说从前，总怕不够高效\n你认真问我，像机器哪里好\n\n[Pre-Chorus]\n我被你问住，笑着摊了摊手\n原来站在岸边，也没什么好愁\n\n[Final Chorus]\n嗨，未来小孩，你那边怎么样\n我的旧尺子，量不准新海浪\n没什么绝招，好塞进你行囊\n反正明天的风，早换了方向\n\n真好奇哪天，你会笑我多老派\n还是凑过来，听我讲这时代\n心里没不安，只攒着满兜期待\n等你带新眼睛，把世界打开\n\n[Outro]\n猜不准以后，会有什么花样\n我就站岸边，迎着风轻轻望\n嗨，未来的小孩\n带着新眼睛\n去看看我，没见过的晴朗",
+  "durationSec": 250.96,
+  "audioFile": "theme-song.mp3",
+  "coverFile": null,
+  "pickedAt": "2026-12-19T08:10:23.000Z",
+  "exportedAt": "2026-12-19T08:46:30.000Z",
+  "exportSource": "suno-pro-official-mp3+being-music-seedvc-0st-balanced",
+  "vocalConversion": {
+    "engine": "being-music (BS-RoFormer + Seed-VC 44.1kHz)",
+    "refPreset": "chorus",
+    "semitones": 0,
+    "diffusionSteps": 50,
+    "cfg": 0.7,
+    "clearEqBalanced": true
+  }
+}
