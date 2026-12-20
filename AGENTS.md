@@ -5,15 +5,15 @@ Being 的个人声音播客生产管线与静态官网仓库：把飞书长文�
 ## 核心目录与职责
 
 - `Document/`：架构契约与单集生产 SOP（只放设计文档与操作指南，不放可执行脚本）。
-  - [design-note.md](Document/design-note.md)：当前锁定设计基线（纯白暗房排印、自由丁达尔光柱、粒子光幕与盲听交互）。
+  - [design-note.md](Document/design-note.md)：当前锁定设计基线（「Being 的世界」暗房光学巨幕、油画暗墙与双轨声画舞台）。
   - [INDEX.md](Document/archive/INDEX.md)：S6 变更归档历史检索索引。
-  - [architecture.md](Document/architecture.md)：数据契约、音频混音链与媒体托管切换说明。
+  - [architecture.md](Document/architecture.md)：数据契约、音频混音链、缓存分层与渲染性能防复发门禁说明。
   - [episode-workflow.md](Document/episode-workflow.md)：从飞书链接或本地文章到上线的完整 6 步操作清单。
 - `SourceCode/config/`：站点配置与专栏配置唯一源。
   - `site.json`：站名、副标题、域名与 Cloudflare 项目配置（`being-podcast` / `podcast.being.net.ai`）。
   - `columns.json`：专栏定义（默认 `[]` 单一目录；填入 2 个及以上专栏时自动恢复多专栏筛选），增改专栏只改此文件。
 - `SourceCode/episodes/<slug>/`：单集生产目录（`source/`、`script.md`、`episode.json`、`tts/`、`assets/`、`dist/`）。
-- `SourceCode/pipeline/`：Node ESM 生产管线，复用全局技能 `feishu-wiki`、`being-tts`、`gemini-aigc`、`suno-music`、`cloudflare-deploy`。
+- `SourceCode/pipeline/`：Node ESM 生产管线，复用全局技能 `feishu-wiki`、`being-tts`、`gemini-aigc`、`suno-music`、`being-music`、`cloudflare-deploy`。
 - `SourceCode/web/`：Vite + React + TypeScript + Tailwind v4 官网源码。
 
 ## 单集生产 6 步流
@@ -21,18 +21,29 @@ Being 的个人声音播客生产管线与静态官网仓库：把飞书长文�
 1. **拉飞书原稿或传入本地正文**：`node SourceCode/pipeline/pull-feishu.mjs <飞书链接> --slug <slug>`（或直接 `prepare-script.mjs --from <file>` 免飞书拉取与免分场输入；启用多专栏时再按需附加 `--column <columnId>`）。
 2. **自动生成连续口播稿与自检**：`node SourceCode/pipeline/prepare-script.mjs --slug <slug>` → 仅在提示代码/表格时微调 → `--check` 校验。
 3. **克隆音色与对齐**：`node SourceCode/pipeline/run-tts.mjs --slug <slug>`（调用 `being-tts` 的 `clone.py` → `align.py` → `verify.py`）。
-4. **生成封面、BGM 与配套音乐**：封面统一沿用「手绘水彩 + 细墨线 · 小行星小王子绘本风 · 无角色纯景」基调（固定起手式、构图原则与负面约束见 `Document/episode-workflow.md`）；按 `gemini-aigc` 铁律先确认费用与参数，再调用 `gemini-image.mjs` / `gemini-music.mjs` 落盘到 `episodes/<slug>/assets/`；Suno 配套音乐定稿后默认用 `suno-music` 的 `suno-record.mjs` 通过 WASAPI 回环录音，不走下载或官网导出。
-5. **混音与时间轴合成**：`node SourceCode/pipeline/mix-episode.mjs --slug <slug>`（生成 `dist/audio.mp3` 与 `dist/transcript.json`）。
+4. **生成封面、BGM 与配套音乐**：封面统一沿用「满幅浓烈厚涂印象派油画 · 按篇定制情绪氛围 · 无人物无文字」基调（厚涂刮刀与猪鬃笔触基因、去路湖避重策展原则与负面约束见 `Document/episode-workflow.md`）；按 `gemini-aigc` 铁律先确认费用与参数，再调用 Google Flow（`Nano Banana 3` · `1:1` · `2K`）或 `gemini-image.mjs` / `gemini-music.mjs` 落盘到 `episodes/<slug>/assets/`；Suno 配套音乐**优先按契合 Being 音色的纯独唱低音域倾向创作**（Suno Pro `v6.1`、贴耳女中低音独唱、乐器撑张力、排除合唱/和声/重混响），定稿后优先用 `suno-export.mjs --auto` 走 Pro 官方 MP3 导出锁定商用权（额度不足时回退 `suno-record.mjs`），随后按三档原则处理人声：纯独唱舒适区曲目走 `being-music` 本机 1:1 换声与 `Clear-Balanced` 混音；高音/合唱曲目若尾奏有纯净舒缓器乐留白，可用 `SourceCode/pipeline/add-spoken-echo.mjs` 试听并叠入本集播客收官原声落款；史诗宏大管弦乐或不适叠加口播的曲目直接保留原版，不强求。
+5. **混音与双轨时间轴合成**：`node SourceCode/pipeline/mix-episode.mjs --slug <slug>`（生成 `dist/audio.mp3`、`dist/transcript.json` 与 `dist/theme-song.mp3`）；若含配套音乐，紧接着运行 `node SourceCode/pipeline/align-theme-song.mjs --slug <slug>` 生成并校验 `assets/theme-song-timeline.json`（换歌或重录后须重跑，否则站点会回退为静态歌词）。
 6. **同步站点并验证**：`node SourceCode/pipeline/sync-site.mjs`，本地预览确认后按需部署。
 
 ## 验证命令
 
 ```bash
 node --test SourceCode/pipeline/test/pipeline.test.mjs
-node SourceCode/pipeline/generate-demo.mjs && node SourceCode/pipeline/sync-site.mjs
-pnpm --dir SourceCode/web run test:e2e
+node SourceCode/pipeline/sync-site.mjs
 pnpm --dir SourceCode/web exec tsc --noEmit && pnpm --dir SourceCode/web run build
+node SourceCode/pipeline/lib/deploy-preflight.mjs
+pnpm --dir SourceCode/web run test:e2e
 ```
+
+## 前端性能与缓存防复发铁律
+
+每次新增动效、图层、静态资源或调整构建／路由配置，必须同时遵守以下硬约束（对应自动化门禁见 `deploy-preflight.mjs`、`pipeline.test.mjs`、`perf-loading.spec.ts` 与 `Document/architecture.md` 第 5 节）：
+
+- **缓存分层与 `_headers` 规则**：顶层 `/*` 统一 `public, max-age=0, must-revalidate`；所有后续覆盖 `Cache-Control` 的规则块（含 `/{assets,fonts,media}/404.html` 的 `no-store`）必须先写 `! Cache-Control`（`!` 后严格单空格），严防 Cloudflare Pages 逗号拼接污染；根目录不得有 `404.html`、`dist/fonts/manifest.json` 不得暴露上线；`catalog.json` 与所有媒体 URL 必须带 `?v=<8位SHA256>`。
+- **同源图片零重复下载**：前端 `new Image()` 仅在跨域 CDN 时附加 `crossOrigin = 'anonymous'`，同源路径严禁无条件加 CORS（会分裂浏览器缓存槽导致首屏双倍拉图）。
+- **动画与 Canvas 帧率 / DPR / 休眠红线**：柔焦背景与互动光池 Canvas 必须封顶 `dpr <= 1`、帧率封顶（背景 `<= 30fps` 桌面 / `<= 20fps` 移动，实时舞台 `<= 60fps` 桌面 / `<= 30fps` 移动），严禁桌面端 `minInterval = 0` 在 120Hz/144Hz 屏空烧；全屏弹层遮挡或 `document.hidden` 时底层必须暂停 `rAF`；交互型 Canvas（如掠射侧光、指针光池、黑胶惯性）静止收敛后必须停转 `rAF` 休眠；严禁在 60fps 循环内反复 `createRadialGradient`、全画布 `fillRect` 或触发 DOM `height` 重排，优先预烘焙 Sprite 与纯 GPU `transform`。
+- **字体子集与有界缓存**：新增 UI 或正文汉字后必须在含 `fontTools` 的本机环境重跑 `sync-site.mjs` 并经 `deploy-preflight.mjs` 校验 `charsHash` 一致；模块级 `Map` 缓存必须有界（带容量上限与 `ObjectURL` 回收）。
+- **上线强制门禁**：`deploy.mjs` 内置 `runDeployPreflight()` 拦截，禁止绕过 `deploy-preflight.mjs` 直接上传 `dist/`。
 
 ## 项目红线
 

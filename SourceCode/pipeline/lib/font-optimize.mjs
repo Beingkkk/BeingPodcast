@@ -33,6 +33,10 @@ function shortBufferHash(buf) {
   return createHash('sha256').update(buf).digest('hex').slice(0, 8);
 }
 
+export function computeCharsHash(chars) {
+  return shortBufferHash(Buffer.from(String(chars || BASE_CHARSET), 'utf8'));
+}
+
 function addStringChars(set, text) {
   if (typeof text !== 'string' || !text) return;
   for (const ch of text) {
@@ -172,6 +176,7 @@ function readExistingManifest(outFontsDir) {
 /**
  * Generate self-hosted, content-hashed WOFF2 font assets under public/fonts/
  * and emit manifest.json consumed by Vite to inline @font-face rules at build time.
+ * Records charsHash and stale state so deploy-preflight blocks publishing incomplete subsets.
  */
 export function buildWebFonts({
   outFontsDir,
@@ -185,13 +190,21 @@ export function buildWebFonts({
   const existingManifest = readExistingManifest(outFontsDir);
   const keepFiles = new Set(['manifest.json']);
 
-  const mono = [];
-  const monoSpecs = [
-    { weight: 400, src: 'ibm-plex-mono-latin-400.woff2', prefix: 'ibm-plex-mono-400' },
-    { weight: 500, src: 'ibm-plex-mono-latin-500.woff2', prefix: 'ibm-plex-mono-500' },
+  const editorialLatin = [];
+  const editorialLatinSpecs = [
+    {
+      weight: '200 450',
+      src: 'cormorant-garamond-latin-500-normal.woff2',
+      prefix: 'cormorant-garamond-500',
+    },
+    {
+      weight: '451 900',
+      src: 'cormorant-garamond-latin-600-normal.woff2',
+      prefix: 'cormorant-garamond-600',
+    },
   ];
 
-  for (const spec of monoSpecs) {
+  for (const spec of editorialLatinSpecs) {
     const srcPath = path.join(configFontsDir, spec.src);
     if (!fs.existsSync(srcPath)) continue;
     const buf = fs.readFileSync(srcPath);
@@ -199,19 +212,36 @@ export function buildWebFonts({
     const fileName = `${spec.prefix}.${hash}.woff2`;
     fs.writeFileSync(path.join(outFontsDir, fileName), buf);
     keepFiles.add(fileName);
-    mono.push({
-      family: 'IBM Plex Mono',
+    editorialLatin.push({
+      family: 'Being Editorial Latin',
       weight: spec.weight,
       url: `/fonts/${fileName}`,
       bytes: buf.length,
+      unicodeRange: 'U+0020-007E, U+00C0-00FF',
+      sizeAdjust: '114%',
+      ascentOverride: '90%',
+      descentOverride: '22%',
     });
   }
 
+  // 全站界面已停用 IBM Plex Mono，不再输出冗余等宽 WOFF2 与无效 @font-face
+  const mono = [];
+
   let editorial = null;
+  let stale = false;
   const charText = String(chars || BASE_CHARSET);
   const charCount = Array.from(charText).length;
+  const charsHash = computeCharsHash(charText);
 
-  if (editorialFontSource && fs.existsSync(editorialFontSource)) {
+  const reusableExisting =
+    existingManifest?.editorial &&
+    existingManifest.editorial.charsHash === charsHash &&
+    existingManifest.editorial.charCount === charCount;
+
+  if (reusableExisting) {
+    editorial = existingManifest.editorial;
+    keepFiles.add(path.basename(editorial.url.split('?')[0]));
+  } else if (editorialFontSource && fs.existsSync(editorialFontSource)) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-font-'));
     const charsFile = path.join(tmpDir, 'chars.txt');
     const tmpWoff2 = path.join(tmpDir, 'subset.woff2');
@@ -253,12 +283,19 @@ export function buildWebFonts({
           url: `/fonts/${fileName}`,
           bytes: buf.length,
           charCount,
+          charsHash,
         };
       } else if (existingManifest?.editorial) {
         editorial = existingManifest.editorial;
         keepFiles.add(path.basename(editorial.url.split('?')[0]));
-        warn(`字体子集化跳过，沿用已有自托管子集：${lastError?.message || 'fontTools 不可用'}`);
+        stale = editorial.charsHash !== charsHash || editorial.charCount !== charCount;
+        warn(
+          stale
+            ? `警告：字体子集已过期（当前 ${editorial.charCount} 字，全站现需 ${charCount} 字），部署前请在含 fontTools 环境中重跑 sync-site.mjs：${lastError?.message || 'fontTools 不可用'}`
+            : `字体子集化跳过，沿用已有自托管子集：${lastError?.message || 'fontTools 不可用'}`
+        );
       } else {
+        stale = true;
         warn(`字体子集化失败，前端将回退 CDN 单套字体：${lastError?.message || 'fontTools 不可用'}`);
       }
     } finally {
@@ -267,6 +304,7 @@ export function buildWebFonts({
   } else if (existingManifest?.editorial) {
     editorial = existingManifest.editorial;
     keepFiles.add(path.basename(editorial.url.split('?')[0]));
+    stale = editorial.charsHash !== charsHash || editorial.charCount !== charCount;
   }
 
   for (const name of fs.readdirSync(outFontsDir)) {
@@ -277,7 +315,11 @@ export function buildWebFonts({
 
   const manifest = {
     generatedAt: new Date().toISOString(),
+    charsHash,
+    expectedCharCount: charCount,
+    stale,
     editorial,
+    editorialLatin,
     mono,
   };
   fs.writeFileSync(path.join(outFontsDir, 'manifest.json'), JSON.stringify(manifest), 'utf8');

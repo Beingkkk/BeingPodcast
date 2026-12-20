@@ -6,6 +6,7 @@ import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { AlbumSleeveCard } from '../components/AlbumSleeveCard';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { BrandLogo } from '../components/BrandLogo';
+import { GallerySpectrumBar } from '../components/GallerySpectrumBar';
 
 const AboutModal = lazy(() =>
   import('../components/AboutModal').then((m) => ({ default: m.AboutModal }))
@@ -42,6 +43,8 @@ export function WorldsGalleryPage() {
 
   const [selectedColumnId, setSelectedColumnId] = useState<string | null>(paramColumnId || null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [hoveredSpectrumSlug, setHoveredSpectrumSlug] = useState<string | null>(null);
+  const [pinnedSpectrumSlug, setPinnedSpectrumSlug] = useState<string | null>(null);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -105,6 +108,25 @@ export function WorldsGalleryPage() {
     playAlbumFromStart(playableSongs);
   }, [playAlbumFromStart, playableSongs]);
 
+  const handleToggleSpectrumPin = useCallback(
+    (slug: string) => {
+      setPinnedSpectrumSlug((prev) => {
+        const next = prev === slug ? null : slug;
+        if (next && typeof document !== 'undefined') {
+          const cardEl = document.querySelector(`[data-testid="album-card-${next}"]`);
+          cardEl?.scrollIntoView({
+            behavior: reduced ? 'auto' : 'smooth',
+            block: 'center',
+          });
+        }
+        return next;
+      });
+    },
+    [reduced]
+  );
+
+  const activeSpectrumSlug = hoveredSpectrumSlug || pinnedSpectrumSlug;
+
   const showFloatingBarPadding = Boolean(
     currentEpisode && (isFloatingSession || isAlbumSession || isPlaying)
   );
@@ -134,7 +156,7 @@ export function WorldsGalleryPage() {
   return (
     <div
       data-testid="worlds-gallery-page"
-      className="relative min-h-[100dvh] overflow-x-clip bg-[#0A0B0E] text-[#F5F2EB]"
+      className="relative min-h-[100dvh] overflow-x-clip bg-[#0B0A0C] text-[#F2EDE2]"
     >
       <ApertureBackdrop
         coverUrl={ambientCoverUrl}
@@ -142,11 +164,12 @@ export function WorldsGalleryPage() {
         totalEpisodes={displayedEpisodes.length || 6}
         palette={activeAmbientEpisode?.coverPalette}
         isPlaying={isPlaying}
+        paused={aboutOpen}
         mode="gallery"
       />
 
       {/* 暗房陈列顶栏 */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0A0B0E]/82 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0A0C]/82 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-5 sm:px-8 lg:px-10">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <Link
@@ -229,15 +252,15 @@ export function WorldsGalleryPage() {
         ) : (
           <>
             {/* 极克制展厅标题区 */}
-            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-7">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-7">
               <div>
-                <p className="font-num-tabular text-[10.5px] uppercase tracking-[0.26em] text-[#F5F2EB]/42">
+                <p className="font-num-tabular text-[10.5px] uppercase tracking-[0.26em] text-[#F2EDE2]/40">
                   COMPLETE ARCHIVE
                 </p>
-                <h1 className="mt-2 font-editorial text-[28px] font-medium tracking-[0.02em] text-[#F8F6F0] sm:text-[34px]">
+                <h1 className="mt-2 font-editorial-title text-[28px] tracking-[0.04em] text-[#F2EDE2] sm:text-[34px]">
                   全部小世界
                 </h1>
-                <p className="mt-2 text-[13.5px] leading-relaxed text-[#F5F2EB]/54">
+                <p className="mt-2 font-editorial font-light text-[14px] leading-relaxed tracking-[0.05em] text-[#DDD6C8]/60">
                   {catalog.site.tagline || '一些没写进架构图里的念头与心绪。'}
                 </p>
               </div>
@@ -246,6 +269,19 @@ export function WorldsGalleryPage() {
                 01 → {formatPadNumber(displayedEpisodes.length)}
               </span>
             </div>
+
+            {/* 画色光谱索引：按油画主次色逛展 */}
+            <GallerySpectrumBar
+              episodes={displayedEpisodes}
+              activeSlug={activeSpectrumSlug}
+              pinnedSlug={pinnedSpectrumSlug}
+              onHoverSlug={setHoveredSpectrumSlug}
+              onTogglePinSlug={handleToggleSpectrumPin}
+              onClearPin={() => {
+                setPinnedSpectrumSlug(null);
+                setHoveredSpectrumSlug(null);
+              }}
+            />
 
             {/* 多分辑扩展书签：仅 columns.json 配置 2 个及以上分辑时显示 */}
             {hasMultipleColumns && (
@@ -305,17 +341,34 @@ export function WorldsGalleryPage() {
                     const isActiveMusicTrack =
                       currentEpisode?.slug === ep.slug && trackMode === 'music';
                     const staggerClass = idx % 3 === 1 ? 'xl:mt-9' : '';
+                    const spectrumMatch: 'neutral' | 'highlighted' | 'dimmed' = activeSpectrumSlug
+                      ? activeSpectrumSlug === ep.slug
+                        ? 'highlighted'
+                        : 'dimmed'
+                      : 'neutral';
+                    const epPal = ep.coverPalette || DEFAULT_STUDY_PALETTE;
                     return (
                       <motion.div
                         key={ep.slug}
+                        data-spectrum-match={spectrumMatch}
                         initial={reduced ? false : { opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
+                        animate={{
+                          opacity: spectrumMatch === 'dimmed' ? 0.28 : 1,
+                          y: spectrumMatch === 'highlighted' ? -6 : 0,
+                        }}
                         transition={{
-                          duration: reduced ? 0.01 : 0.36,
-                          delay: reduced ? 0 : idx * 0.04,
+                          duration: reduced ? 0.01 : 0.28,
                           ease: [0.16, 1, 0.3, 1],
                         }}
-                        className={staggerClass}
+                        style={
+                          spectrumMatch === 'highlighted'
+                            ? {
+                                boxShadow: `0 0 42px -12px rgba(${epPal.primary[0]}, ${epPal.primary[1]}, ${epPal.primary[2]}, 0.42)`,
+                                borderRadius: '6px',
+                              }
+                            : undefined
+                        }
+                        className={`${staggerClass} transition-shadow duration-300`}
                       >
                         <AlbumSleeveCard
                           episode={ep}
@@ -342,12 +395,17 @@ export function WorldsGalleryPage() {
                 <span>{catalog.site.imprint || 'Being 声场出品'}</span>
               </div>
               <a
-                href={catalog.site.mainSiteUrl || 'https://being.net.ai'}
+                href={catalog.site.mainSiteUrl || 'https://www.being.net.ai'}
                 target="_blank"
                 rel="noreferrer"
+                data-testid="worlds-main-site-link"
                 className="inline-flex items-center gap-1 transition-colors hover:text-[#F5F2EB]"
               >
-                <span>being.net.ai</span>
+                <span>
+                  {(catalog.site.mainSiteUrl || 'https://www.being.net.ai')
+                    .replace(/^https?:\/\//i, '')
+                    .replace(/\/+$/, '')}
+                </span>
                 <ArrowSquareOut size={12} />
               </a>
             </footer>
@@ -363,6 +421,7 @@ export function WorldsGalleryPage() {
             open={aboutOpen}
             onClose={() => setAboutOpen(false)}
             site={catalog?.site}
+            palette={activeAmbientEpisode?.coverPalette}
           />
         )}
       </Suspense>

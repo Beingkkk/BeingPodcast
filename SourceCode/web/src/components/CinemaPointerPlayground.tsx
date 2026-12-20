@@ -1,9 +1,19 @@
 import { useReducedMotion } from 'motion/react';
 import { memo, useEffect, useRef } from 'react';
-import { createBokehDotSprite } from '../lib/blurBackdrop';
-import { DEFAULT_STUDY_PALETTE, type CoverPalette, type RgbTuple } from '../lib/coverPalette';
+import {
+  createBokehDotSprite,
+  createImpastoStrokeSprite,
+  createRadialGlowSprite,
+} from '../lib/blurBackdrop';
+import {
+  DEFAULT_STUDY_PALETTE,
+  rgbToHex,
+  type CoverPalette,
+  type RgbTuple,
+} from '../lib/coverPalette';
 import {
   getTargetCanvasDpr,
+  isCompactViewportOrTouch,
   isIgnorableMobileAddressBarResize,
 } from '../lib/perfProfile';
 
@@ -33,7 +43,7 @@ interface AmbientMote {
   tone: 'warm' | 'primary' | 'secondary';
 }
 
-interface SoftWashRipple {
+interface OilGlazeWave {
   x: number;
   y: number;
   startR: number;
@@ -44,6 +54,18 @@ interface SoftWashRipple {
   color: RgbTuple;
   secondaryColor: RgbTuple;
   isPulse: boolean;
+}
+
+interface WetOilDab {
+  x: number;
+  y: number;
+  angle: number;
+  width: number;
+  height: number;
+  age: number;
+  life: number;
+  maxAlpha: number;
+  tone: 'primary' | 'secondary' | 'champagne';
 }
 
 interface BokehMote {
@@ -58,7 +80,7 @@ interface BokehMote {
   color: RgbTuple;
 }
 
-interface ExposureBadge {
+interface PigmentBadge {
   x: number;
   y: number;
   label: string;
@@ -85,10 +107,11 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * 首页专属暗房光学交互彩蛋画布（方案 A · 零硬线条、零尾迹）：
- * 1. 移动：无边界暗房柔焦显影光池（取当前篇章水彩主次色 + 极淡暖白），所过之处空气微尘无声让路并微微亮起柔焦散景；
- * 2. 单击空白区：温润的水彩散焦径向光波涟漪 + 微尘轻荡，连续轻点 5 次绽开宽幅显影光潮并浮现隐秘暗房手记签；
- * 3. 长按空白区（>=380ms）：克制柔和的慢门曝光对焦环 + 实时曝光读数 + 微尘旋聚，松手柔焦绽放并闪现 EXP LOCKED。
+ * 首页专属暗房「湿光油画笔触」交互彩蛋画布（零硬线条、零尾迹，统一全站厚涂印象派油画语境）：
+ * 1. 移动：无边界暗房柔焦显影光池（取当集油画主次色 + 极淡暖白），所过之处空气微尘无声让路并微微亮起柔焦散景；
+ * 2. 单击空白区：温润的油画罩染光波 + 2--3 抹定向厚涂颜料微笔点并轻荡微尘；连续轻点 5 次绽开宽幅显影光潮并浮现暗房手记签；
+ * 3. 长按空白区（>=380ms）：蘸取当集油画真色在暗房亚麻布上按出一抹随按压舒展的湿光厚涂笔触与颜料 `#HEX` 读数，
+ *    松手后笔触停留并经约 6.5s 缓慢风干融回暗房墨底（上限 5 抹防杂乱）。
  * 严格隔离所有交互热区与弹层，空闲自动休眠停止 rAF，prefers-reduced-motion 静态降级。
  */
 export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
@@ -120,7 +143,9 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
 
     let width = 0;
     let height = 0;
-    let dpr = getTargetCanvasDpr(1, 2);
+    // 柔焦光池、空气微尘与油画笔触 1x DPR 视觉完全一致，降低 75% 高分屏填充开销
+    let dpr = getTargetCanvasDpr(1, 1);
+    let compactMode = isCompactViewportOrTouch();
 
     const resize = () => {
       const nextW = window.innerWidth;
@@ -130,7 +155,8 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       }
       width = nextW;
       height = nextH;
-      dpr = getTargetCanvasDpr(1, 2);
+      compactMode = isCompactViewportOrTouch();
+      dpr = getTargetCanvasDpr(1, 1);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
@@ -139,16 +165,56 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
     };
     resize();
 
-    const champagneSprite = createBokehDotSprite(CHAMPAGNE_RGB, IVORY_RGB, 40);
+    const champagneBokeh = createBokehDotSprite(CHAMPAGNE_RGB, IVORY_RGB, 40);
+    const champagneStroke = createImpastoStrokeSprite(CHAMPAGNE_RGB, {
+      width: 128,
+      height: 74,
+      seed: 901,
+      variant: 'dab',
+    });
+    const innerPoolSprite = createRadialGlowSprite(IVORY_RGB, 128, [
+      [0, 1],
+      [0.55, 0.34],
+      [1, 0],
+    ]);
+
     let cachedPalKey = '';
-    let primarySprite: HTMLCanvasElement | null = null;
-    let secondarySprite: HTMLCanvasElement | null = null;
+    let primaryBokeh: HTMLCanvasElement | null = null;
+    let secondaryBokeh: HTMLCanvasElement | null = null;
+    let primaryStroke: HTMLCanvasElement | null = null;
+    let secondaryStroke: HTMLCanvasElement | null = null;
+    let outerPoolPrimarySprite: HTMLCanvasElement | null = null;
+    let outerPoolSecondarySprite: HTMLCanvasElement | null = null;
+
     const ensurePaletteSprites = (pal: CoverPalette) => {
       const key = `${pal.primary.join(',')}|${pal.secondary.join(',')}`;
       if (key !== cachedPalKey) {
         cachedPalKey = key;
-        primarySprite = createBokehDotSprite(pal.primary, IVORY_RGB, 40);
-        secondarySprite = createBokehDotSprite(pal.secondary, IVORY_RGB, 40);
+        primaryBokeh = createBokehDotSprite(pal.primary, IVORY_RGB, 40);
+        secondaryBokeh = createBokehDotSprite(pal.secondary, IVORY_RGB, 40);
+        outerPoolPrimarySprite = createRadialGlowSprite(pal.primary, 128, [
+          [0, 1],
+          [0.44, 0.45],
+          [0.78, 0.13],
+          [1, 0],
+        ]);
+        outerPoolSecondarySprite = createRadialGlowSprite(pal.secondary, 128, [
+          [0, 0.72],
+          [0.54, 0.28],
+          [1, 0],
+        ]);
+        primaryStroke = createImpastoStrokeSprite(pal.primary, {
+          width: 148,
+          height: 86,
+          seed: pal.primary[0] * 17 + pal.primary[1] * 31 + 7,
+          variant: 'broad',
+        });
+        secondaryStroke = createImpastoStrokeSprite(pal.secondary, {
+          width: 128,
+          height: 76,
+          seed: pal.secondary[0] * 19 + pal.secondary[2] * 29 + 13,
+          variant: 'dab',
+        });
       }
     };
 
@@ -169,9 +235,10 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       };
     });
 
-    const ripples: SoftWashRipple[] = [];
+    const waves: OilGlazeWave[] = [];
+    const wetDabs: WetOilDab[] = [];
     const bokehMotes: BokehMote[] = [];
-    const badges: ExposureBadge[] = [];
+    const badges: PigmentBadge[] = [];
 
     const pointer = {
       inside: false,
@@ -195,6 +262,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       y: 0,
       startX: 0,
       startY: 0,
+      angle: -0.34,
       activeStartMs: 0,
       timerId: 0 as number,
     };
@@ -204,6 +272,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
     let rippleCounter = 0;
     let rafId = 0;
     let lastNowMs = 0;
+    let lastDrawMs = 0;
     let tickPhase = 0;
     let seed = 4271;
 
@@ -237,11 +306,12 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       if (propsRef.current.reduced || propsRef.current.disabled) return;
       if (rafId !== 0) return;
       lastNowMs = 0;
+      lastDrawMs = 0;
       updateStateAttr('live');
       rafId = window.requestAnimationFrame(tick);
     };
 
-    const spawnClickRipple = (x: number, y: number, isPulse: boolean) => {
+    const spawnClickGlaze = (x: number, y: number, isPulse: boolean) => {
       const pal = propsRef.current.palette;
       ensurePaletteSprites(pal);
       rippleCounter += 1;
@@ -249,11 +319,11 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
 
       if (propsRef.current.reduced) return;
 
-      ripples.push({
+      waves.push({
         x,
         y,
         startR: isPulse ? 18 : 10,
-        maxR: isPulse ? Math.min(340, Math.max(width, height) * 0.27) : 102,
+        maxR: isPulse ? Math.min(340, Math.max(width, height) * 0.27) : 104,
         bandWidth: isPulse ? 56 : 26,
         age: 0,
         life: isPulse ? 1.45 : 1.05,
@@ -262,7 +332,27 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         isPulse,
       });
 
-      // 落点水波轻柔荡开周围微尘，并唤起几粒极轻柔焦水光散景
+      // 单击额外轻点 2 抹定向印象派厚涂微笔点（约 1.8s 柔和溶入暗房）
+      const dabCount = isPulse ? 3 : 2;
+      for (let d = 0; d < dabCount; d += 1) {
+        const ang = -0.52 + nextRand() * 0.78 + d * 0.35;
+        const offsetDist = (isPulse ? 16 : 6) + nextRand() * (isPulse ? 24 : 14);
+        wetDabs.push({
+          x: x + Math.cos(ang) * offsetDist,
+          y: y + Math.sin(ang) * offsetDist,
+          angle: ang,
+          width: (isPulse ? 78 : 54) + nextRand() * 26,
+          height: (isPulse ? 44 : 30) + nextRand() * 14,
+          age: 0,
+          life: isPulse ? 2.4 : 1.75,
+          maxAlpha: isPulse ? 0.34 : 0.26,
+          tone: d === 0 ? 'primary' : d === 1 ? 'secondary' : 'champagne',
+        });
+      }
+      if (wetDabs.length > 9) {
+        wetDabs.splice(0, wetDabs.length - 9);
+      }
+
       const pushRadius = isPulse ? 245 : 158;
       const pushForce = isPulse ? 115 : 64;
       for (const m of motes) {
@@ -294,8 +384,8 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         });
       }
 
-      if (ripples.length > 10) {
-        ripples.splice(0, ripples.length - 10);
+      if (waves.length > 10) {
+        waves.splice(0, waves.length - 10);
       }
       wake();
     };
@@ -309,6 +399,11 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
           cancelHold();
         }
       } else if (hold.active && e.pointerId === hold.pointerId) {
+        const dx = e.clientX - hold.x;
+        const dy = e.clientY - hold.y;
+        if (Math.hypot(dx, dy) > 2) {
+          hold.angle = Math.atan2(dy, dx);
+        }
         hold.x = e.clientX;
         hold.y = e.clientY;
       }
@@ -362,6 +457,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       hold.y = e.clientY;
       hold.startX = e.clientX;
       hold.startY = e.clientY;
+      hold.angle = -0.44 + (nextRand() - 0.5) * 0.42;
 
       if (!propsRef.current.reduced) {
         hold.timerId = window.setTimeout(() => {
@@ -382,6 +478,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       const wasPending = hold.pending;
       const releaseX = e.clientX;
       const releaseY = e.clientY;
+      const releaseAngle = hold.angle;
       const moved = Math.hypot(releaseX - hold.startX, releaseY - hold.startY);
       const heldMs = wasActive ? Math.max(0, performance.now() - hold.activeStartMs) : 0;
 
@@ -390,24 +487,54 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       if (propsRef.current.disabled) return;
 
       if (wasActive) {
-        // 长按慢门曝光结束：柔焦水光波环 + 散景微尘切线绽放 + 短暂 EXP LOCKED 微标
-        const expSec = Math.min(9.9, Math.max(0.4, (heldMs + HOLD_THRESHOLD_MS) / 1000));
-        const label = `EXP LOCKED · ${expSec.toFixed(1)}s`;
-        canvas.setAttribute('data-last-exposure', `${expSec.toFixed(1)}s`);
+        // 长按湿光厚涂笔触落笔：留下一抹随 6.5s 缓慢风干融回暗房亚麻布的真色油彩笔触
+        const holdSec = Math.min(9.9, Math.max(0.4, (heldMs + HOLD_THRESHOLD_MS) / 1000));
+        const pal = propsRef.current.palette;
+        const hex = rgbToHex(pal.primary);
+        const label = `OIL DAB · ${hex} · ${holdSec.toFixed(1)}s`;
+        canvas.setAttribute('data-last-exposure', `${holdSec.toFixed(1)}s`);
+        canvas.setAttribute('data-last-dab', hex);
 
         if (!propsRef.current.reduced) {
-          const pal = propsRef.current.palette;
-      ensurePaletteSprites(pal);
-          ripples.push({
+          ensurePaletteSprites(pal);
+          const growth = Math.min(1, heldMs / 950);
+          // 主笔触 + 微微错位冷暖副笔触，呈现真实刮刀厚涂叠色感，停留 6.5s 缓慢风干
+          wetDabs.push({
             x: releaseX,
             y: releaseY,
-            startR: 26,
-            maxR: 152,
-            bandWidth: 34,
+            angle: releaseAngle,
+            width: 112 + growth * 58,
+            height: 62 + growth * 30,
+            age: 0,
+            life: 6.5,
+            maxAlpha: 0.48,
+            tone: 'primary',
+          });
+          wetDabs.push({
+            x: releaseX + Math.cos(releaseAngle + 1.2) * 14,
+            y: releaseY + Math.sin(releaseAngle + 1.2) * 14,
+            angle: releaseAngle + 0.14,
+            width: 82 + growth * 34,
+            height: 44 + growth * 18,
+            age: 0,
+            life: 5.6,
+            maxAlpha: 0.32,
+            tone: 'secondary',
+          });
+          if (wetDabs.length > 10) {
+            wetDabs.splice(0, wetDabs.length - 10);
+          }
+
+          waves.push({
+            x: releaseX,
+            y: releaseY,
+            startR: 22,
+            maxR: 138,
+            bandWidth: 32,
             age: 0,
             life: 1.05,
-            color: CHAMPAGNE_RGB,
-            secondaryColor: pal.primary,
+            color: pal.primary,
+            secondaryColor: CHAMPAGNE_RGB,
             isPulse: false,
           });
           badges.push({
@@ -415,7 +542,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
             y: releaseY,
             label,
             age: 0,
-            life: 0.96,
+            life: 1.35,
           });
           for (const m of motes) {
             const dx = m.x - releaseX;
@@ -424,25 +551,25 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
             if (dist > 1 && dist < 245) {
               const nx = dx / dist;
               const ny = dy / dist;
-              const burst = (1 - dist / 245) * 128 + 22;
-              m.vx += nx * burst - ny * burst * 0.42;
-              m.vy += ny * burst + nx * burst * 0.42;
-              m.glow = Math.max(m.glow, 0.9);
+              const burst = (1 - dist / 245) * 116 + 18;
+              m.vx += nx * burst - ny * burst * 0.38;
+              m.vy += ny * burst + nx * burst * 0.38;
+              m.glow = Math.max(m.glow, 0.88);
             }
           }
-          for (let k = 0; k < 8 && bokehMotes.length < 32; k += 1) {
-            const angle = (k / 8) * Math.PI * 2 + nextRand() * 0.4;
-            const spd = 34 + nextRand() * 52;
+          for (let k = 0; k < 6 && bokehMotes.length < 30; k += 1) {
+            const angle = (k / 6) * Math.PI * 2 + nextRand() * 0.45;
+            const spd = 28 + nextRand() * 44;
             bokehMotes.push({
-              x: releaseX + Math.cos(angle) * 18,
-              y: releaseY + Math.sin(angle) * 18,
+              x: releaseX + Math.cos(angle) * 16,
+              y: releaseY + Math.sin(angle) * 16,
               vx: Math.cos(angle) * spd,
               vy: Math.sin(angle) * spd,
-              radius: 2.0 + nextRand() * 2.2,
+              radius: 2.0 + nextRand() * 2.0,
               age: 0,
               life: 0.95 + nextRand() * 0.45,
-              alpha: 0.44,
-              color: k % 2 === 0 ? CHAMPAGNE_RGB : pal.primary,
+              alpha: 0.4,
+              color: k % 2 === 0 ? pal.primary : CHAMPAGNE_RGB,
             });
           }
           wake();
@@ -461,7 +588,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
 
         if (streakCount >= STREAK_TARGET) {
           streakCount = 0;
-          spawnClickRipple(releaseX, releaseY, true);
+          spawnClickGlaze(releaseX, releaseY, true);
           propsRef.current.onStreakTrigger?.({
             id: Date.now(),
             x: releaseX,
@@ -469,7 +596,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
             streakCount: STREAK_TARGET,
           });
         } else {
-          spawnClickRipple(releaseX, releaseY, false);
+          spawnClickGlaze(releaseX, releaseY, false);
         }
       }
     };
@@ -494,6 +621,13 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         return;
       }
 
+      const minFrameMs = compactMode ? 31 : 15;
+      if (lastDrawMs > 0 && nowMs - lastDrawMs < minFrameMs) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastDrawMs = nowMs;
+
       const dtSec =
         lastNowMs > 0 ? Math.min(0.05, Math.max(0.004, (nowMs - lastNowMs) / 1000)) : 0.0167;
       lastNowMs = nowMs;
@@ -501,7 +635,6 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
 
       const pal = propsRef.current.palette;
       ensurePaletteSprites(pal);
-      // 柔和阻尼追随指针与淡入淡出存在感，零生硬跳变
       const posLerp = 1 - Math.exp(-dtSec * 8.5);
       pointer.smoothX += (pointer.x - pointer.smoothX) * posLerp;
       pointer.smoothY += (pointer.y - pointer.smoothY) * posLerp;
@@ -513,49 +646,90 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
 
       ctx.clearRect(0, 0, width, height);
 
-      // 1. 方案 A 核心：无边界暗房柔焦显影光池（零硬边、零直线）
+      // 1. 无边界暗房柔焦显影光池（复用预烘焙径向光斑图章，零每帧渐变分配）
       if (pointer.presence > 0.004) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
 
         const outerR = 236;
-        const outerGrad = ctx.createRadialGradient(
-          pointer.smoothX,
-          pointer.smoothY,
-          0,
-          pointer.smoothX,
-          pointer.smoothY,
-          outerR
-        );
-        outerGrad.addColorStop(0, rgba(pal.primary, 0.068 * pointer.presence));
-        outerGrad.addColorStop(0.42, rgba(pal.secondary, 0.032 * pointer.presence));
-        outerGrad.addColorStop(0.76, rgba(pal.primary, 0.009 * pointer.presence));
-        outerGrad.addColorStop(1, rgba(pal.primary, 0));
-        ctx.fillStyle = outerGrad;
-        ctx.beginPath();
-        ctx.arc(pointer.smoothX, pointer.smoothY, outerR, 0, Math.PI * 2);
-        ctx.fill();
-
-        const innerR = 114;
-        const innerGrad = ctx.createRadialGradient(
-          pointer.smoothX,
-          pointer.smoothY,
-          0,
-          pointer.smoothX,
-          pointer.smoothY,
-          innerR
-        );
-        innerGrad.addColorStop(0, rgba(IVORY_RGB, 0.048 * pointer.presence));
-        innerGrad.addColorStop(0.55, rgba(CHAMPAGNE_RGB, 0.016 * pointer.presence));
-        innerGrad.addColorStop(1, rgba(IVORY_RGB, 0));
-        ctx.fillStyle = innerGrad;
-        ctx.beginPath();
-        ctx.arc(pointer.smoothX, pointer.smoothY, innerR, 0, Math.PI * 2);
-        ctx.fill();
+        if (outerPoolPrimarySprite) {
+          ctx.globalAlpha = 0.068 * pointer.presence;
+          ctx.drawImage(
+            outerPoolPrimarySprite,
+            pointer.smoothX - outerR,
+            pointer.smoothY - outerR,
+            outerR * 2,
+            outerR * 2
+          );
+        }
+        if (outerPoolSecondarySprite) {
+          const secR = 196;
+          ctx.globalAlpha = 0.032 * pointer.presence;
+          ctx.drawImage(
+            outerPoolSecondarySprite,
+            pointer.smoothX - secR,
+            pointer.smoothY - secR,
+            secR * 2,
+            secR * 2
+          );
+        }
+        if (innerPoolSprite) {
+          const innerR = 114;
+          ctx.globalAlpha = 0.048 * pointer.presence;
+          ctx.drawImage(
+            innerPoolSprite,
+            pointer.smoothX - innerR,
+            pointer.smoothY - innerR,
+            innerR * 2,
+            innerR * 2
+          );
+        }
         ctx.restore();
       }
 
-      // 2. 方案 A 核心：空气微尘无声让路 × 柔焦散景微亮（彻底告别直线连线）
+      // 2. 缓慢风干中的湿光厚涂油画笔触（长按与单击留痕，优雅消散于暗房亚麻底）
+      if (wetDabs.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let i = wetDabs.length - 1; i >= 0; i -= 1) {
+          const dab = wetDabs[i];
+          dab.age += dtSec;
+          if (dab.age >= dab.life) {
+            wetDabs.splice(i, 1);
+            continue;
+          }
+          const p = dab.age / dab.life;
+          const fadeIn = Math.min(1, p / 0.08);
+          const dryFade = Math.pow(1 - p, 1.35);
+          const alpha = dab.maxAlpha * fadeIn * dryFade;
+          if (alpha <= 0.004) continue;
+
+          const sprite =
+            dab.tone === 'primary'
+              ? primaryStroke
+              : dab.tone === 'secondary'
+                ? secondaryStroke
+                : champagneStroke;
+          if (!sprite) continue;
+
+          const scaleGrow = 0.94 + Math.min(0.14, p * 0.22);
+          ctx.save();
+          ctx.translate(dab.x, dab.y);
+          ctx.rotate(dab.angle);
+          ctx.globalAlpha = Math.min(0.68, alpha);
+          ctx.drawImage(
+            sprite,
+            (-dab.width * scaleGrow) * 0.5,
+            (-dab.height * scaleGrow) * 0.5,
+            dab.width * scaleGrow,
+            dab.height * scaleGrow
+          );
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // 3. 空气微尘无声让路 × 柔焦散景微亮
       let excessMotion = 0;
       let maxGlow = 0;
 
@@ -571,10 +745,10 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
           if (dist > 16 && dist < 255) {
             const nx = dx / dist;
             const ny = dy / dist;
-            const pull = (1 - dist / 255) * 172;
-            m.vx += (nx * pull - ny * pull * 0.62) * dtSec;
-            m.vy += (ny * pull + nx * pull * 0.62) * dtSec;
-            targetGlow = (1 - dist / 255) * 0.92;
+            const pull = (1 - dist / 255) * 166;
+            m.vx += (nx * pull - ny * pull * 0.58) * dtSec;
+            m.vy += (ny * pull + nx * pull * 0.58) * dtSec;
+            targetGlow = (1 - dist / 255) * 0.9;
           }
         } else if (pointer.presence > 0.01) {
           const dx = m.x - pointer.smoothX;
@@ -585,7 +759,6 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
             const prox = 1 - dist / wakeRadius;
             targetGlow = Math.pow(prox, 1.2) * pointer.presence;
 
-            // 指尖轻拂微尘：近处柔和侧滑让路 + 顺气流轻微荡漾，如水面上静静退让的花粉
             if (dist < 108) {
               const nx = dx / dist;
               const ny = dy / dist;
@@ -614,10 +787,10 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
           const bokehR = m.radius * (3.2 + m.glow * 3.6);
           const sprite =
             m.tone === 'warm'
-              ? champagneSprite
+              ? champagneBokeh
               : m.tone === 'primary'
-                ? primarySprite
-                : secondarySprite;
+                ? primaryBokeh
+                : secondaryBokeh;
           if (sprite) {
             ctx.globalAlpha = Math.min(1, 0.16 + m.glow * 0.46);
             ctx.drawImage(sprite, m.x - bokehR, m.y - bokehR, bokehR * 2, bokehR * 2);
@@ -626,7 +799,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       }
       ctx.globalAlpha = 1;
 
-      // 3. 点击与长按绽放的柔焦水光散景粒子
+      // 4. 点击与落笔绽放的柔焦散景微尘
       for (let i = bokehMotes.length - 1; i >= 0; i -= 1) {
         const b = bokehMotes[i];
         b.age += dtSec;
@@ -644,7 +817,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         const alpha = b.alpha * env;
         if (alpha <= 0.004) continue;
         const r = b.radius * (2.6 + p * 2.2);
-        const sprite = b.color === CHAMPAGNE_RGB ? champagneSprite : primarySprite;
+        const sprite = b.color === CHAMPAGNE_RGB ? champagneBokeh : primaryBokeh;
         if (sprite) {
           ctx.globalAlpha = Math.min(1, alpha);
           ctx.drawImage(sprite, b.x - r, b.y - r, r * 2, r * 2);
@@ -652,12 +825,12 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       }
       ctx.globalAlpha = 1;
 
-      // 4. 温润水彩散焦光波涟漪 & 5 连击柔焦显影光潮（零硬边实线环）
-      for (let i = ripples.length - 1; i >= 0; i -= 1) {
-        const rp = ripples[i];
+      // 5. 温润油画罩染光波 & 5 连击显影光潮
+      for (let i = waves.length - 1; i >= 0; i -= 1) {
+        const rp = waves[i];
         rp.age += dtSec;
         if (rp.age >= rp.life) {
-          ripples.splice(i, 1);
+          waves.splice(i, 1);
           continue;
         }
         const p = rp.age / rp.life;
@@ -692,58 +865,54 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         ctx.restore();
       }
 
-      // 5. 长按暗房慢门曝光对焦环（克制柔化）
+      // 6. 长按暗房湿光厚涂笔触蓄色（替代旧版 f/1.4 相机镜头环）
       if (hold.active) {
         const elapsedSec = Math.max(0.4, (nowMs - hold.activeStartMs + HOLD_THRESHOLD_MS) / 1000);
-        const expand = Math.min(1, (nowMs - hold.activeStartMs) / 900);
-        const outerR = 36 + expand * 20;
-        const innerR = 22 + expand * 10;
+        const expand = Math.min(1, (nowMs - hold.activeStartMs) / 950);
+        const haloR = 48 + expand * 36;
+        const dabW = 92 + expand * 66;
+        const dabH = 52 + expand * 34;
 
         ctx.save();
-        const holdGlow = ctx.createRadialGradient(hold.x, hold.y, 2, hold.x, hold.y, outerR * 1.9);
-        holdGlow.addColorStop(0, rgba(CHAMPAGNE_RGB, 0.14));
-        holdGlow.addColorStop(0.5, rgba(pal.primary, 0.08));
+        ctx.globalCompositeOperation = 'screen';
+        const holdGlow = ctx.createRadialGradient(hold.x, hold.y, 4, hold.x, hold.y, haloR * 1.55);
+        holdGlow.addColorStop(0, rgba(pal.primary, 0.22));
+        holdGlow.addColorStop(0.52, rgba(pal.secondary, 0.11));
         holdGlow.addColorStop(1, rgba(pal.primary, 0));
         ctx.fillStyle = holdGlow;
         ctx.beginPath();
-        ctx.arc(hold.x, hold.y, outerR * 1.9, 0, Math.PI * 2);
+        ctx.arc(hold.x, hold.y, haloR * 1.55, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.save();
-        ctx.translate(hold.x, hold.y);
-        ctx.rotate(tickPhase * 0.5);
-        ctx.setLineDash([2, 8]);
-        ctx.strokeStyle = rgba(CHAMPAGNE_RGB, 0.46);
-        ctx.lineWidth = 0.85;
-        ctx.beginPath();
-        ctx.arc(0, 0, outerR, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.save();
-        ctx.translate(hold.x, hold.y);
-        ctx.rotate(-tickPhase * 0.32);
-        ctx.strokeStyle = rgba(IVORY_RGB, 0.34);
-        ctx.lineWidth = 0.75;
-        for (let t = 0; t < 12; t += 1) {
-          const a = (t / 12) * Math.PI * 2;
-          const r0 = innerR - (t % 3 === 0 ? 3.5 : 1.8);
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
-          ctx.lineTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
-          ctx.stroke();
+        if (primaryStroke) {
+          ctx.save();
+          ctx.translate(hold.x, hold.y);
+          ctx.rotate(hold.angle + Math.sin(tickPhase * 1.6) * 0.04);
+          ctx.globalAlpha = 0.36 + expand * 0.22;
+          ctx.drawImage(primaryStroke, -dabW * 0.5, -dabH * 0.5, dabW, dabH);
+          ctx.restore();
+        }
+        if (secondaryStroke) {
+          ctx.save();
+          ctx.translate(hold.x + 10, hold.y + 7);
+          ctx.rotate(hold.angle + 0.18);
+          ctx.globalAlpha = 0.2 + expand * 0.16;
+          ctx.drawImage(secondaryStroke, -dabW * 0.38, -dabH * 0.38, dabW * 0.76, dabH * 0.76);
+          ctx.restore();
         }
         ctx.restore();
 
-        const readoutX = Math.min(width - 118, hold.x + outerR + 10);
+        // 极轻颜料色号与浸色时长读数
+        const readoutX = Math.min(width - 134, hold.x + haloR * 0.8 + 10);
         const readoutY = Math.max(24, hold.y + 4);
+        ctx.save();
         ctx.font = '500 10px "Noto Sans SC", system-ui, sans-serif';
-        ctx.fillStyle = rgba(CHAMPAGNE_RGB, 0.78);
-        ctx.fillText(`f/1.4 · ${elapsedSec.toFixed(1)}s`, readoutX, readoutY);
+        ctx.fillStyle = rgba(CHAMPAGNE_RGB, 0.82);
+        ctx.fillText(`${rgbToHex(pal.primary)} · ${elapsedSec.toFixed(1)}s`, readoutX, readoutY);
         ctx.restore();
       }
 
-      // 6. 松手短暂闪灭的 EXP LOCKED 微标
+      // 7. 松手短暂闪灭的 OIL DAB 颜料落笔微标
       for (let i = badges.length - 1; i >= 0; i -= 1) {
         const b = badges[i];
         b.age += dtSec;
@@ -753,11 +922,11 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
         }
         const p = b.age / b.life;
         const alpha = Math.sin(Math.min(1, p / 0.16) * Math.PI * 0.5) * Math.pow(1 - p, 1.45);
-        const bx = Math.min(width - 132, Math.max(16, b.x + 14));
+        const bx = Math.min(width - 156, Math.max(16, b.x + 14));
         const by = Math.max(28, b.y - 12 - p * 12);
         ctx.save();
         ctx.font = '500 10px "Noto Sans SC", system-ui, sans-serif';
-        ctx.fillStyle = rgba(IVORY_RGB, alpha * 0.76);
+        ctx.fillStyle = rgba(IVORY_RGB, alpha * 0.78);
         ctx.fillText(b.label, bx, by);
         ctx.restore();
       }
@@ -765,7 +934,8 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       const stillActive =
         pointer.presence > 0.004 ||
         hold.active ||
-        ripples.length > 0 ||
+        waves.length > 0 ||
+        wetDabs.length > 0 ||
         bokehMotes.length > 0 ||
         badges.length > 0 ||
         maxGlow > 0.015 ||
@@ -824,7 +994,7 @@ export const CinemaPointerPlayground = memo(function CinemaPointerPlayground({
       aria-hidden="true"
       data-testid="cinema-pointer-canvas"
       data-playground-state={reduced ? 'reduced' : 'idle'}
-      data-playground-style="soft-bokeh"
+      data-playground-style="impasto-oil"
       data-hold-active="false"
       data-ripple-count="0"
       className="pointer-events-none fixed inset-0 z-[15] h-full w-full select-none"

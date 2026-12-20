@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,7 @@ function parseArgs(argv) {
     sloganGap: 0.8,
     sloganGapSet: false,
     noSlogans: false,
-    bgmVol: 0.22,
+    bgmVol: 0.17,
     bitrate: '128k',
     dryRun: false,
   };
@@ -155,19 +156,48 @@ export function probeAudioDurationSec(filePath, ffmpegPath = resolveFfmpeg()) {
 }
 
 /**
- * Build FFmpeg filter chain segments that loop BGM smoothly via triangular acrossfade.
+ * Count how many independent BGM copies are needed to cover totalDurationSec with crossfade.
  */
-export function buildBgmLoopFilter({ inputIndex, bgmDurationSec, totalDurationSec, crossfadeSec = 3.0 }) {
-  const norm = `[${inputIndex}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[bgm_norm]`;
+export function countBgmLoopCopies({ bgmDurationSec, totalDurationSec, crossfadeSec = 3.0 }) {
   if (!bgmDurationSec || bgmDurationSec <= 0 || bgmDurationSec >= totalDurationSec) {
-    return [norm, `[bgm_norm]atrim=0:${totalDurationSec.toFixed(3)},asetpts=PTS-STARTPTS[bgm_loop]`];
+    return 1;
+  }
+  const cf = Math.min(crossfadeSec, Math.max(0.5, bgmDurationSec * 0.25));
+  const stride = Math.max(0.5, bgmDurationSec - cf);
+  return Math.max(2, Math.ceil((totalDurationSec - bgmDurationSec) / stride) + 1);
+}
+
+/**
+ * Build FFmpeg filter chain segments that loop BGM smoothly via triangular acrossfade.
+ * Uses independent input streams (one `-i bgm` per copy) because feeding `asplit` from a
+ * single input directly into chained `acrossfade` truncates FFmpeg output after one cycle.
+ */
+export function buildBgmLoopFilter({ inputIndex, inputIndices, bgmDurationSec, totalDurationSec, crossfadeSec = 3.0 }) {
+  const indices =
+    Array.isArray(inputIndices) && inputIndices.length > 0
+      ? inputIndices
+      : typeof inputIndex === 'number'
+        ? [inputIndex]
+        : [];
+  const n = countBgmLoopCopies({ bgmDurationSec, totalDurationSec, crossfadeSec });
+  if (n === 1) {
+    const idx = indices[0];
+    return [
+      `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[bgm_norm]`,
+      `[bgm_norm]atrim=0:${totalDurationSec.toFixed(3)},asetpts=PTS-STARTPTS[bgm_loop]`,
+    ];
+  }
+  if (indices.length < n) {
+    throw new Error(`buildBgmLoopFilter 需要 ${n} 个独立 BGM 输入索引，实际仅有 ${indices.length} 个。`);
   }
 
   const cf = Math.min(crossfadeSec, Math.max(0.5, bgmDurationSec * 0.25));
-  const stride = Math.max(0.5, bgmDurationSec - cf);
-  const n = Math.max(2, Math.ceil((totalDurationSec - bgmDurationSec) / stride) + 1);
-  const splitOuts = Array.from({ length: n }, (_, i) => `[b${i}]`).join('');
-  const parts = [norm, `[bgm_norm]asplit=${n}${splitOuts}`];
+  const parts = [];
+  for (let i = 0; i < n; i += 1) {
+    parts.push(
+      `[${indices[i]}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[b${i}]`
+    );
+  }
 
   let prevLabel = 'b0';
   for (let i = 1; i < n; i += 1) {
@@ -220,15 +250,27 @@ export function buildFfmpegArgs({
   }
 
   let bgmIdx = -1;
+  const bgmIndices = [];
   const useCrossfadeLoop = Boolean(bgmPath && bgmDurationSec && bgmDurationSec > 0);
   if (bgmPath) {
     if (useCrossfadeLoop) {
-      inputs.push('-i', bgmPath);
+      const bgmCopies = countBgmLoopCopies({
+        bgmDurationSec,
+        totalDurationSec,
+        crossfadeSec: bgmCrossfadeSec,
+      });
+      for (let i = 0; i < bgmCopies; i += 1) {
+        inputs.push('-i', bgmPath);
+        bgmIndices.push(nextIdx);
+        nextIdx += 1;
+      }
+      bgmIdx = bgmIndices[0];
     } else {
       inputs.push('-stream_loop', '-1', '-i', bgmPath);
+      bgmIdx = nextIdx;
+      bgmIndices.push(nextIdx);
+      nextIdx += 1;
     }
-    bgmIdx = nextIdx;
-    nextIdx += 1;
   }
 
   const filterParts = [];
@@ -291,7 +333,7 @@ export function buildFfmpegArgs({
     if (useCrossfadeLoop) {
       filterParts.push(
         ...buildBgmLoopFilter({
-          inputIndex: bgmIdx,
+          inputIndices: bgmIndices,
           bgmDurationSec,
           totalDurationSec,
           crossfadeSec: bgmCrossfadeSec,
@@ -310,7 +352,7 @@ export function buildFfmpegArgs({
       );
     }
     filterParts.push(
-      `[bgm_shaped][voice_sc]sidechaincompress=threshold=0.025:ratio=6:attack=40:release=450:makeup=1[bgm_ducked]`
+      `[bgm_shaped][voice_sc]sidechaincompress=threshold=0.035:ratio=2.2:knee=6:attack=200:release=3500:detection=rms:makeup=1[bgm_ducked]`
     );
     filterParts.push(`[voice_mix][bgm_ducked]amix=inputs=2:duration=first:normalize=0[mixed]`);
     filterParts.push(`[mixed]alimiter=limit=0.95[outa]`);
@@ -499,7 +541,31 @@ function main() {
     writeJson(episodeJsonPath, ep);
   }
 
-  console.log(`单集打包完成，下一步：node SourceCode/pipeline/sync-site.mjs`);
+  let needsLyricTimeline = false;
+  if (fs.existsSync(distThemeSongPath)) {
+    const timelinePath = path.join(assetsDir, 'theme-song-timeline.json');
+    if (!fs.existsSync(timelinePath)) {
+      needsLyricTimeline = true;
+    } else {
+      try {
+        const tl = readJson(timelinePath);
+        const actualHash = createHash('sha256').update(fs.readFileSync(distThemeSongPath)).digest('hex');
+        if (tl?.audioSha256 !== actualHash) needsLyricTimeline = true;
+      } catch {
+        needsLyricTimeline = true;
+      }
+    }
+  }
+
+  if (needsLyricTimeline) {
+    console.log(
+      `单集打包完成；检测到配套音乐尚未对齐（或录音已更新），请先执行：\n` +
+        `  node SourceCode/pipeline/align-theme-song.mjs --slug ${args.slug}\n` +
+        `再同步站点：node SourceCode/pipeline/sync-site.mjs`
+    );
+  } else {
+    console.log(`单集打包完成，下一步：node SourceCode/pipeline/sync-site.mjs`);
+  }
 }
 
 const isMainModule =

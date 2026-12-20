@@ -150,6 +150,9 @@ def main():
     out_path = sys.argv[2]
     max_size = int(sys.argv[3])
     quality = int(sys.argv[4])
+    hd_out_path = sys.argv[5] if len(sys.argv) > 5 else ""
+    hd_max_size = int(sys.argv[6]) if len(sys.argv) > 6 else 0
+    hd_quality = int(sys.argv[7]) if len(sys.argv) > 7 else quality
 
     with Image.open(src_path) as img:
         palette = compute_palette(img)
@@ -157,11 +160,19 @@ def main():
         if "A" in img.getbands():
             alpha_extrema = img.getchannel("A").getextrema()
             has_alpha = alpha_extrema[0] < 255
-        thumb = img.convert("RGBA" if has_alpha else "RGB")
+        base = img.convert("RGBA" if has_alpha else "RGB")
+        thumb = base.copy()
         thumb.thumbnail((max_size, max_size), Image.LANCZOS)
         thumb.save(out_path, format="WEBP", quality=quality, method=6)
 
-    print(json.dumps({"coverPalette": palette}))
+        hd_created = False
+        if hd_out_path and hd_max_size > max_size and max(base.width, base.height) > max_size:
+            hd = base.copy()
+            hd.thumbnail((hd_max_size, hd_max_size), Image.LANCZOS)
+            hd.save(hd_out_path, format="WEBP", quality=hd_quality, method=6)
+            hd_created = True
+
+    print(json.dumps({"coverPalette": palette, "hdCreated": hd_created}))
 
 
 if __name__ == "__main__":
@@ -169,7 +180,8 @@ if __name__ == "__main__":
 `;
 
 /**
- * Resize a raster episode cover image to <=768px WebP and precompute its cover palette.
+ * Resize a raster episode cover image to <=768px WebP, optionally emit a <=1024px HD
+ * lightbox WebP when source resolution exceeds maxSize, and precompute coverPalette.
  * Returns null gracefully for vector formats, invalid/mock files, or missing Pillow.
  */
 export function optimizeCoverImage(srcCoverPath, destDir, options = {}) {
@@ -177,6 +189,9 @@ export function optimizeCoverImage(srcCoverPath, destDir, options = {}) {
     maxSize = 768,
     quality = 86,
     outputName = 'cover.webp',
+    hdMaxSize = 1024,
+    hdQuality = 84,
+    hdOutputName = 'cover-hd.webp',
   } = options;
 
   if (!srcCoverPath || !fs.existsSync(srcCoverPath)) return null;
@@ -184,24 +199,46 @@ export function optimizeCoverImage(srcCoverPath, destDir, options = {}) {
   if (!RASTER_EXTS.has(ext)) return null;
 
   const outWebpPath = path.join(destDir, outputName);
+  const outHdWebpPath = hdOutputName && hdMaxSize > maxSize ? path.join(destDir, hdOutputName) : '';
   try {
     fs.mkdirSync(destDir, { recursive: true });
     const stdout = execFileSync(
       'python',
-      ['-c', PYTHON_COVER_OPTIMIZE, srcCoverPath, outWebpPath, String(maxSize), String(quality)],
+      [
+        '-c',
+        PYTHON_COVER_OPTIMIZE,
+        srcCoverPath,
+        outWebpPath,
+        String(maxSize),
+        String(quality),
+        outHdWebpPath,
+        String(hdMaxSize || 0),
+        String(hdQuality),
+      ],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
     );
     const parsed = JSON.parse(stdout.trim());
     if (!fs.existsSync(outWebpPath) || fs.statSync(outWebpPath).size === 0) {
       fs.rmSync(outWebpPath, { force: true });
+      if (outHdWebpPath) fs.rmSync(outHdWebpPath, { force: true });
       return null;
+    }
+    const hasHd =
+      Boolean(parsed.hdCreated) &&
+      Boolean(outHdWebpPath) &&
+      fs.existsSync(outHdWebpPath) &&
+      fs.statSync(outHdWebpPath).size > 0;
+    if (!hasHd && outHdWebpPath) {
+      fs.rmSync(outHdWebpPath, { force: true });
     }
     return {
       coverFile: outputName,
+      coverHdFile: hasHd ? hdOutputName : null,
       coverPalette: parsed.coverPalette,
     };
   } catch {
     fs.rmSync(outWebpPath, { force: true });
+    if (outHdWebpPath) fs.rmSync(outHdWebpPath, { force: true });
     return null;
   }
 }

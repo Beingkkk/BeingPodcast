@@ -11,8 +11,16 @@
   "audioFile": "theme-song.mp3",
   "coverFile": null,
   "pickedAt": "2026-12-11T01:23:40.874Z",
-  "exportedAt": "2026-12-11T01:23:40.874Z",
-  "exportSource": "wasapi-loopback",
+  "exportedAt": "2026-12-20T09:55:00.000Z",
+  "exportSource": "wasapi-loopback+being-spoken-outro-echo",
   "captureMethod": "wasapi-loopback",
-  "capturedAt": "2026-12-11T01:23:41.186Z"
+  "capturedAt": "2026-12-11T01:23:41.186Z",
+  "spokenEcho": {
+    "mode": "outro-overlay",
+    "source": "tts/S05.wav (10.74s--15.65s)",
+    "text": "至于后面会碰出什么火花，不设限，边走边看就好。",
+    "insertSec": 209.5,
+    "duckDb": -2.5,
+    "reverbWet": 0.14
+  }
 }

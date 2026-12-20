@@ -1,7 +1,11 @@
 import { useReducedMotion } from 'motion/react';
 import { memo, useEffect, useRef } from 'react';
 import { usePlayer } from '../context/PlayerContext';
-import { createBokehDotSprite, createRadialGlowSprite } from '../lib/blurBackdrop';
+import {
+  createBokehDotSprite,
+  createImpastoStrokeSprite,
+  createRadialGlowSprite,
+} from '../lib/blurBackdrop';
 import {
   buildFallbackEdgeColors,
   DEFAULT_STUDY_PALETTE,
@@ -51,13 +55,14 @@ interface LightMote {
   kind: 'gold' | 'warm' | 'primary';
 }
 
-interface PigmentWisp {
+interface ImpastoDab {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  startR: number;
-  endR: number;
+  angle: number;
+  baseW: number;
+  baseH: number;
   age: number;
   life: number;
   alpha: number;
@@ -82,38 +87,9 @@ function rgba(c: RgbTuple, a: number): string {
 }
 
 /**
- * 按画框周长参数 t ∈ [0, 1)（顺时针：顶→右→底→左）返回平滑插值后的边缘真色与锚点几何。
- */
-function samplePerimeterPigment(
-  edges: CoverEdgeColors,
-  tNormalized: number
-): RgbTuple {
-  const ring: RgbTuple[] = [
-    edges.top[0],
-    edges.top[1],
-    edges.top[2],
-    edges.right[0],
-    edges.right[1],
-    edges.right[2],
-    edges.bottom[2],
-    edges.bottom[1],
-    edges.bottom[0],
-    edges.left[2],
-    edges.left[1],
-    edges.left[0],
-  ];
-  const n = ring.length;
-  const wrapped = ((tNormalized % 1) + 1) % 1;
-  const pos = wrapped * n;
-  const i0 = Math.floor(pos) % n;
-  const i1 = (i0 + 1) % n;
-  return mixRgb(ring[i0], ring[i1], pos - Math.floor(pos));
-}
-
-/**
  * 暗房双主角声画舞台画布：
  * - 音乐态（music）：黑胶碟片的「光与星尘」-- 柔焦椭圆光束、重拍香槟涟漪与切线微光金尘；
- * - 朗读态（narration）：手绘水彩画作的「水与颜料」-- 12 锚点四边真色水彩漫洇、湿边水痕潮汐与有机水雾（零金光、零亮框）；
+ * - 朗读态（narration）：印象派厚涂油画的「笔触与呼吸」-- 12 锚点四边真色厚涂短笔触群、微光颜料脊线与语流点彩逸散（零金光、零亮框）；
  * - 60fps 仅更新 Canvas 与 CSS 变量，绝不触发 React 重渲染；边缘柔焦渐隐防裁切；暂停平滑收拢停转。
  */
 export const RhythmLightStage = memo(function RhythmLightStage({
@@ -162,7 +138,8 @@ export const RhythmLightStage = memo(function RhythmLightStage({
 
     let width = 0;
     let height = 0;
-    let dpr = getTargetCanvasDpr(1.25, 2);
+    // 柔焦光弧与厚涂油画笔触在移动 1x / 桌面 1.5x 下肉眼无损且大幅减轻高分屏 GPU 填充负担
+    let dpr = getTargetCanvasDpr(1, 1.5);
     let compactMode = isCompactViewportOrTouch();
     let featherMaskGrad: CanvasGradient | null = null;
     let featherScaleY = 1;
@@ -258,7 +235,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         return;
       }
       const nextCompact = isCompactViewportOrTouch();
-      const nextDpr = getTargetCanvasDpr(1.25, 2);
+      const nextDpr = getTargetCanvasDpr(1, 1.5);
       const sizeChanged =
         Math.abs(rect.width - width) > 0.5 ||
         Math.abs(rect.height - height) > 0.5 ||
@@ -281,13 +258,14 @@ export const RhythmLightStage = memo(function RhythmLightStage({
     ro?.observe(canvas);
     window.addEventListener('resize', resize, { passive: true });
 
-    // 预烘焙光斑与水彩漫洇离屏图章缓存（仅当 palette / edgeColors 变化时重建，消除帧内 createRadialGradient 风暴）
+    // 预烘焙柔焦微光尘、主光海与厚涂笔触离屏图章缓存（仅当 palette / edgeColors 变化时重建，零每帧渐变分配）
     let cachedMusicPalKey = '';
-    let goldRaySprite: HTMLCanvasElement | null = null;
-    let warmRaySprite: HTMLCanvasElement | null = null;
     let goldMoteSprite: HTMLCanvasElement | null = null;
     let warmMoteSprite: HTMLCanvasElement | null = null;
     let primaryMoteSprite: HTMLCanvasElement | null = null;
+    let musicWashPrimarySprite: HTMLCanvasElement | null = null;
+    let musicWashSecondarySprite: HTMLCanvasElement | null = null;
+    let musicRimSprite: HTMLCanvasElement | null = null;
 
     const ensureMusicSprites = (pal: CoverPalette) => {
       const key = `${pal.primary.join(',')}|${pal.secondary.join(',')}`;
@@ -295,23 +273,33 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       cachedMusicPalKey = key;
       const primaryWarm = mixRgb(pal.primary, CHAMPAGNE_RGB, 0.34);
       const brightGold = mixRgb(CHAMPAGNE_RGB, IVORY_RGB, 0.44);
-      goldRaySprite = createRadialGlowSprite(brightGold, 64, [
-        [0, 1],
-        [0.45, 0.48],
-        [1, 0],
-      ]);
-      warmRaySprite = createRadialGlowSprite(primaryWarm, 64, [
-        [0, 1],
-        [0.45, 0.48],
-        [1, 0],
-      ]);
       goldMoteSprite = createBokehDotSprite(brightGold, IVORY_RGB, 40);
       warmMoteSprite = createBokehDotSprite(primaryWarm, IVORY_RGB, 40);
       primaryMoteSprite = createBokehDotSprite(pal.primary, IVORY_RGB, 40);
+      musicWashPrimarySprite = createRadialGlowSprite(primaryWarm, 128, [
+        [0, 1],
+        [0.42, 0.52],
+        [0.74, 0.18],
+        [1, 0],
+      ]);
+      musicWashSecondarySprite = createRadialGlowSprite(pal.secondary, 96, [
+        [0, 0.72],
+        [0.56, 0.28],
+        [1, 0],
+      ]);
+      musicRimSprite = createRadialGlowSprite(brightGold, 128, [
+        [0, 0],
+        [0.68, 0],
+        [0.82, 0.92],
+        [0.92, 0.42],
+        [1, 0],
+      ]);
     };
 
     let cachedEdgeKey = '';
     let pigmentSprites: Array<HTMLCanvasElement | null> = [];
+    let broadStrokeSprites: Array<HTMLCanvasElement | null> = [];
+    let dabStrokeSprites: Array<HTMLCanvasElement | null> = [];
     const ensurePigmentSprites = (edges: CoverEdgeColors) => {
       const ring: RgbTuple[] = [
         edges.top[0],
@@ -333,16 +321,32 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       pigmentSprites = ring.map((col) =>
         createRadialGlowSprite(col, 64, [
           [0, 1],
-          [0.5, 0.46],
-          [0.82, 0.14],
+          [0.52, 0.42],
+          [0.84, 0.1],
           [1, 0],
         ])
+      );
+      broadStrokeSprites = ring.map((col, idx) =>
+        createImpastoStrokeSprite(col, {
+          width: 120,
+          height: 74,
+          seed: 3109 + idx * 197,
+          variant: 'broad',
+        })
+      );
+      dabStrokeSprites = ring.map((col, idx) =>
+        createImpastoStrokeSprite(col, {
+          width: 96,
+          height: 58,
+          seed: 7321 + idx * 251,
+          variant: 'dab',
+        })
       );
     };
 
     const ripples: BeatRipple[] = [];
     const motes: LightMote[] = [];
-    const wisps: PigmentWisp[] = [];
+    const dabs: ImpastoDab[] = [];
 
     let rafId = 0;
     let lastNowMs = 0;
@@ -351,7 +355,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
     let musicBlend = mode === 'music' && active ? 1 : 0;
     let narrationBlend = mode === 'narration' && active ? 1 : 0;
     let lastMoteEmitMs = 0;
-    let lastWispEmitMs = 0;
+    let lastDabEmitMs = 0;
     let seed = 1337;
 
     const nextRand = () => {
@@ -380,7 +384,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       ctx.restore();
     };
 
-    // 生成 12 个贴合画作上／右／下／左四边的真实颜料锚点
+    // 生成 12 个贴合画作上／右／下／左四边的真实颜料锚点（含切向方向供厚涂笔触斜扫排列）
     const buildEdgeAnchors = (
       cover: { x: number; y: number; w: number; h: number },
       edges: CoverEdgeColors
@@ -391,6 +395,9 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         y: number;
         nx: number;
         ny: number;
+        tx: number;
+        ty: number;
+        baseAngle: number;
         color: RgbTuple;
         phaseOff: number;
       }> = [];
@@ -400,8 +407,11 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         anchors.push({
           x: cover.x + cover.w * f,
           y: cover.y,
-          nx: (f - 0.5) * 0.25,
+          nx: (f - 0.5) * 0.22,
           ny: -1,
+          tx: 1,
+          ty: 0,
+          baseAngle: (i % 2 === 0 ? -0.26 : 0.22) + (f - 0.5) * 0.16,
           color: edges.top[i],
           phaseOff: i * 1.15,
         });
@@ -412,7 +422,10 @@ export const RhythmLightStage = memo(function RhythmLightStage({
           x: cover.x + cover.w,
           y: cover.y + cover.h * f,
           nx: 1,
-          ny: (f - 0.5) * 0.25,
+          ny: (f - 0.5) * 0.22,
+          tx: 0,
+          ty: 1,
+          baseAngle: Math.PI * 0.5 + (i % 2 === 0 ? -0.28 : 0.24) + (f - 0.5) * 0.16,
           color: edges.right[i],
           phaseOff: 3.4 + i * 1.12,
         });
@@ -422,8 +435,11 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         anchors.push({
           x: cover.x + cover.w * f,
           y: cover.y + cover.h,
-          nx: (f - 0.5) * 0.25,
+          nx: (f - 0.5) * 0.22,
           ny: 1,
+          tx: 1,
+          ty: 0,
+          baseAngle: (i % 2 === 0 ? 0.24 : -0.25) - (f - 0.5) * 0.16,
           color: edges.bottom[i],
           phaseOff: 6.7 + i * 1.18,
         });
@@ -434,7 +450,10 @@ export const RhythmLightStage = memo(function RhythmLightStage({
           x: cover.x,
           y: cover.y + cover.h * f,
           nx: -1,
-          ny: (f - 0.5) * 0.25,
+          ny: (f - 0.5) * 0.22,
+          tx: 0,
+          ty: 1,
+          baseAngle: Math.PI * 0.5 + (i % 2 === 0 ? 0.25 : -0.26) - (f - 0.5) * 0.16,
           color: edges.left[i],
           phaseOff: 10.1 + i * 1.09,
         });
@@ -473,23 +492,39 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         ctx.restore();
         setCssVars(0.35, 0.22, 0, 0);
       } else {
-        // 朗读无障碍静态单帧：柔和四边真实水彩漫洇底晕，零金光
+        // 朗读无障碍静态单帧：贴边油彩底晕 + 连绵紧咬画框的静态厚涂短笔触，零黑缝、零金光
         const anchors = buildEdgeAnchors(cover, edges);
+        ensurePigmentSprites(edges);
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
-        for (const anc of anchors) {
-          const bx = anc.x + anc.nx * cover.w * 0.08;
-          const by = anc.y + anc.ny * cover.h * 0.08;
-          const r = cover.w * 0.34;
-          const g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
-          g.addColorStop(0, rgba(anc.color, 0.24));
-          g.addColorStop(0.55, rgba(anc.color, 0.09));
-          g.addColorStop(1, rgba(anc.color, 0));
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(bx, by, r, 0, Math.PI * 2);
-          ctx.fill();
+        for (let i = 0; i < anchors.length; i += 1) {
+          const anc = anchors[i];
+          const wash = pigmentSprites[i];
+          if (wash) {
+            const bx = anc.x + anc.nx * cover.w * 0.03;
+            const by = anc.y + anc.ny * cover.h * 0.03;
+            const r = cover.w * 0.3;
+            ctx.globalAlpha = 0.2;
+            ctx.drawImage(wash, bx - r, by - r, r * 2, r * 2);
+          }
+          const stroke = broadStrokeSprites[i];
+          if (stroke) {
+            for (let s = 0; s < 2; s += 1) {
+              const offsetT = (s === 0 ? -0.1 : 0.1) * cover.w;
+              const sx = anc.x + anc.nx * cover.w * 0.018 + anc.tx * offsetT;
+              const sy = anc.y + anc.ny * cover.h * 0.018 + anc.ty * offsetT;
+              const sw = cover.w * (s === 0 ? 0.34 : 0.27);
+              const sh = cover.w * (s === 0 ? 0.21 : 0.17);
+              ctx.save();
+              ctx.translate(sx, sy);
+              ctx.rotate(anc.baseAngle + (s === 0 ? -0.14 : 0.22));
+              ctx.globalAlpha = s === 0 ? 0.42 : 0.32;
+              ctx.drawImage(stroke, -sw * 0.5, -sh * 0.5, sw, sh);
+              ctx.restore();
+            }
+          }
         }
+        ctx.globalAlpha = 1;
         ctx.restore();
         setCssVars(0, 0, 0, 0.32);
       }
@@ -519,140 +554,199 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
-      // 1. 宽幅柔焦主光海：从黑胶外露圆盘向周围暗房自然漫溢
+      // 1. 宽幅柔焦主光海：直接复用预烘焙离屏光斑图章（零每帧 createRadialGradient 与全画布 fillRect）
       const washR = vinyl.r * (1.72 + energy * 0.36 + beatPulse * 0.34);
       const washCx = vinyl.cx + vinyl.r * (0.24 + beatPulse * 0.08);
-      const washGrad = ctx.createRadialGradient(
-        washCx,
-        vinyl.cy,
-        vinyl.r * 0.22,
-        washCx,
-        vinyl.cy,
-        washR
-      );
-      washGrad.addColorStop(
-        0,
-        rgba(primaryWarm, (0.28 + mid * 0.22 + beatPulse * 0.26) * blend * intensityScale)
-      );
-      washGrad.addColorStop(
-        0.42,
-        rgba(pal.primary, (0.16 + bass * 0.18 + beatPulse * 0.16) * blend * intensityScale)
-      );
-      washGrad.addColorStop(
-        0.74,
-        rgba(pal.secondary, (0.07 + energy * 0.08) * blend * intensityScale)
-      );
-      washGrad.addColorStop(1, rgba(pal.secondary, 0));
-      ctx.fillStyle = washGrad;
-      ctx.fillRect(0, 0, width, height);
-
-      // 2. 纯柔焦椭圆光学洒光束（复用离屏柔光贴图，四面柔化零硬边）
-      const rayAngles = [-1.18, -0.78, -0.38, 0.0, 0.38, 0.78, 1.18];
-      for (let i = 0; i < rayAngles.length; i += 1) {
-        const drift = Math.sin(phase * (0.52 + (i % 3) * 0.16) + i * 1.65) * 0.12;
-        const angle = rayAngles[i] + drift;
-        const band = i % 3 === 0 ? bass : i % 3 === 1 ? mid : high;
-        const rayReach = vinyl.r * (0.68 + band * 0.42 + beatPulse * 0.42);
-        const rayHalfWidth = vinyl.r * (0.22 + (i % 2 === 0 ? 0.07 : 0.02) + mid * 0.06);
-        const anchorR = vinyl.r * 0.88;
-        const centerDist = anchorR + rayReach * 0.42;
-        const rx = Math.max(12, rayReach * 0.78);
-        const ry = Math.max(10, rayHalfWidth);
-
-        const rayAlpha = Math.min(1, (0.09 + band * 0.14 + beatPulse * 0.16) * blend * intensityScale);
-        const raySprite = i % 2 === 0 ? goldRaySprite : warmRaySprite;
-        if (!raySprite || rayAlpha <= 0.003) continue;
-
-        ctx.save();
-        ctx.translate(
-          vinyl.cx + Math.cos(angle) * centerDist,
-          vinyl.cy + Math.sin(angle) * centerDist
+      if (musicWashPrimarySprite) {
+        ctx.globalAlpha = Math.min(
+          1,
+          (0.28 + mid * 0.22 + beatPulse * 0.26) * blend * intensityScale
         );
-        ctx.rotate(angle);
-        ctx.globalAlpha = rayAlpha;
-        ctx.drawImage(raySprite, -rx, -ry, rx * 2, ry * 2);
-        ctx.restore();
+        ctx.drawImage(musicWashPrimarySprite, washCx - washR, vinyl.cy - washR, washR * 2, washR * 2);
+      }
+      if (musicWashSecondarySprite) {
+        const secR = washR * 1.06;
+        ctx.globalAlpha = Math.min(
+          1,
+          (0.11 + bass * 0.14 + energy * 0.09) * blend * intensityScale
+        );
+        ctx.drawImage(
+          musicWashSecondarySprite,
+          washCx - secR,
+          vinyl.cy - secR,
+          secR * 2,
+          secR * 2
+        );
       }
       ctx.globalAlpha = 1;
 
-      // 3. 外露黑胶香槟银缘的实时节拍光环
-      const rimGlowAlpha = (0.18 + bass * 0.2 + beatPulse * 0.38) * blend * intensityScale;
-      const rimOuter = vinyl.r * (1.22 + beatPulse * 0.16);
-      const rimGrad = ctx.createRadialGradient(
-        vinyl.cx,
-        vinyl.cy,
-        vinyl.r * 0.88,
-        vinyl.cx,
-        vinyl.cy,
-        rimOuter
-      );
-      rimGrad.addColorStop(0, rgba(brightGold, 0));
-      rimGrad.addColorStop(0.44, rgba(brightGold, rimGlowAlpha));
-      rimGrad.addColorStop(0.72, rgba(pal.primary, rimGlowAlpha * 0.48));
-      rimGrad.addColorStop(1, rgba(pal.primary, 0));
-      ctx.fillStyle = rimGrad;
-      ctx.beginPath();
-      ctx.arc(vinyl.cx, vinyl.cy, rimOuter, 0, Math.PI * 2);
-      ctx.fill();
+      // 2. 方向 A 核心：紧贴黑胶外缘曲率流转的 3 道无硬边「印象派冷暖融光弧」
+      // 彻底去除离散划痕线条，用三层柔和叠色宽弧演绎莫奈水面霞光般的温润流动
+      const luminousArcs: Array<{
+        rMul: number;
+        span: number;
+        centerAngle: number;
+        driftAmp: number;
+        speed: number;
+        band: number;
+        colorA: RgbTuple;
+        colorB: RgbTuple;
+        widthMul: number;
+        baseAlpha: number;
+      }> = [
+        {
+          rMul: 1.07 + bass * 0.045 + beatPulse * 0.03,
+          span: 1.48,
+          centerAngle: -0.22,
+          driftAmp: 0.24,
+          speed: 0.32,
+          band: bass * 0.65 + mid * 0.35,
+          colorA: primaryWarm,
+          colorB: brightGold,
+          widthMul: 0.24,
+          baseAlpha: 0.14,
+        },
+        {
+          rMul: 1.18 + mid * 0.055 + beatPulse * 0.025,
+          span: 1.32,
+          centerAngle: 0.34,
+          driftAmp: 0.28,
+          speed: -0.24,
+          band: mid * 0.7 + high * 0.3,
+          colorA: pal.secondary,
+          colorB: pal.primary,
+          widthMul: 0.22,
+          baseAlpha: 0.12,
+        },
+        {
+          rMul: 1.29 + high * 0.05 + energy * 0.03,
+          span: 1.06,
+          centerAngle: -0.06,
+          driftAmp: 0.32,
+          speed: 0.2,
+          band: high * 0.6 + energy * 0.4,
+          colorA: brightGold,
+          colorB: pal.secondary,
+          widthMul: 0.16,
+          baseAlpha: 0.095,
+        },
+      ];
 
-      // 4. 重拍触发扩散光学涟漪与切线微光金尘
+      ctx.lineCap = 'round';
+      for (let i = 0; i < luminousArcs.length; i += 1) {
+        const arc = luminousArcs[i];
+        const centerA = arc.centerAngle + Math.sin(phase * arc.speed + i * 2.1) * arc.driftAmp;
+        const startA = centerA - arc.span * 0.5;
+        const endA = centerA + arc.span * 0.5;
+        const arcR = vinyl.r * arc.rMul;
+        const x0 = vinyl.cx + Math.cos(startA) * arcR;
+        const y0 = vinyl.cy + Math.sin(startA) * arcR;
+        const x1 = vinyl.cx + Math.cos(endA) * arcR;
+        const y1 = vinyl.cy + Math.sin(endA) * arcR;
+        const peakAlpha = Math.min(
+          1,
+          (arc.baseAlpha + arc.band * 0.14 + beatPulse * 0.08) * blend * intensityScale
+        );
+        if (peakAlpha <= 0.004) continue;
+
+        // 叠画 2 层由宽至细的无硬边柔焦色光弧（保持同等柔和漫散并减少 33% 粗弧光栅化开销）
+        const bloomPasses: Array<[number, number]> = [
+          [arc.widthMul * 1.28, 0.44],
+          [arc.widthMul * 0.44, 0.78],
+        ];
+        for (const [wRatio, aMul] of bloomPasses) {
+          const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+          const a = peakAlpha * aMul;
+          grad.addColorStop(0, rgba(arc.colorA, 0));
+          grad.addColorStop(0.26, rgba(arc.colorA, a * 0.82));
+          grad.addColorStop(0.54, rgba(arc.colorB, a));
+          grad.addColorStop(0.8, rgba(arc.colorA, a * 0.72));
+          grad.addColorStop(1, rgba(arc.colorB, 0));
+
+          ctx.beginPath();
+          ctx.arc(vinyl.cx, vinyl.cy, arcR, startA, endA);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = Math.max(4, vinyl.r * wRatio);
+          ctx.stroke();
+        }
+      }
+
+      // 3. 外露黑胶香槟银缘的实时节拍光环（复用预烘焙光环图章）
+      const rimGlowAlpha = Math.min(
+        1,
+        (0.18 + bass * 0.2 + beatPulse * 0.38) * blend * intensityScale
+      );
+      const rimOuter = vinyl.r * (1.22 + beatPulse * 0.16);
+      if (musicRimSprite && rimGlowAlpha > 0.004) {
+        ctx.globalAlpha = rimGlowAlpha;
+        ctx.drawImage(
+          musicRimSprite,
+          vinyl.cx - rimOuter,
+          vinyl.cy - rimOuter,
+          rimOuter * 2,
+          rimOuter * 2
+        );
+        ctx.globalAlpha = 1;
+      }
+
+      // 4. 重拍触发克制扩散光学细涟漪与极少量柔焦微光尘（上限 <= 12 颗，纯净不杂乱）
       if (beatTrigger && blend > 0.4) {
-        if (ripples.length < 5) {
+        if (ripples.length < 3) {
           ripples.push({
             x: vinyl.cx,
             y: vinyl.cy,
-            startR: vinyl.r * 0.99,
-            maxR: vinyl.r * (1.58 + beatPulse * 0.26),
+            startR: vinyl.r * 1.0,
+            maxR: vinyl.r * (1.5 + beatPulse * 0.2),
             age: 0,
-            life: 0.96 + nextRand() * 0.22,
-            strength: 0.56 + beatPulse * 0.44,
+            life: 1.08 + nextRand() * 0.24,
+            strength: 0.44 + beatPulse * 0.34,
             warm: nextRand() > 0.35,
           });
         }
 
-        const emitCount = isCinema ? 3 : 4;
-        const maxMotes = compactMode ? 24 : 36;
+        const emitCount = isCinema ? 1 : 2;
+        const maxMotes = compactMode ? 8 : 12;
         for (let k = 0; k < emitCount && motes.length < maxMotes; k += 1) {
-          const a = -Math.PI * 0.56 + nextRand() * (Math.PI * 1.12);
-          const spawnR = vinyl.r * (0.99 + nextRand() * 0.04);
+          const a = -Math.PI * 0.48 + nextRand() * (Math.PI * 0.96);
+          const spawnR = vinyl.r * (1.02 + nextRand() * 0.06);
           const rx = Math.cos(a);
           const ry = Math.sin(a);
           const tx = -ry;
           const ty = rx;
-          const speed = 22 + nextRand() * 32 + beatPulse * 24;
+          const speed = 13 + nextRand() * 18 + beatPulse * 14;
           motes.push({
             x: vinyl.cx + rx * spawnR,
             y: vinyl.cy + ry * spawnR,
-            vx: rx * speed * 0.78 + tx * speed * 0.36,
-            vy: ry * speed * 0.78 + ty * speed * 0.36 - 4,
-            radius: 1.2 + nextRand() * 2.0,
+            vx: rx * speed * 0.65 + tx * speed * 0.4,
+            vy: ry * speed * 0.65 + ty * speed * 0.4 - 3,
+            radius: 1.2 + nextRand() * 1.5,
             age: 0,
-            life: 1.3 + nextRand() * 1.1,
-            alpha: (0.48 + nextRand() * 0.38) * intensityScale,
-            kind: nextRand() > 0.38 ? 'gold' : 'warm',
+            life: 1.65 + nextRand() * 1.15,
+            alpha: (0.34 + nextRand() * 0.26) * intensityScale,
+            kind: k % 2 === 0 ? 'gold' : 'warm',
           });
         }
         lastMoteEmitMs = nowMs;
       } else if (
         blend > 0.55 &&
-        high > 0.28 &&
-        nowMs - lastMoteEmitMs > 180 &&
-        motes.length < (compactMode ? 20 : 30)
+        high > 0.32 &&
+        nowMs - lastMoteEmitMs > 320 &&
+        motes.length < (compactMode ? 7 : 10)
       ) {
         lastMoteEmitMs = nowMs;
-        const a = -Math.PI * 0.5 + nextRand() * Math.PI;
+        const a = -Math.PI * 0.46 + nextRand() * (Math.PI * 0.92);
         const rx = Math.cos(a);
         const ry = Math.sin(a);
-        const speed = 14 + nextRand() * 20;
+        const speed = 10 + nextRand() * 14;
         motes.push({
-          x: vinyl.cx + rx * vinyl.r * 1.01,
-          y: vinyl.cy + ry * vinyl.r * 1.01,
-          vx: rx * speed - ry * speed * 0.26,
-          vy: ry * speed + rx * speed * 0.26 - 3,
-          radius: 1.0 + nextRand() * 1.4,
+          x: vinyl.cx + rx * vinyl.r * 1.03,
+          y: vinyl.cy + ry * vinyl.r * 1.03,
+          vx: rx * speed - ry * speed * 0.25,
+          vy: ry * speed + rx * speed * 0.25 - 2,
+          radius: 1.0 + nextRand() * 1.2,
           age: 0,
-          life: 1.15 + nextRand() * 0.9,
-          alpha: (0.3 + high * 0.36) * intensityScale,
+          life: 1.5 + nextRand() * 0.95,
+          alpha: (0.24 + high * 0.26) * intensityScale,
           kind: nextRand() > 0.45 ? 'gold' : 'primary',
         });
       }
@@ -667,23 +761,23 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         const p = rp.age / rp.life;
         const ease = 1 - Math.pow(1 - p, 3);
         const curR = rp.startR + (rp.maxR - rp.startR) * ease;
-        const fade = Math.pow(1 - p, 1.8) * rp.strength * blend * intensityScale;
+        const fade = Math.pow(1 - p, 1.85) * rp.strength * blend * intensityScale;
         const col = rp.warm ? brightGold : primaryWarm;
 
         ctx.beginPath();
-        ctx.arc(rp.x, rp.y, curR, -Math.PI * 0.66, Math.PI * 0.66);
-        ctx.strokeStyle = rgba(col, fade * 0.36);
-        ctx.lineWidth = 5 * (1 - p * 0.4);
+        ctx.arc(rp.x, rp.y, curR, -Math.PI * 0.62, Math.PI * 0.62);
+        ctx.strokeStyle = rgba(col, fade * 0.28);
+        ctx.lineWidth = 4.2 * (1 - p * 0.4);
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(rp.x, rp.y, curR, -Math.PI * 0.66, Math.PI * 0.66);
-        ctx.strokeStyle = rgba(IVORY_RGB, fade * 0.32);
-        ctx.lineWidth = 1.1;
+        ctx.arc(rp.x, rp.y, curR, -Math.PI * 0.62, Math.PI * 0.62);
+        ctx.strokeStyle = rgba(IVORY_RGB, fade * 0.22);
+        ctx.lineWidth = 0.9;
         ctx.stroke();
       }
 
-      // 渲染音乐切线金尘（复用离屏光斑图章）
+      // 渲染极少量温润柔焦微光尘（纯柔圆散景，零尖锐线条）
       for (let i = motes.length - 1; i >= 0; i -= 1) {
         const m = motes[i];
         m.age += dtSec;
@@ -693,15 +787,15 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         }
         m.x += m.vx * dtSec;
         m.y += m.vy * dtSec;
-        m.vx *= Math.pow(0.56, dtSec);
+        m.vx *= Math.pow(0.58, dtSec);
         m.vy *= Math.pow(0.68, dtSec);
 
         const p = m.age / m.life;
-        const env = Math.sin(Math.min(1, p / 0.18) * Math.PI * 0.5) * Math.pow(1 - p, 1.45);
+        const env = Math.sin(Math.min(1, p / 0.22) * Math.PI * 0.5) * Math.pow(1 - p, 1.45);
         const alpha = Math.min(1, m.alpha * env * Math.max(0.25, blend));
         if (alpha <= 0.004) continue;
 
-        const haloR = m.radius * 4.6;
+        const haloR = m.radius * 4.8;
         const sprite =
           m.kind === 'gold'
             ? goldMoteSprite
@@ -719,10 +813,11 @@ export const RhythmLightStage = memo(function RhythmLightStage({
     };
 
     /**
-     * 朗读态：「四边真色水彩漫洇 × 湿边水痕潮汐」
-     * 彻底告别金色光晕与亮框，以每幅画作四条真实边缘色彩演绎纸本水彩在暗房中的呼吸渗透。
+     * 朗读态：「四边真色厚涂短笔触呼吸（Impasto Brush Spill）」
+     * 彻底告别水彩圆雾与金色亮框，以每幅油画四条真实边缘采样色刷出定向猪鬃/刮刀短笔触，
+     * 随人声语流缓慢推展显影、停顿温柔回落，与音乐黑胶香槟顶光形成「一笔一光」材质对照。
      */
-    const drawWatercolorPigmentBleed = (
+    const drawImpastoBrushSpill = (
       cover: { x: number; y: number; w: number; h: number },
       blend: number,
       voiceLevel: number,
@@ -733,168 +828,141 @@ export const RhythmLightStage = memo(function RhythmLightStage({
       nowMs: number
     ) => {
       const anchors = buildEdgeAnchors(cover, edges);
-      const tide = voiceCadence * 0.62 + voiceLevel * 0.38;
+      const tide = voiceCadence * 0.6 + voiceLevel * 0.4;
       ensurePigmentSprites(edges);
 
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
 
-      // 1. 12 锚点真实边缘水彩云团漫洇（复用 12 枚预烘焙颜料贴图，零每帧 createRadialGradient）
+      // 1. 贴边油彩柔润底托：紧贴画作四边自然浸润暗房，彻底消除画框与笔触间的漂浮黑缝
       for (let i = 0; i < anchors.length; i += 1) {
         const anc = anchors[i];
-        const sprite = pigmentSprites[i];
-        if (!sprite) continue;
-        const slowWave = Math.sin(phase * 0.48 + anc.phaseOff);
-        const crossWave = Math.cos(phase * 0.36 + anc.phaseOff * 1.3);
+        const wash = pigmentSprites[i];
+        if (!wash) continue;
+        const slowWave = Math.sin(phase * 0.42 + anc.phaseOff);
+        const bleedDist = cover.w * (0.012 + voiceCadence * 0.065 + slowWave * 0.012);
+        const bx = anc.x + anc.nx * bleedDist;
+        const by = anc.y + anc.ny * bleedDist;
+        const r = cover.w * (0.28 + voiceCadence * 0.1 + voiceLevel * 0.055);
 
-        // 主水洗底云（较宽阔、温润柔和，随语流潮汐向外浸润）
-        const bleedDist = cover.w * (0.045 + voiceCadence * 0.14 + voiceLevel * 0.075 + slowWave * 0.022);
-        const tangentShift = cover.w * crossWave * 0.045;
-        const bx = anc.x + anc.nx * bleedDist + (anc.ny !== 0 ? tangentShift : 0);
-        const by = anc.y + anc.ny * bleedDist + (anc.nx !== 0 ? tangentShift : 0);
+        ctx.globalAlpha = Math.min(1, (0.14 + tide * 0.18) * blend);
+        ctx.drawImage(wash, bx - r, by - r, r * 2, r * 2);
+      }
 
-        const isHorizontalEdge = Math.abs(anc.ny) > Math.abs(anc.nx);
-        const majorR = cover.w * (0.31 + voiceCadence * 0.16 + voiceLevel * 0.09);
-        const minorR = cover.w * (0.2 + voiceCadence * 0.14 + voiceLevel * 0.09 + Math.max(0, slowWave) * 0.03);
-        const rx = isHorizontalEdge ? majorR : minorR;
-        const ry = isHorizontalEdge ? minorR : majorR;
+      // 2. 核心层：紧咬画框四边连绵叠压的 36 笔印象派厚涂笔触（每锚点 2 笔贴边密接主笔触 + 1 笔外沿柔和叠色短触）
+      for (let i = 0; i < anchors.length; i += 1) {
+        const anc = anchors[i];
+        const broad = broadStrokeSprites[i];
+        const dab = dabStrokeSprites[i];
+        if (!broad) continue;
 
-        const washAlpha = Math.min(1, (0.14 + tide * 0.21 + speechPeak * 0.07) * blend);
-        ctx.globalAlpha = washAlpha;
-        ctx.drawImage(sprite, bx - rx, by - ry, rx * 2, ry * 2);
+        const waveA = Math.sin(phase * 0.56 + anc.phaseOff);
+        const waveB = Math.cos(phase * 0.44 + anc.phaseOff * 1.45);
+        const breathe = 0.5 + 0.5 * waveA;
 
-        // 次层浓彩水晕（更贴近画框湿润边缘，带来真实水彩叠色层次）
-        const innerDist = cover.w * (0.015 + voiceLevel * 0.065);
-        const ix = anc.x + anc.nx * innerDist - (anc.ny !== 0 ? tangentShift * 0.6 : 0);
-        const iy = anc.y + anc.ny * innerDist - (anc.nx !== 0 ? tangentShift * 0.6 : 0);
-        const innerR = cover.w * (0.16 + voiceLevel * 0.085);
-        const innerAlpha = Math.min(1, (0.11 + voiceLevel * 0.16) * blend);
+        // 紧贴画框四边交错铺满的两笔密接主笔触（中心略贴边线，颜料毛边直接从画框内生长溢出）
+        for (let pair = 0; pair < 2; pair += 1) {
+          const sideSign = pair === 0 ? -1 : 1;
+          const pairPhase = pair === 0 ? breathe : 1 - breathe;
+          const reach =
+            cover.w *
+            (-0.004 + pair * 0.012 + voiceCadence * 0.048 + voiceLevel * 0.028 + pairPhase * 0.018);
+          const slide = cover.w * (sideSign * 0.095 + waveB * 0.022);
+          const mx = anc.x + anc.nx * reach + anc.tx * slide;
+          const my = anc.y + anc.ny * reach + anc.ty * slide;
+          const mainW = cover.w * ((pair === 0 ? 0.34 : 0.29) + voiceCadence * 0.08 + voiceLevel * 0.05);
+          const mainH = cover.w * ((pair === 0 ? 0.21 : 0.185) + voiceLevel * 0.04);
+          const mainAngle =
+            anc.baseAngle + sideSign * (0.18 + (i % 3) * 0.06) + waveB * 0.065;
+          const mainAlpha = Math.min(1, (0.28 + tide * 0.3 + speechPeak * 0.08) * blend);
 
-        ctx.globalAlpha = innerAlpha;
-        ctx.drawImage(sprite, ix - innerR, iy - innerR, innerR * 2, innerR * 2);
+          ctx.save();
+          ctx.translate(mx, my);
+          ctx.rotate(mainAngle);
+          ctx.globalAlpha = mainAlpha;
+          ctx.drawImage(broad, -mainW * 0.5, -mainH * 0.5, mainW, mainH);
+          ctx.restore();
+        }
+
+        // 外沿柔收叠色短笔触：与主笔触半叠交融，随语流轻推形成毛糙起伏的厚涂画边
+        if (dab) {
+          const reachSub =
+            cover.w * (0.026 + voiceCadence * 0.072 + voiceLevel * 0.042 + (1 - breathe) * 0.02);
+          const slideSub = cover.w * (i % 2 === 0 ? 0.032 : -0.032) - cover.w * waveB * 0.025;
+          const sx = anc.x + anc.nx * reachSub + anc.tx * slideSub;
+          const sy = anc.y + anc.ny * reachSub + anc.ty * slideSub;
+          const subW = cover.w * (0.24 + voiceLevel * 0.065 + speechPeak * 0.035);
+          const subH = cover.w * (0.145 + voiceCadence * 0.032);
+          const subAngle = anc.baseAngle + (i % 2 === 0 ? 0.32 : -0.3) + waveA * 0.06;
+          const subAlpha = Math.min(1, (0.18 + tide * 0.24 + speechPeak * 0.1) * blend);
+
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(subAngle);
+          ctx.globalAlpha = subAlpha;
+          ctx.drawImage(dab, -subW * 0.5, -subH * 0.5, subW, subH);
+          ctx.restore();
+        }
       }
       ctx.globalAlpha = 1;
 
-      // 2. 细腻纸面湿边水痕轮廓（按 12 锚点合批连线描边，保留 72 点有机形态同时将 stroke 次数压至 1/6）
-      const contourLayers = [
-        {
-          baseOffset: cover.w * (0.045 + voiceCadence * 0.095 + voiceLevel * 0.045),
-          amp: cover.w * (0.016 + voiceLevel * 0.018),
-          speed: 0.44,
-          phaseShift: 0,
-          lineWidth: 2.2,
-          alpha: (0.12 + tide * 0.17) * blend,
-        },
-        {
-          baseOffset: cover.w * (0.095 + voiceCadence * 0.15 + speechPeak * 0.055),
-          amp: cover.w * (0.024 + voiceCadence * 0.02),
-          speed: 0.31,
-          phaseShift: 2.1,
-          lineWidth: 1.25,
-          alpha: (0.065 + voiceCadence * 0.11 + speechPeak * 0.05) * blend,
-        },
-      ];
-
-      const halfW = cover.w * 0.5;
-      const halfH = cover.h * 0.5;
-      const centerX = cover.x + halfW;
-      const centerY = cover.y + halfH;
-      const segCount = 72;
-      const batchGroups = 12;
-      const ptsPerGroup = segCount / batchGroups;
-
-      for (const layer of contourLayers) {
-        if (layer.alpha <= 0.006) continue;
-        const pts: Array<{ x: number; y: number }> = [];
-
-        for (let i = 0; i < segCount; i += 1) {
-          const t = i / segCount;
-          const theta = -Math.PI * 0.75 + t * Math.PI * 2;
-          const cosT = Math.cos(theta);
-          const sinT = Math.sin(theta);
-          const exp = 0.58;
-          const sx = Math.sign(cosT) * Math.pow(Math.abs(cosT), exp);
-          const sy = Math.sign(sinT) * Math.pow(Math.abs(sinT), exp);
-
-          const organic =
-            Math.sin(t * Math.PI * 6 + phase * layer.speed + layer.phaseShift) * 0.55 +
-            Math.cos(t * Math.PI * 10 - phase * (layer.speed * 0.72) + layer.phaseShift) * 0.3 +
-            Math.sin(t * Math.PI * 14 + phase * 0.25) * 0.15;
-
-          const radialExpand = layer.baseOffset + organic * layer.amp;
-          pts.push({
-            x: centerX + sx * (halfW + radialExpand),
-            y: centerY + sy * (halfH + radialExpand),
-          });
-        }
-
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = layer.lineWidth;
-
-        for (let g = 0; g < batchGroups; g += 1) {
-          const startIdx = g * ptsPerGroup;
-          const midT = (startIdx + ptsPerGroup * 0.5) / segCount;
-          const col = samplePerimeterPigment(edges, midT);
-          ctx.beginPath();
-          ctx.moveTo(pts[startIdx].x, pts[startIdx].y);
-          for (let k = 1; k <= ptsPerGroup; k += 1) {
-            const p = pts[(startIdx + k) % segCount];
-            ctx.lineTo(p.x, p.y);
-          }
-          ctx.strokeStyle = rgba(col, layer.alpha);
-          ctx.stroke();
-        }
-      }
-
-      // 3. 随语流微峰自对应画边逸出的低饱和水彩水雾团（复用离屏颜料贴图）
-      const maxWisps = compactMode ? 10 : 14;
+      // 3. 点睛层：随说话气口从贴边笔触外缘轻轻绽出的小巧点彩短触（紧贴不离群）
+      const maxDabs = compactMode ? 6 : 9;
       if (
         blend > 0.45 &&
         (speechPeak > 0.11 || voiceLevel > 0.28) &&
-        nowMs - lastWispEmitMs > 340 &&
-        wisps.length < maxWisps
+        nowMs - lastDabEmitMs > 380 &&
+        dabs.length < maxDabs
       ) {
-        lastWispEmitMs = nowMs;
+        lastDabEmitMs = nowMs;
         const anchorIdx = Math.floor(nextRand() * anchors.length);
         const pick = anchors[anchorIdx];
-        const speed = 10 + nextRand() * 14 + voiceLevel * 10;
-        wisps.push({
-          x: pick.x + pick.nx * 4 + (nextRand() - 0.5) * 26,
-          y: pick.y + pick.ny * 4 + (nextRand() - 0.5) * 26,
-          vx: pick.nx * speed + (nextRand() - 0.5) * 7,
-          vy: pick.ny * speed + (nextRand() - 0.5) * 7,
-          startR: 12 + nextRand() * 10,
-          endR: 34 + nextRand() * 24,
+        const speed = 7 + nextRand() * 11 + voiceLevel * 8;
+        const tangentDrift = (nextRand() - 0.5) * 10;
+        const dabLen = cover.w * (0.12 + nextRand() * 0.07 + voiceLevel * 0.03);
+        dabs.push({
+          x: pick.x + pick.nx * (cover.w * 0.024) + pick.tx * (nextRand() - 0.5) * cover.w * 0.22,
+          y: pick.y + pick.ny * (cover.h * 0.024) + pick.ty * (nextRand() - 0.5) * cover.h * 0.22,
+          vx: pick.nx * speed + pick.tx * tangentDrift,
+          vy: pick.ny * speed + pick.ty * tangentDrift,
+          angle: pick.baseAngle + (nextRand() - 0.5) * 0.56,
+          baseW: dabLen,
+          baseH: dabLen * (0.56 + nextRand() * 0.16),
           age: 0,
-          life: 2.1 + nextRand() * 1.4,
-          alpha: 0.12 + voiceLevel * 0.14,
+          life: 1.7 + nextRand() * 1.0,
+          alpha: 0.18 + voiceLevel * 0.18,
           anchorIdx,
         });
       }
 
-      for (let i = wisps.length - 1; i >= 0; i -= 1) {
-        const w = wisps[i];
-        w.age += dtSec;
-        if (w.age >= w.life) {
-          wisps.splice(i, 1);
+      for (let i = dabs.length - 1; i >= 0; i -= 1) {
+        const d = dabs[i];
+        d.age += dtSec;
+        if (d.age >= d.life) {
+          dabs.splice(i, 1);
           continue;
         }
-        w.x += w.vx * dtSec;
-        w.y += w.vy * dtSec;
-        w.vx *= Math.pow(0.42, dtSec);
-        w.vy *= Math.pow(0.42, dtSec);
+        d.x += d.vx * dtSec;
+        d.y += d.vy * dtSec;
+        d.vx *= Math.pow(0.32, dtSec);
+        d.vy *= Math.pow(0.32, dtSec);
 
-        const p = w.age / w.life;
-        const r = w.startR + (w.endR - w.startR) * (1 - Math.pow(1 - p, 2));
-        const env = Math.sin(Math.min(1, p / 0.24) * Math.PI * 0.5) * Math.pow(1 - p, 1.55);
-        const alpha = Math.min(1, w.alpha * env * Math.max(0.25, blend));
-        if (alpha <= 0.003) continue;
+        const p = d.age / d.life;
+        const stretch = 0.82 + 0.34 * (1 - Math.pow(1 - p, 2.2));
+        const env = Math.sin(Math.min(1, p / 0.18) * Math.PI * 0.5) * Math.pow(1 - p, 1.5);
+        const alpha = Math.min(1, d.alpha * env * Math.max(0.25, blend));
+        if (alpha <= 0.004) continue;
 
-        const sprite = pigmentSprites[w.anchorIdx];
+        const sprite = dabStrokeSprites[d.anchorIdx] || broadStrokeSprites[d.anchorIdx];
         if (sprite) {
+          const w = d.baseW * stretch;
+          const h = d.baseH * (0.94 + p * 0.14);
+          ctx.save();
+          ctx.translate(d.x, d.y);
+          ctx.rotate(d.angle);
           ctx.globalAlpha = alpha;
-          ctx.drawImage(sprite, w.x - r, w.y - r, r * 2, r * 2);
+          ctx.drawImage(sprite, -w * 0.5, -h * 0.5, w, h);
+          ctx.restore();
         }
       }
       ctx.globalAlpha = 1;
@@ -924,8 +992,9 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         return;
       }
 
-      // 移动端温和限频至 ~30fps，保持 dtSec 连续物理速度一致，大幅减轻 GPU 填充负担
-      if (compactMode && lastDrawMs > 0 && nowMs - lastDrawMs < 31) {
+      // 桌面端封顶 ~60fps（防 120Hz/144Hz 屏幕翻倍空烧），移动端限频至 ~30fps
+      const minFrameMs = compactMode ? 31 : 15;
+      if (lastDrawMs > 0 && nowMs - lastDrawMs < minFrameMs) {
         rafId = window.requestAnimationFrame(tick);
         return;
       }
@@ -956,7 +1025,7 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         totalBlend <= 0 &&
         ripples.length === 0 &&
         motes.length === 0 &&
-        wisps.length === 0 &&
+        dabs.length === 0 &&
         !isAct
       ) {
         if (width && height) {
@@ -977,8 +1046,8 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         ctx.clearRect(0, 0, width, height);
         const { cover, vinyl } = cachedGeo || measureGeometryNow();
 
-        if (narrationBlend > 0.004 || wisps.length > 0) {
-          drawWatercolorPigmentBleed(
+        if (narrationBlend > 0.004 || dabs.length > 0) {
+          drawImpastoBrushSpill(
             cover,
             narrationBlend,
             frame.voiceLevel,
@@ -1073,7 +1142,8 @@ export const RhythmLightStage = memo(function RhythmLightStage({
         data-rhythm-mode={mode}
         data-rhythm-active={active ? 'true' : 'false'}
         data-rhythm-state={reduced ? 'reduced' : active ? 'live' : 'idle'}
-        data-narration-style={mode === 'narration' ? 'watercolor-bleed' : undefined}
+        data-narration-style={mode === 'narration' ? 'impasto-brush' : undefined}
+        data-music-style={mode === 'music' ? 'luminous-arc' : undefined}
         className="block h-full w-full"
       />
     </div>

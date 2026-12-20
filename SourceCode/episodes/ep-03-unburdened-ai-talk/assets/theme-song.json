@@ -11,8 +11,16 @@
   "audioFile": "theme-song.mp3",
   "coverFile": null,
   "pickedAt": "2026-12-07T10:37:02.474Z",
-  "exportedAt": "2026-12-07T10:37:02.474Z",
-  "exportSource": "wasapi-loopback",
+  "exportedAt": "2026-12-19T15:00:00.000Z",
+  "exportSource": "wasapi-loopback+being-music-seedvc-0st-balanced",
   "captureMethod": "wasapi-loopback",
-  "capturedAt": "2026-12-07T10:37:02.787Z"
+  "capturedAt": "2026-12-07T10:37:02.787Z",
+  "vocalConversion": {
+    "engine": "being-music (BS-RoFormer + Seed-VC 44.1kHz)",
+    "refPreset": "chorus",
+    "semitones": 0,
+    "diffusionSteps": 50,
+    "cfg": 0.7,
+    "clearEqBalanced": true
+  }
 }

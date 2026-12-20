@@ -11,8 +11,17 @@
   "audioFile": "theme-song.mp3",
   "coverFile": null,
   "pickedAt": "2026-12-08T09:54:59.214Z",
-  "exportedAt": "2026-12-08T13:04:08.211Z",
-  "exportSource": "wasapi-loopback",
+  "exportedAt": "2026-12-19T15:00:00.000Z",
+  "exportSource": "wasapi-loopback+being-music-seedvc-0st-balanced",
   "captureMethod": "wasapi-loopback",
-  "capturedAt": "2026-12-08T13:04:08.595Z"
+  "capturedAt": "2026-12-08T13:04:08.595Z",
+  "vocalConversion": {
+    "engine": "being-music (BS-RoFormer + Seed-VC 44.1kHz)",
+    "refPreset": "chorus",
+    "semitones": 0,
+    "diffusionSteps": 50,
+    "cfg": 0.7,
+    "clearEqBalanced": true,
+    "punchInRepaired": "102.9s-109.35s (KARA_2 solo lead, steps=80, cfg=0.60)"
+  }
 }

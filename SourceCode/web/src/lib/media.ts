@@ -45,6 +45,18 @@ export function formatEpisodeDate(
 }
 
 /**
+ * Format an episode's creation year into a classic painter's short corner year ('26).
+ */
+export function formatEpisodeShortYear(
+  episode: Pick<EpisodeItem, 'createdAt' | 'publishedAt'> | null | undefined
+): string {
+  const raw = String(episode?.createdAt || episode?.publishedAt || '').trim();
+  const match = raw.match(/^(\d{4})-/);
+  if (!match) return '';
+  return `'${match[1].slice(-2)}`;
+}
+
+/**
  * Build a precise human-readable tooltip from createdAt (to minute) or publishedAt.
  */
 export function formatEpisodeDateTimeTooltip(

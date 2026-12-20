@@ -1,4 +1,5 @@
 import { MusicNotes } from '@phosphor-icons/react';
+import { motion, useReducedMotion, useTransform, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSpatialTransition, type RectBox } from '../context/SpatialTransitionContext';
@@ -21,6 +22,8 @@ interface VinylSleeveArtProps {
   isPlayingNarration?: boolean;
   isActiveAudio?: boolean;
   enableRhythmLight?: boolean;
+  /** 单篇静默默读时的阅读进度（0..1），驱动左侧油画极轻台灯掠射赏光 */
+  thoughtProgress?: MotionValue<number>;
   hasSong?: boolean;
   variant?: 'card' | 'spread' | 'mini';
   tone?: 'light' | 'dark';
@@ -40,6 +43,58 @@ function rgbStr(rgb: [number, number, number], alpha: number): string {
 }
 
 /**
+ * 单篇静默默读时的「画室台灯掠射微光」：
+ * 仅在既不播歌也不播朗读时出现，随阅读进度自左上向右下极轻漫移，
+ * 零额外滚动监听与零 React 重渲染，起播音频瞬间平滑退场让位给声画舞台。
+ */
+const SilentReadingSheen = memo(function SilentReadingSheen({
+  thoughtProgress,
+  palette,
+  reduced,
+}: {
+  thoughtProgress: MotionValue<number>;
+  palette: CoverPalette;
+  reduced: boolean;
+}) {
+  const sheenX = useTransform(thoughtProgress, [0, 0.5, 1], ['-18%', '4%', '22%']);
+  const sheenY = useTransform(thoughtProgress, [0, 0.5, 1], ['-14%', '2%', '16%']);
+  const warmOpacity = useTransform(thoughtProgress, [0, 0.48, 1], [0.22, 0.34, 0.28]);
+  const duskOpacity = useTransform(thoughtProgress, [0, 0.55, 1], [0.02, 0.14, 0.26]);
+
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="silent-reading-sheen"
+      data-sheen-mode={reduced ? 'static' : 'scroll-linked'}
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+    >
+      <motion.span
+        className="absolute -inset-[28%] mix-blend-soft-light will-change-transform"
+        style={{
+          x: reduced ? '0%' : sheenX,
+          y: reduced ? '0%' : sheenY,
+          opacity: reduced ? 0.24 : warmOpacity,
+          background: `linear-gradient(124deg, transparent 22%, rgba(252, 240, 214, 0.62) 44%, ${rgbStr(
+            palette.primary,
+            0.42
+          )} 58%, transparent 78%)`,
+        }}
+      />
+      <motion.span
+        className="absolute inset-0 mix-blend-screen"
+        style={{
+          opacity: reduced ? 0.08 : duskOpacity,
+          background: `radial-gradient(68% 68% at 80% 78%, rgba(228, 192, 132, 0.26) 0%, ${rgbStr(
+            palette.secondary,
+            0.12
+          )} 46%, transparent 76%)`,
+        }}
+      />
+    </div>
+  );
+});
+
+/**
  * 美术馆画册封套 + 精工暗房黑胶唱片（CraftVinylDisc）：
  * 统一用于全部小世界陈列墙、单篇对开左页与微缩唱机条。
  * 支持封面点击开灯箱赏画、封面双击快门播歌、直接点击半露黑胶落针播/停。
@@ -53,6 +108,7 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
   isPlayingNarration = false,
   isActiveAudio = false,
   enableRhythmLight = false,
+  thoughtProgress,
   hasSong = true,
   variant = 'card',
   tone = 'dark',
@@ -66,6 +122,7 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
   onCoverDoubleClick,
   onVinylClick,
 }: VinylSleeveArtProps) {
+  const reduced = Boolean(useReducedMotion());
   const { activeTargetKey, registerArtworkTarget, getElementRect } = useSpatialTransition();
   const primary = palette.primary;
   const secondary = palette.secondary;
@@ -202,6 +259,13 @@ export const VinylSleeveArt = memo(function VinylSleeveArt({
             backgroundColor: 'rgba(255, 250, 240, 0.085)',
             opacity: 'var(--rhythm-voice, 0)',
           }}
+        />
+      )}
+      {isSpread && isDark && thoughtProgress && !isPlayingMusic && !isPlayingNarration && (
+        <SilentReadingSheen
+          thoughtProgress={thoughtProgress}
+          palette={palette}
+          reduced={reduced}
         />
       )}
     </div>

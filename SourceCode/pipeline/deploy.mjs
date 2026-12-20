@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLOUDFLARE_DEPLOY, CONFIG_DIR, WEB_DIR, readJson } from './lib/paths.mjs';
+import { runDeployPreflight } from './lib/deploy-preflight.mjs';
 
 const CF_API = 'https://api.cloudflare.com/client/v4';
 
@@ -136,11 +137,27 @@ async function main() {
     console.log('1/4 已跳过构建，直接部署现有 dist...');
   }
 
-  console.log(`2/4 检查并确保 Pages 项目 ${site.cfProject} 存在...`);
+  const distDir = path.join(WEB_DIR, 'dist');
+  console.log('2/5 执行上线前缓存、字体与产物防复发门禁检查...');
+  const preflight = runDeployPreflight({ distDir, site });
+  for (const w of preflight.warnings) {
+    console.warn(`[preflight warn] ${w}`);
+  }
+  if (!preflight.ok) {
+    console.error(`上线前门禁未通过，已中止部署（共 ${preflight.errors.length} 项）：`);
+    for (const err of preflight.errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+  console.log(
+    `门禁通过（${preflight.stats.episodeCount} 期节目，catalog v=${preflight.stats.catalogHash}）`
+  );
+
+  console.log(`3/5 检查并确保 Pages 项目 ${site.cfProject} 存在...`);
   await ensurePagesProject(site.cfProject);
 
-  const distDir = path.join(WEB_DIR, 'dist');
-  console.log(`3/4 部署静态产物到 Cloudflare Pages (${site.cfProject})...`);
+  console.log(`4/5 部署静态产物到 Cloudflare Pages (${site.cfProject})...`);
   const deployRes = spawnSync(
     process.execPath,
     [CLOUDFLARE_DEPLOY, distDir, '--project', site.cfProject],
@@ -151,7 +168,7 @@ async function main() {
   }
 
   if (!noDomain && site.cfDomain) {
-    console.log(`4/4 绑定自定义域名 ${site.cfDomain}...`);
+    console.log(`5/5 绑定自定义域名 ${site.cfDomain}...`);
     await ensureCustomDomain(site.cfProject, site.cfDomain);
   }
 }

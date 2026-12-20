@@ -10,11 +10,12 @@ import {
 import type React from 'react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import beingWorldWordmarkLight from '../assets/brand/being-world-wordmark-light.webp';
 import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { ApertureDialRail } from '../components/ApertureDialRail';
+import { BeingWorldWordmark } from '../components/BeingWorldWordmark';
 import { BrandLogoButton } from '../components/BrandLogoButton';
+import { BrushStrokeRule } from '../components/BrushStrokeAccent';
 import {
   CinemaPointerPlayground,
   type CanvasStreakNoteEvent,
@@ -34,8 +35,14 @@ const ArtworkLightbox = lazy(() =>
 const CoinOracleOverlay = lazy(() =>
   import('../components/CoinOracleOverlay').then((m) => ({ default: m.CoinOracleOverlay }))
 );
+const VinylSideBModal = lazy(() =>
+  import('../components/VinylSideBModal').then((m) => ({ default: m.VinylSideBModal }))
+);
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
+import { dispatchBlueprintToggle } from '../lib/blueprintTrigger';
+import { getImpastoSheenTexture } from '../lib/blurBackdrop';
+import { getCircadianMood } from '../lib/circadianMood';
 import {
   buildFallbackEdgeColors,
   DEFAULT_STUDY_PALETTE,
@@ -55,6 +62,7 @@ import {
   sortEpisodesChronological,
 } from '../lib/media';
 import { getOrbitCoord } from '../lib/orbitMeta';
+import { preloadSpreadReaderPage, preloadWorldsGalleryPage } from '../lib/routePreload';
 import type { EpisodeItem, TranscriptData } from '../types/podcast';
 
 interface CinemaEntrancePageProps {
@@ -79,23 +87,28 @@ interface CanvasStreakNote {
   color: [number, number, number];
 }
 
-const DARKROOM_WHISPERS = [
-  '左手搭结构，右手留一点颜色与声音。',
-  '此刻没有待办事项，先在这里听一会儿。',
-  '把没写进架构图的念头，留给夜里的声音。',
-  '退半步看世界，有时比往前冲更清楚。',
-  '每一篇小世界，都藏着一首同频的歌。',
-] as const;
-
 const DARKROOM_STREAK_NOTES = [
   '连续五次轻敲暗房，留下一枚未归档的显影时间戳。',
   '不必把每个念头都做成系统，有些只需要被听见。',
   '当一切都在加速，慢半拍反而是最稳的刻度。',
   '画框外是工程秩序，画框里是留给自己的一小块留白。',
-  '声音落进暗房时，水彩边缘会替文字慢慢呼吸。',
+  '声音落进暗房时，油画笔触会替文字慢慢呼吸。',
 ] as const;
 
+const MAX_CINEMA_TRANSCRIPT_CACHE = 24;
 const cinemaTranscriptCache = new Map<string, TranscriptData>();
+
+function cacheCinemaTranscript(slug: string, data: TranscriptData): void {
+  if (cinemaTranscriptCache.has(slug)) {
+    cinemaTranscriptCache.delete(slug);
+  }
+  while (cinemaTranscriptCache.size >= MAX_CINEMA_TRANSCRIPT_CACHE) {
+    const oldest = cinemaTranscriptCache.keys().next().value;
+    if (!oldest) break;
+    cinemaTranscriptCache.delete(oldest);
+  }
+  cinemaTranscriptCache.set(slug, data);
+}
 
 function rgbStr(c: [number, number, number], a: number): string {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
@@ -177,7 +190,7 @@ const CinemaLiveCaption = memo(function CinemaLiveCaption({
         <p
           data-testid="cinema-caption-line"
           data-caption-mode={captionMode}
-          className="line-clamp-2 font-editorial text-[14.5px] leading-relaxed text-[#F5F2EB]/78 sm:text-[15.5px]"
+          className="line-clamp-2 font-editorial font-light text-[14.5px] leading-[1.82] tracking-[0.03em] text-[#E6DFD2]/76 sm:text-[15.5px]"
         >
           {captionLine}
         </p>
@@ -216,6 +229,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const [focusedSlug, setFocusedSlug] = useState<string>(initialPreserveSlug);
   const [recalibrateKey, setRecalibrateKey] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [sideBOpen, setSideBOpen] = useState(false);
   const [shutterFlashKey, setShutterFlashKey] = useState(0);
   const [coinOpen, setCoinOpen] = useState(false);
   const [coinOriginRect, setCoinOriginRect] = useState<CoinOriginRect | null>(null);
@@ -357,7 +371,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   useEffect(() => {
     if (episodes.length <= 1) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (aboutOpen || lightboxOpen || coinOpen) return;
+      if (aboutOpen || lightboxOpen || coinOpen || sideBOpen) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
@@ -373,12 +387,12 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aboutOpen, lightboxOpen, coinOpen, episodes.length, handleStep]);
+  }, [aboutOpen, lightboxOpen, coinOpen, sideBOpen, episodes.length, handleStep]);
 
   useEffect(() => {
     if (episodes.length <= 1) return;
     const onWheel = (e: WheelEvent) => {
-      if (aboutOpen || lightboxOpen || coinOpen) return;
+      if (aboutOpen || lightboxOpen || coinOpen || sideBOpen) return;
       if (window.innerWidth < 1024) return;
       const magnitude = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       if (Math.abs(magnitude) < 18) return;
@@ -389,7 +403,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     };
     window.addEventListener('wheel', onWheel, { passive: true });
     return () => window.removeEventListener('wheel', onWheel);
-  }, [aboutOpen, lightboxOpen, coinOpen, episodes.length, handleStep]);
+  }, [aboutOpen, lightboxOpen, coinOpen, sideBOpen, episodes.length, handleStep]);
 
   const pointerX = useMotionValue(0);
   const pointerY = useMotionValue(0);
@@ -402,8 +416,13 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const sheenBackground = useTransform(
     [sheenX, sheenY],
     ([x, y]) =>
-      `radial-gradient(280px circle at ${x} ${y}, rgba(255, 250, 240, 0.16), transparent 68%)`
+      `radial-gradient(280px circle at ${x} ${y}, rgba(255, 250, 240, 0.14), transparent 68%)`
   );
+  const impastoMaskImage = useTransform(
+    [sheenX, sheenY],
+    ([x, y]) => `radial-gradient(220px circle at ${x} ${y}, rgba(0, 0, 0, 0.92), transparent 72%)`
+  );
+  const impastoSheenUrl = useMemo(() => getImpastoSheenTexture(), []);
 
   const handleFrameMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -423,7 +442,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
 
   const handleTouchStart = useCallback(
     (e: React.TouchEvent<HTMLElement>) => {
-      if (aboutOpen || lightboxOpen || coinOpen) {
+      if (aboutOpen || lightboxOpen || coinOpen || sideBOpen) {
         touchStartRef.current = null;
         return;
       }
@@ -438,14 +457,14 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
       if (!t) return;
       touchStartRef.current = { x: t.clientX, y: t.clientY };
     },
-    [aboutOpen, lightboxOpen, coinOpen]
+    [aboutOpen, lightboxOpen, coinOpen, sideBOpen]
   );
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLElement>) => {
       const start = touchStartRef.current;
       touchStartRef.current = null;
-      if (aboutOpen || lightboxOpen || coinOpen) return;
+      if (aboutOpen || lightboxOpen || coinOpen || sideBOpen) return;
       const t = e.changedTouches[0];
       if (!start || !t) return;
       const dx = t.clientX - start.x;
@@ -454,7 +473,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         handleStep(dx < 0 ? 1 : -1);
       }
     },
-    [aboutOpen, lightboxOpen, coinOpen, handleStep]
+    [aboutOpen, lightboxOpen, coinOpen, sideBOpen, handleStep]
   );
 
   const handlePlayFullEp = useCallback(() => {
@@ -508,6 +527,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     (originRect: CoinOriginRect | null) => {
       if (coinOpen) return;
       setLightboxOpen(false);
+      setSideBOpen(false);
       setAboutOpen(false);
       setCoinOriginRect(originRect);
       setCoinTossId((id) => id + 1);
@@ -533,17 +553,29 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   }, [cinemaTargetKey, registerArtworkTarget]);
 
   const handlePullIntoEpisode = useCallback(() => {
+    void preloadSpreadReaderPage();
     if (!focusedEpisode || !coverUrl) return;
     const fromRect = getElementRect(cinemaArtRef.current);
     if (!fromRect) return;
+    const sourceImage =
+      (cinemaArtRef.current?.querySelector('img') as HTMLImageElement | null) || null;
     launchArtworkFlight({
       slug: focusedEpisode.slug,
       coverUrl,
+      sourceImage,
       palette: focusedEpisode.coverPalette || DEFAULT_STUDY_PALETTE,
       fromRect,
       kind: 'dive-into-painting',
     });
   }, [focusedEpisode, coverUrl, getElementRect, launchArtworkFlight]);
+
+  const handleWarmSpreadRoute = useCallback(() => {
+    void preloadSpreadReaderPage();
+  }, []);
+
+  const handleWarmWorldsRoute = useCallback(() => {
+    void preloadWorldsGalleryPage();
+  }, []);
 
   const handlePullOutToWorlds = useCallback(() => {
     if (!focusedEpisode || !coverUrl) return;
@@ -562,7 +594,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   // 双击暗房空白画布：测绘准星 + 主色光纹涟漪 + 当前小世界隐藏诗意注脚
   const handleCanvasDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!focusedEpisode || lightboxOpen || aboutOpen || coinOpen) return;
+      if (!focusedEpisode || lightboxOpen || aboutOpen || coinOpen || sideBOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target?.closest(
@@ -595,19 +627,37 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         setCanvasEcho((prev) => (prev?.id === id ? null : prev));
       }, 2550);
     },
-    [focusedEpisode, lightboxOpen, aboutOpen, coinOpen, catalog?.site?.tagline]
+    [focusedEpisode, lightboxOpen, aboutOpen, coinOpen, sideBOpen, catalog?.site?.tagline]
   );
 
-  // 点击白墨手写艺术字：墨迹香槟金流光重镀 + 副语位轮换闪现 Being 暗房私语
+  const circadianMood = useMemo(() => getCircadianMood(), []);
+  const blueprintClicksRef = useRef<number[]>([]);
+
+  // 点击白墨手写艺术字：墨迹香槟金流光重镀 + 副语位轮换闪现含时辰限定的 Being 暗房私语
   const handleWordmarkClick = useCallback(() => {
     setWordmarkSweepKey((k) => k + 1);
-    const nextWhisper = DARKROOM_WHISPERS[whisperCursorRef.current % DARKROOM_WHISPERS.length];
+    const pool = circadianMood.whispers;
+    const nextWhisper = pool[whisperCursorRef.current % pool.length];
     whisperCursorRef.current += 1;
     setWhisperTagline(nextWhisper);
     if (whisperTimerRef.current) window.clearTimeout(whisperTimerRef.current);
     whisperTimerRef.current = window.setTimeout(() => {
       setWhisperTagline(null);
     }, 3400);
+  }, [circadianMood.whispers]);
+
+  // 桌面端（>= 1024px）三击顶栏 BEING'S SMALL WORLD 文字标：开关「架构底稿透视」（小窗口 / 手机端静默忽略）
+  const handleBlueprintTitleClick = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
+    const now = performance.now();
+    const recent = blueprintClicksRef.current.filter((t) => now - t < 680);
+    recent.push(now);
+    if (recent.length >= 3) {
+      blueprintClicksRef.current = [];
+      dispatchBlueprintToggle();
+    } else {
+      blueprintClicksRef.current = recent;
+    }
   }, []);
 
   // 点击分割丝线香槟金小菱形：随机跃迁至另一个小世界并重绘测绘几何线（切篇不自动播放、不打断音频）
@@ -624,7 +674,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   // 空白区 5 连击显影脉冲回调：在落点旁轻柔浮现暗房手记签
   const handleStreakTrigger = useCallback(
     (event: CanvasStreakNoteEvent) => {
-      if (!focusedEpisode || lightboxOpen || aboutOpen || coinOpen) return;
+      if (!focusedEpisode || lightboxOpen || aboutOpen || coinOpen || sideBOpen) return;
       const pal = focusedEpisode.coverPalette || DEFAULT_STUDY_PALETTE;
       const note =
         DARKROOM_STREAK_NOTES[streakCursorRef.current % DARKROOM_STREAK_NOTES.length];
@@ -644,7 +694,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         setStreakNote((prev) => (prev?.id === event.id ? null : prev));
       }, 2650);
     },
-    [focusedEpisode, lightboxOpen, aboutOpen, coinOpen]
+    [focusedEpisode, lightboxOpen, aboutOpen, coinOpen, sideBOpen]
   );
 
   const song = focusedEpisode?.themeSong;
@@ -705,7 +755,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
       .then((res) => (res.ok ? (res.json() as Promise<TranscriptData>) : null))
       .then((data) => {
         if (!active || !data) return;
-        cinemaTranscriptCache.set(focusedEpisode.slug, data);
+        cacheCinemaTranscript(focusedEpisode.slug, data);
         setFocusedTranscript(data);
       })
       .catch(() => {
@@ -728,7 +778,9 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   return (
     <div
       data-testid="cinema-entrance"
-      className="cinema-desktop-lock relative flex min-h-[100dvh] flex-col overflow-x-clip bg-[#0A0B0E] text-[#F5F2EB]"
+      data-circadian-phase={circadianMood.phase}
+      data-focused-slug={focusedEpisode?.slug || ''}
+      className="cinema-desktop-lock relative flex min-h-[100dvh] flex-col overflow-x-clip bg-[#0B0A0C] text-[#F2EDE2]"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onDoubleClick={handleCanvasDoubleClick}
@@ -739,14 +791,26 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         totalEpisodes={episodes.length || 6}
         palette={palette}
         isPlaying={isPlaying}
+        paused={aboutOpen || lightboxOpen || coinOpen || sideBOpen}
         mode="cinema"
         recalibrateKey={recalibrateKey}
       />
 
+      {/* 极克制暗房本地时辰边缘微色温（深夜/清早柔和暖意，不干扰油画原色） */}
+      {circadianMood.edgeTintRgba && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[2]"
+          style={{
+            background: `radial-gradient(62% 48% at 92% 6%, ${circadianMood.edgeTintRgba} 0%, transparent 66%)`,
+          }}
+        />
+      )}
+
       {/* 首页专属暗房点击 × 移动光学彩蛋画布（柔焦显影光池、微尘轻漾、散焦光波、5 连击光潮、长按曝光井） */}
       <CinemaPointerPlayground
         palette={palette}
-        disabled={aboutOpen || lightboxOpen || coinOpen}
+        disabled={aboutOpen || lightboxOpen || coinOpen || sideBOpen}
         onStreakTrigger={handleStreakTrigger}
       />
 
@@ -848,23 +912,37 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         )}
       </AnimatePresence>
 
-      {/* 极净暗房顶栏：月光星盘圆徽（单击校准 / 双击抛硬币） + 优雅微胶囊导航 */}
+      {/* 极净暗房顶栏：月光星盘圆徽（单击校准 / 双击抛硬币） + 英文题标（三击进入架构底稿透视） + 优雅微胶囊导航 */}
       <header className="relative z-20 mx-auto flex h-16 w-full max-w-[1360px] shrink-0 items-center justify-between gap-3 px-5 sm:px-8 lg:h-[74px] lg:px-12">
-        <BrandLogoButton
-          size="sm"
-          tone="dark"
-          title=""
-          subtitle={catalog?.site?.enTitle || "BEING'S SMALL WORLD"}
-          ariaLabel={catalog?.site?.title || 'Being 的世界'}
-          tooltip="单击校准星轨 · 双击弹出星盘硬币"
-          onSingleClick={handleLogoSingleClick}
-          onDoubleClick={handleLogoDoubleClick}
-        />
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BrandLogoButton
+            size="sm"
+            tone="dark"
+            title=""
+            subtitle=""
+            ariaLabel={catalog?.site?.title || 'Being 的世界'}
+            tooltip="单击校准星轨 · 双击弹出星盘硬币"
+            onSingleClick={handleLogoSingleClick}
+            onDoubleClick={handleLogoDoubleClick}
+          />
+          <button
+            type="button"
+            onClick={handleBlueprintTitleClick}
+            data-testid="blueprint-wordmark-trigger"
+            data-no-canvas-dblclick="true"
+            title="BEING'S SMALL WORLD"
+            className="hidden cursor-default truncate font-num-tabular text-[10px] uppercase tracking-[0.26em] text-[#F5F2EB]/44 transition-colors hover:text-[#F5F2EB]/66 focus:outline-none min-[380px]:inline-block"
+          >
+            {catalog?.site?.enTitle || "BEING'S SMALL WORLD"}
+          </button>
+        </div>
 
         <nav aria-label="主导航" className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           <Link
             to="/worlds"
             onClick={handlePullOutToWorlds}
+            onPointerEnter={handleWarmWorldsRoute}
+            onFocus={handleWarmWorldsRoute}
             data-testid="open-all-worlds-link"
             className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/18 bg-white/[0.06] px-3.5 text-xs font-medium tracking-[0.04em] text-[#F5F2EB] backdrop-blur-md transition-all hover:border-[#F5F2EB]/55 hover:bg-white/[0.12] sm:px-4"
           >
@@ -923,7 +1001,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                   >
                     <RhythmLightStage
                       mode={stageRhythmMode}
-                      active={stageRhythmActive}
+                      active={stageRhythmActive && !aboutOpen && !lightboxOpen && !coinOpen && !sideBOpen}
                       palette={palette}
                       edgeColors={edgeColors}
                       scope="cinema"
@@ -1041,19 +1119,19 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                             initial={
                               reduced
                                 ? { opacity: 1 }
-                                : { opacity: 0.18, scale: 1.045, filter: 'brightness(0.84)' }
+                                : { opacity: 0.16, scale: 1.04 }
                             }
-                            animate={{ opacity: 1, scale: 1, filter: 'brightness(1)' }}
+                            animate={{ opacity: 1, scale: 1 }}
                             exit={
                               reduced
                                 ? { opacity: 1 }
-                                : { opacity: 0.12, scale: 0.98, filter: 'brightness(0.84)' }
+                                : { opacity: 0.12, scale: 0.985 }
                             }
                             transition={{
-                              duration: reduced ? 0.01 : 0.48,
+                              duration: reduced ? 0.01 : 0.45,
                               ease: [0.22, 1, 0.36, 1],
                             }}
-                            className="h-full w-full"
+                            className="h-full w-full will-change-transform"
                           >
                             {coverUrl ? (
                               <div className="relative h-full w-full">
@@ -1098,11 +1176,26 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         )}
 
                         {!reduced && (
-                          <motion.div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 z-20 opacity-0 transition-opacity duration-300 group-hover/art:opacity-100"
-                            style={{ background: sheenBackground }}
-                          />
+                          <>
+                            <motion.div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 z-20 opacity-0 transition-opacity duration-300 group-hover/art:opacity-100"
+                              style={{ background: sheenBackground }}
+                            />
+                            {impastoSheenUrl && (
+                              <motion.div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 z-20 opacity-0 mix-blend-overlay transition-opacity duration-300 group-hover/art:opacity-90"
+                                style={{
+                                  backgroundImage: `url(${impastoSheenUrl})`,
+                                  backgroundSize: '240px 240px',
+                                  backgroundRepeat: 'repeat',
+                                  WebkitMaskImage: impastoMaskImage,
+                                  maskImage: impastoMaskImage,
+                                }}
+                              />
+                            )}
+                          </>
                         )}
                       </button>
                     </motion.div>
@@ -1119,57 +1212,14 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         data-testid="cinema-wordmark-trigger"
                         data-no-canvas-dblclick="true"
                         aria-label={catalog?.site?.title || 'Being 的世界'}
-                        title="点击触发墨迹香槟金流光与暗房私语"
-                        className="group/wordmark relative -ml-1 inline-block w-[198px] max-w-full cursor-pointer select-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/65 sm:w-[232px] lg:w-[248px]"
+                        title="点击重落暖金笔锋并浮现暗房私语"
+                        className="group/wordmark relative -ml-0.5 inline-block max-w-full cursor-pointer select-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/65"
                       >
-                        <img
-                          src={beingWorldWordmarkLight}
-                          alt={catalog?.site?.title || 'Being 的世界'}
-                          width={960}
-                          height={325}
-                          fetchPriority="high"
-                          decoding="async"
-                          className="block h-auto w-full"
+                        <BeingWorldWordmark
+                          palette={palette}
+                          sweepKey={wordmarkSweepKey}
+                          size="hero"
                         />
-                        {/* Hover 沿手写墨迹轮廓流动的香槟金光学扫光（零矩形边缘） */}
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 overflow-hidden opacity-0 transition-opacity duration-300 group-hover/wordmark:opacity-100"
-                          style={{
-                            WebkitMaskImage: `url(${beingWorldWordmarkLight})`,
-                            maskImage: `url(${beingWorldWordmarkLight})`,
-                            WebkitMaskSize: '100% 100%',
-                            maskSize: '100% 100%',
-                            WebkitMaskRepeat: 'no-repeat',
-                            maskRepeat: 'no-repeat',
-                          }}
-                        >
-                          <span className="block h-full w-[55%] -translate-x-full -skew-x-12 bg-gradient-to-r from-transparent via-[#F0D69A]/90 to-transparent transition-transform duration-700 ease-out group-hover/wordmark:translate-x-[260%]" />
-                        </span>
-
-                        {/* 点击手写墨迹触发的一次性香槟金流光重镀 */}
-                        {wordmarkSweepKey > 0 && !reduced && (
-                          <span
-                            key={`wm-sweep-${wordmarkSweepKey}`}
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 overflow-hidden"
-                            style={{
-                              WebkitMaskImage: `url(${beingWorldWordmarkLight})`,
-                              maskImage: `url(${beingWorldWordmarkLight})`,
-                              WebkitMaskSize: '100% 100%',
-                              maskSize: '100% 100%',
-                              WebkitMaskRepeat: 'no-repeat',
-                              maskRepeat: 'no-repeat',
-                            }}
-                          >
-                            <motion.span
-                              initial={{ x: '-120%', opacity: 0.95 }}
-                              animate={{ x: '260%', opacity: [0.95, 1, 0] }}
-                              transition={{ duration: 0.82, ease: [0.22, 1, 0.36, 1] }}
-                              className="block h-full w-[58%] -skew-x-12 bg-gradient-to-r from-transparent via-[#F7DF9E] to-transparent"
-                            />
-                          </span>
-                        )}
                       </button>
                     </h1>
                     <div className="mt-2.5 flex min-h-[24px] w-full items-center justify-end gap-3">
@@ -1190,8 +1240,8 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                           animate={{ opacity: 1, y: 0 }}
                           exit={reduced ? { opacity: 1 } : { opacity: 0, y: -4 }}
                           transition={{ duration: reduced ? 0.01 : 0.28, ease: [0.22, 1, 0.36, 1] }}
-                          className={`text-right font-editorial text-[13.5px] leading-[1.7] tracking-[0.04em] sm:text-[14px] ${
-                            whisperTagline ? 'text-[#E9CFA0]/92' : 'text-[#F5F2EB]/66'
+                          className={`text-right font-editorial font-light text-[13.5px] leading-[1.75] tracking-[0.06em] sm:text-[14px] ${
+                            whisperTagline ? 'text-[#E9CFA0]/92' : 'text-[#E8E2D4]/64'
                           }`}
                         >
                           {displayedTagline}
@@ -1200,7 +1250,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                     </div>
                   </div>
 
-                  {/* 精密测绘几何分割丝线（右侧香槟金小菱形为隐秘「小世界随机罗盘」彩蛋） */}
+                  {/* 油画刮刀笔锋分割线（右侧香槟金小菱形为隐秘「小世界随机罗盘」彩蛋） */}
                   <div className="my-5 flex w-full items-center gap-2.5 sm:my-6">
                     <span
                       aria-hidden="true"
@@ -1210,7 +1260,12 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         boxShadow: `0 0 10px ${rgbStr(palette.primary, 0.78)}`,
                       }}
                     />
-                    <span className="h-[1px] flex-1 bg-gradient-to-r from-white/24 via-white/12 to-white/22" />
+                    <BrushStrokeRule
+                      color={palette.primary}
+                      secondaryColor={[245, 242, 235]}
+                      opacity={0.44}
+                      className="h-[6px] flex-1"
+                    />
                     <button
                       type="button"
                       onClick={handleCompassShuffle}
@@ -1277,17 +1332,26 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                             <span aria-hidden="true" className="hidden text-white/25 min-[380px]:inline">
                               ·
                             </span>
-                            <span className="font-editorial tracking-[0.04em] text-[#D4AF6A]/92 sm:tracking-[0.06em]">
+                            <button
+                              type="button"
+                              onClick={() => setSideBOpen(true)}
+                              data-testid="cinema-side-b-trigger"
+                              data-no-canvas-dblclick="true"
+                              title="点击翻看黑胶 SIDE B 压片档案"
+                              className="cursor-pointer border-b border-transparent font-editorial tracking-[0.04em] text-[#D4AF6A]/92 transition-colors hover:border-[#D4AF6A]/70 hover:text-[#F3D89E] focus:outline-none focus-visible:border-[#D4AF6A] sm:tracking-[0.06em]"
+                            >
                               原声《{song.title}》
-                            </span>
+                            </button>
                           </span>
                         )}
                       </div>
 
-                      <h2 className="mt-3 font-editorial text-[26px] font-medium leading-[1.32] tracking-[0.01em] text-[#F8F6F0] sm:text-[31px] lg:text-[34px]">
+                      <h2 className="mt-3 font-editorial-title text-[26px] leading-[1.42] tracking-[0.03em] text-[#F2EDE2] sm:text-[31px] lg:text-[34px]">
                         <Link
                           to={`/episode/${focusedEpisode.slug}`}
                           onClick={handlePullIntoEpisode}
+                          onPointerEnter={handleWarmSpreadRoute}
+                          onFocus={handleWarmSpreadRoute}
                           className="transition-opacity hover:opacity-82 focus:outline-none focus-visible:underline"
                         >
                           {focusedEpisode.title}
@@ -1304,7 +1368,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         isMusicPlaying={isFocusedMusicPlaying}
                       />
 
-                      {/* 高定音响实体键质感双主角按钮组：原声曲 × 听我读 × 翻开这一篇 */}
+                      {/* 高定音响实体键质感双主角按钮组：拉开主次节奏（唯一实心主行动 × 通透次级轻胶囊） */}
                       <div className="mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
                         {hasPlayableSong && (
                           <MagneticSurface>
@@ -1312,17 +1376,17 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                               type="button"
                               onClick={() => handlePlayFocusedSong(focusedEpisode)}
                               data-testid="stage-play-focused-btn"
-                              className={`group/play inline-flex h-11 items-center gap-2 rounded-full pl-1.5 pr-4 text-[13px] font-medium transition-all active:scale-[0.98] sm:pr-4.5 ${
+                              className={`group/play inline-flex items-center gap-2 rounded-full pl-1.5 text-[13px] font-medium transition-all active:scale-[0.98] ${
                                 narrationButtonPrimary
-                                  ? 'border border-white/22 bg-white/[0.04] text-[#F5F2EB] backdrop-blur-md hover:border-[#F5F2EB]/55 hover:bg-white/[0.1]'
-                                  : 'bg-[#F5F2EB] text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
+                                  ? 'h-10 border border-white/16 bg-white/[0.03] pr-4 text-[#F5F2EB]/84 backdrop-blur-md hover:border-[#F5F2EB]/48 hover:bg-white/[0.09] hover:text-[#F5F2EB]'
+                                  : 'h-11 bg-[#F5F2EB] pr-4.5 text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
                               }`}
                             >
                               <span
-                                className={`flex h-8 w-8 items-center justify-center rounded-full transition-transform duration-300 group-hover/play:scale-105 ${
+                                className={`flex items-center justify-center rounded-full transition-transform duration-300 group-hover/play:scale-105 ${
                                   narrationButtonPrimary
-                                    ? 'border border-white/16 bg-white/[0.06] text-[#F5F2EB]'
-                                    : 'bg-[#0E0F13] text-[#F5F2EB]'
+                                    ? 'h-7 w-7 border border-white/14 bg-white/[0.05] text-[#F5F2EB]'
+                                    : 'h-8 w-8 bg-[#0E0F13] text-[#F5F2EB]'
                                 }`}
                               >
                                 {isFocusedMusicPlaying ? (
@@ -1347,23 +1411,23 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                               onClick={() => handlePlayFocusedNarration(focusedEpisode)}
                               data-testid="stage-play-narration-btn"
                               data-narration-active={isFocusedNarrationPlaying ? 'true' : 'false'}
-                              className={`group/voice inline-flex h-11 items-center gap-2 rounded-full pl-1.5 pr-4 text-[13px] font-medium transition-all active:scale-[0.98] sm:pr-4.5 ${
+                              className={`group/voice inline-flex items-center gap-2 rounded-full pl-1.5 text-[13px] font-medium transition-all active:scale-[0.98] ${
                                 narrationButtonPrimary
-                                  ? 'bg-[#F5F2EB] text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
-                                  : 'border border-white/22 bg-white/[0.04] text-[#F5F2EB] backdrop-blur-md hover:border-[#F5F2EB]/55 hover:bg-white/[0.1]'
+                                  ? 'h-11 bg-[#F5F2EB] pr-4.5 text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
+                                  : 'h-10 border border-white/16 bg-white/[0.03] pr-4 text-[#F5F2EB]/84 backdrop-blur-md hover:border-[#F5F2EB]/48 hover:bg-white/[0.09] hover:text-[#F5F2EB]'
                               }`}
                             >
                               <span
-                                className={`flex h-8 w-8 items-center justify-center rounded-full transition-transform duration-300 group-hover/voice:scale-105 ${
+                                className={`flex items-center justify-center rounded-full transition-transform duration-300 group-hover/voice:scale-105 ${
                                   narrationButtonPrimary
-                                    ? 'bg-[#0E0F13] text-[#F5F2EB]'
-                                    : 'border border-white/16 bg-white/[0.06] text-[#D4AF6A]'
+                                    ? 'h-8 w-8 bg-[#0E0F13] text-[#F5F2EB]'
+                                    : 'h-7 w-7 border border-white/14 bg-white/[0.05] text-[#D4AF6A]'
                                 }`}
                               >
                                 {isFocusedNarrationPlaying ? (
                                   <Pause size={12} weight="fill" />
                                 ) : (
-                                  <Waveform size={13} weight="bold" />
+                                  <Waveform size={12} weight="bold" />
                                 )}
                               </span>
                               <span>{narrationButtonText}</span>
@@ -1375,13 +1439,15 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                           <Link
                             to={`/episode/${focusedEpisode.slug}`}
                             onClick={handlePullIntoEpisode}
+                            onPointerEnter={handleWarmSpreadRoute}
+                            onFocus={handleWarmSpreadRoute}
                             data-testid="open-focused-chapter-link"
-                            className="group/read inline-flex h-11 items-center gap-2 rounded-full border border-white/22 bg-white/[0.04] pl-4.5 pr-1.5 text-[13px] font-medium text-[#F5F2EB] backdrop-blur-md transition-all hover:border-[#F5F2EB]/55 hover:bg-white/[0.1] active:scale-[0.98]"
+                            className="group/read inline-flex h-10 items-center gap-2 rounded-full border border-white/16 bg-white/[0.03] pl-4 pr-1.5 text-[13px] font-medium text-[#F5F2EB]/86 backdrop-blur-md transition-all hover:border-[#D4AF6A]/60 hover:bg-white/[0.09] hover:text-[#F5F2EB] active:scale-[0.98]"
                           >
                             <span>翻开这一篇</span>
-                            <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/16 bg-white/[0.05] text-[#F5F2EB] transition-all duration-300 group-hover/read:border-[#D4AF6A]/60 group-hover/read:bg-white/[0.12]">
+                            <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/14 bg-white/[0.05] text-[#F5F2EB] transition-all duration-300 group-hover/read:border-[#D4AF6A]/60 group-hover/read:bg-white/[0.12]">
                               <ArrowRight
-                                size={13}
+                                size={12}
                                 weight="bold"
                                 className="transition-transform duration-300 group-hover/read:translate-x-0.5"
                               />
@@ -1392,9 +1458,9 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                     </motion.div>
                   </AnimatePresence>
 
-                  {/* 极克制底部轻行动条 */}
-                  <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#F5F2EB]/54">
-                    {playableSongs.length > 0 && (
+                  {/* 极克制底部轻行动条（去掉与顶栏重复的展厅入口，把留白还给画作） */}
+                  {playableSongs.length > 0 && (
+                    <div className="mt-6 flex items-center text-xs text-[#F5F2EB]/54">
                       <button
                         type="button"
                         onClick={handlePlayFullEp}
@@ -1408,17 +1474,8 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                         )}
                         <span>{isPlayingAnyAlbumSong ? '暂停连播全辑' : '连播全部原声'}</span>
                       </button>
-                    )}
-
-                    <Link
-                      to="/worlds"
-                      onClick={handlePullOutToWorlds}
-                      className="inline-flex items-center gap-1 border-b border-transparent pb-0.5 transition-colors hover:border-[#D4AF6A]/60 hover:text-[#F5F2EB]"
-                    >
-                      <span>浏览全部 {episodes.length} 个小世界</span>
-                      <ArrowRight size={11} weight="bold" />
-                    </Link>
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -1454,7 +1511,26 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
             showOpenChapterLink
             onPlaySong={handlePlayFocusedSong}
             onPlayNarration={handlePlayFocusedNarration}
+            onInspectSideB={
+              focusedEpisode?.themeSong
+                ? () => {
+                    setLightboxOpen(false);
+                    setSideBOpen(true);
+                  }
+                : undefined
+            }
             onClose={() => setLightboxOpen(false)}
+          />
+        )}
+      </Suspense>
+
+      <Suspense fallback={null}>
+        {sideBOpen && (
+          <VinylSideBModal
+            episode={focusedEpisode}
+            isPlayingMusic={isFocusedMusicPlaying}
+            onPlaySong={hasPlayableSong ? handlePlayFocusedSong : undefined}
+            onClose={() => setSideBOpen(false)}
           />
         )}
       </Suspense>
@@ -1478,6 +1554,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
             open={aboutOpen}
             onClose={() => setAboutOpen(false)}
             site={catalog?.site}
+            palette={palette}
           />
         )}
       </Suspense>

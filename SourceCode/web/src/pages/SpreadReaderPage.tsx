@@ -1,21 +1,27 @@
 import {
+  Aperture,
   ArrowLeft,
   ArrowRight,
   ArrowSquareOut,
   BookOpenText,
+  Check,
   Crosshair,
+  FrameCorners,
+  MagnifyingGlass,
   MusicNotes,
   Pause,
   Play,
   SquaresFour,
   Waveform,
 } from '@phosphor-icons/react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
+import { ColophonSignature } from '../components/ArtistSignature';
 import { BrandLogo } from '../components/BrandLogo';
+import { BrushStrokeBar, BrushStrokeRule } from '../components/BrushStrokeAccent';
 import { LyricsView } from '../components/LyricsView';
 import { TranscriptView } from '../components/TranscriptView';
 import { UnifiedTrackConsole } from '../components/UnifiedTrackConsole';
@@ -25,9 +31,12 @@ import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
 import { copyTextToClipboard } from '../lib/clipboard';
 import {
+  buildFallbackPigmentSwatches,
   DEFAULT_STUDY_PALETTE,
   extractCoverPalette,
+  extractCoverPigmentSwatches,
   type CoverPalette,
+  type PigmentSwatch,
 } from '../lib/coverPalette';
 import {
   findActivePosition,
@@ -48,8 +57,38 @@ const AboutModal = lazy(() =>
 const ArtworkLightbox = lazy(() =>
   import('../components/ArtworkLightbox').then((m) => ({ default: m.ArtworkLightbox }))
 );
+const DarkroomImmersionOverlay = lazy(() =>
+  import('../components/DarkroomImmersionOverlay').then((m) => ({
+    default: m.DarkroomImmersionOverlay,
+  }))
+);
+const QuotePostcardModal = lazy(() =>
+  import('../components/QuotePostcardModal').then((m) => ({
+    default: m.QuotePostcardModal,
+  }))
+);
+const VinylSideBModal = lazy(() =>
+  import('../components/VinylSideBModal').then((m) => ({
+    default: m.VinylSideBModal,
+  }))
+);
 
 type ReaderContentTab = 'article' | 'lyrics';
+
+const MAX_SPREAD_TRANSCRIPT_CACHE = 24;
+const spreadTranscriptCache = new Map<string, TranscriptData>();
+
+function cacheSpreadTranscript(slug: string, data: TranscriptData): void {
+  if (spreadTranscriptCache.has(slug)) {
+    spreadTranscriptCache.delete(slug);
+  }
+  while (spreadTranscriptCache.size >= MAX_SPREAD_TRANSCRIPT_CACHE) {
+    const oldest = spreadTranscriptCache.keys().next().value;
+    if (!oldest) break;
+    spreadTranscriptCache.delete(oldest);
+  }
+  spreadTranscriptCache.set(slug, data);
+}
 
 interface MobileMiniPlayerProps {
   title: string;
@@ -143,8 +182,22 @@ export function SpreadReaderPage() {
 
   const [aboutOpen, setAboutOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [quoteToast, setQuoteToast] = useState<string | null>(null);
+  const [sideBOpen, setSideBOpen] = useState(false);
+  const [immersionOpen, setImmersionOpen] = useState(false);
+  const { scrollYProgress } = useScroll();
+  const smoothReadProgress = useSpring(scrollYProgress, { stiffness: 120, damping: 28, mass: 0.4 });
+  const [quoteToast, setQuoteToast] = useState<{ message: string; quote: string } | null>(null);
+  const [postcardQuote, setPostcardQuote] = useState<string | null>(null);
+  const [sigRedrawKey, setSigRedrawKey] = useState(0);
+  const [colophonPaletteOpen, setColophonPaletteOpen] = useState(false);
+  const [colophonSwatches, setColophonSwatches] = useState<PigmentSwatch[]>([]);
+  const [copiedSwatchHex, setCopiedSwatchHex] = useState<string | null>(null);
   const [followLyrics, setFollowLyrics] = useState(true);
+  const [followNarration, setFollowNarration] = useState(true);
+  const [transcriptSearchOpen, setTranscriptSearchOpen] = useState(false);
+  const [transcriptQuery, setTranscriptQuery] = useState('');
+  const [transcriptCanRecenter, setTranscriptCanRecenter] = useState(false);
+  const [recenterNonce, setRecenterNonce] = useState(0);
   const [selectedTrack, setSelectedTrack] = useState<TrackMode>('narration');
   const [contentTab, setContentTab] = useState<ReaderContentTab>('article');
   const [showMobileMiniBar, setShowMobileMiniBar] = useState(false);
@@ -154,8 +207,10 @@ export function SpreadReaderPage() {
   const [transcriptError, setTranscriptError] = useState<string | null>(null);
 
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
+  const searchToggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileDeckRef = useRef<HTMLDivElement | null>(null);
   const quoteToastTimerRef = useRef<number | null>(null);
+  const swatchCopyTimerRef = useRef<number | null>(null);
   const syncedRouteSlugRef = useRef<string | null>(null);
   const wasAlignedToActiveSlugRef = useRef<boolean>(false);
   const prevMusicPlayingKeyRef = useRef<string>('');
@@ -163,6 +218,7 @@ export function SpreadReaderPage() {
   useEffect(() => {
     return () => {
       if (quoteToastTimerRef.current) window.clearTimeout(quoteToastTimerRef.current);
+      if (swatchCopyTimerRef.current) window.clearTimeout(swatchCopyTimerRef.current);
     };
   }, []);
 
@@ -298,6 +354,14 @@ export function SpreadReaderPage() {
   useEffect(() => {
     if (!activeEpisode) return;
     setFollowLyrics(true);
+    setFollowNarration(true);
+    setTranscriptSearchOpen(false);
+    setTranscriptQuery('');
+    setTranscriptCanRecenter(false);
+    setColophonPaletteOpen(false);
+    setPostcardQuote(null);
+    setSideBOpen(false);
+    setCopiedSwatchHex(null);
     window.scrollTo({ top: 0, behavior: 'auto' });
     const siteTitle = catalog?.site?.title || 'Being 的世界';
     document.title = `${activeEpisode.title} · ${siteTitle}`;
@@ -336,6 +400,13 @@ export function SpreadReaderPage() {
       setTranscript(null);
       return;
     }
+    const cached = spreadTranscriptCache.get(activeEpisode.slug);
+    if (cached) {
+      setTranscript(cached);
+      setTranscriptLoading(false);
+      setTranscriptError(null);
+      return;
+    }
     let active = true;
     setTranscriptLoading(true);
     setTranscriptError(null);
@@ -346,6 +417,7 @@ export function SpreadReaderPage() {
         return res.json() as Promise<TranscriptData>;
       })
       .then((data) => {
+        cacheSpreadTranscript(activeEpisode.slug, data);
         if (active) {
           setTranscript(data);
           setTranscriptLoading(false);
@@ -382,10 +454,29 @@ export function SpreadReaderPage() {
   useEffect(() => {
     if (!activeEpisode) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (aboutOpen || lightboxOpen) return;
+      if (aboutOpen || lightboxOpen || immersionOpen || sideBOpen || Boolean(postcardQuote)) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+
+      if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setImmersionOpen(true);
+        return;
+      }
+
+      if (
+        e.key === '/' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        contentTab === 'article' &&
+        Boolean(transcript)
+      ) {
+        e.preventDefault();
+        setTranscriptSearchOpen(true);
         return;
       }
 
@@ -435,6 +526,9 @@ export function SpreadReaderPage() {
     activeEpisode,
     aboutOpen,
     lightboxOpen,
+    immersionOpen,
+    sideBOpen,
+    postcardQuote,
     selectedTrack,
     contentTab,
     isThisEpisode,
@@ -562,18 +656,31 @@ export function SpreadReaderPage() {
   const handleDoubleClickQuote = useCallback(
     (sentenceText: string) => {
       if (!activeEpisode) return;
+      const trimmed = sentenceText.trim();
       const siteTitle = catalog?.site?.title || 'Being 的世界';
-      const formatted = `「${sentenceText.trim()}」\n-- ${activeEpisode.title} · ${siteTitle}`;
+      const formatted = `「${trimmed}」\n-- ${activeEpisode.title} · ${siteTitle}`;
       void copyTextToClipboard(formatted).then((ok) => {
-        setQuoteToast(ok ? '已抄录这一句' : '剪贴板受限，请手动选中复制');
+        setQuoteToast({
+          message: ok ? '已抄录这一句' : '剪贴板受限，仍可存为画签',
+          quote: trimmed,
+        });
         if (quoteToastTimerRef.current) window.clearTimeout(quoteToastTimerRef.current);
         quoteToastTimerRef.current = window.setTimeout(() => {
           setQuoteToast(null);
-        }, 2200);
+        }, 4200);
       });
     },
     [activeEpisode, catalog?.site?.title]
   );
+
+  const handleOpenQuotePostcard = useCallback((quote: string) => {
+    if (quoteToastTimerRef.current) {
+      window.clearTimeout(quoteToastTimerRef.current);
+      quoteToastTimerRef.current = null;
+    }
+    setQuoteToast(null);
+    setPostcardQuote(quote);
+  }, []);
 
   const handleSeekLyric = useCallback(
     (startSec: number) => {
@@ -599,8 +706,49 @@ export function SpreadReaderPage() {
   );
 
   const coverUrl = activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined;
+  const coverHdUrl = activeEpisode?.coverHdUrl ? resolveMediaUrl(activeEpisode.coverHdUrl) : undefined;
   const writtenDate = formatEpisodeDate(activeEpisode);
   const writtenDateTooltip = formatEpisodeDateTimeTooltip(activeEpisode);
+
+  const handleToggleColophonSignature = useCallback(() => {
+    setSigRedrawKey((k) => k + 1);
+    setColophonPaletteOpen((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    if (!colophonPaletteOpen) return;
+    let cancelled = false;
+    setColophonSwatches(buildFallbackPigmentSwatches(coverPalette));
+    void extractCoverPigmentSwatches(coverUrl, coverPalette).then((sw) => {
+      if (!cancelled) setColophonSwatches(sw);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [colophonPaletteOpen, coverUrl, coverPalette]);
+
+  const handleCopySwatchHex = useCallback((hex: string) => {
+    void copyTextToClipboard(hex).then((ok) => {
+      if (!ok) return;
+      setCopiedSwatchHex(hex);
+      if (swatchCopyTimerRef.current) window.clearTimeout(swatchCopyTimerRef.current);
+      swatchCopyTimerRef.current = window.setTimeout(() => {
+        setCopiedSwatchHex((prev) => (prev === hex ? null : prev));
+      }, 1600);
+    });
+  }, []);
+
+  const getSpreadCoverImage = useCallback((): HTMLImageElement | null => {
+    return (
+      (document.querySelector(
+        '[data-testid="spread-left-page"] [data-testid="sleeve-cover-trigger"] img'
+      ) as HTMLImageElement | null) ||
+      (document.querySelector(
+        '[data-testid="spread-right-page"] [data-testid="sleeve-cover-trigger"] img'
+      ) as HTMLImageElement | null) ||
+      null
+    );
+  }, []);
 
   const launchBackToCinema = useCallback(() => {
     if (!activeEpisode || !coverUrl) return;
@@ -608,10 +756,11 @@ export function SpreadReaderPage() {
       slug: activeEpisode.slug,
       targetKey: `cinema:${activeEpisode.slug}`,
       coverUrl,
+      sourceImage: getSpreadCoverImage(),
       palette: coverPalette,
       kind: 'emerge-from-painting',
     });
-  }, [activeEpisode, coverUrl, coverPalette, launchArtworkFlight]);
+  }, [activeEpisode, coverUrl, coverPalette, getSpreadCoverImage, launchArtworkFlight]);
 
   const launchOutToWorlds = useCallback(() => {
     if (!activeEpisode || !coverUrl) return;
@@ -619,10 +768,11 @@ export function SpreadReaderPage() {
       slug: activeEpisode.slug,
       targetKey: `worlds:${activeEpisode.slug}`,
       coverUrl,
+      sourceImage: getSpreadCoverImage(),
       palette: coverPalette,
       kind: 'emerge-from-painting',
     });
-  }, [activeEpisode, coverUrl, coverPalette, launchArtworkFlight]);
+  }, [activeEpisode, coverUrl, coverPalette, getSpreadCoverImage, launchArtworkFlight]);
 
   const activeAudioTotal =
     duration > 0
@@ -632,18 +782,20 @@ export function SpreadReaderPage() {
         : activeEpisode?.durationSec || 0;
 
   return (
-    <div className="relative min-h-[100dvh] overflow-x-clip bg-[#0A0B0E] text-[#F5F2EB]">
+    <div className="relative min-h-[100dvh] overflow-x-clip bg-[#0B0A0C] text-[#F2EDE2]">
       <ApertureBackdrop
         coverUrl={coverUrl}
         episodeNumber={activeEpisode?.episodeNumber || 1}
         totalEpisodes={orderedEpisodes.length || 6}
         palette={coverPalette}
         isPlaying={isThisEpisode && isPlaying}
+        paused={aboutOpen || lightboxOpen || immersionOpen || sideBOpen || Boolean(postcardQuote)}
         mode="reader"
+        thoughtProgress={scrollYProgress}
       />
 
       {/* 暗房通透书眉顶栏 */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0A0B0E]/82 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0A0C]/82 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-10">
           <div className="flex shrink-0 items-center gap-2">
             <Link
@@ -687,13 +839,42 @@ export function SpreadReaderPage() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAboutOpen(true)}
-            className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-white/14 bg-white/[0.03] px-3.5 text-xs font-medium text-[#F5F2EB]/74 transition-colors hover:border-white/40 hover:bg-white/[0.08] hover:text-[#F5F2EB]"
-          >
-            关于
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {activeEpisode && (
+              <button
+                type="button"
+                onClick={() => setImmersionOpen(true)}
+                data-testid="enter-immersion-btn"
+                aria-label="熄灯听画"
+                title="熄灯听画 · 纯画听绪沉浸态（快捷键 L）"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/14 bg-white/[0.03] px-2.5 text-xs font-medium text-[#F5F2EB]/74 transition-all hover:border-[#D4AF6A]/55 hover:bg-white/[0.09] hover:text-[#F5F2EB] min-[420px]:px-3.5"
+              >
+                <Aperture size={13} weight="regular" className="text-[#D4AF6A]" />
+                <span className="hidden min-[420px]:inline">熄灯听画</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-white/14 bg-white/[0.03] px-3.5 text-xs font-medium text-[#F5F2EB]/74 transition-colors hover:border-white/40 hover:bg-white/[0.08] hover:text-[#F5F2EB]"
+            >
+              关于
+            </button>
+          </div>
+        </div>
+        {/* 随单篇思绪推进的 1.5px 油画主色阅读光丝 */}
+        <div
+          aria-hidden="true"
+          data-testid="reader-thought-progress"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] overflow-hidden bg-white/[0.03]"
+        >
+          <motion.div
+            style={{
+              scaleX: reduced ? scrollYProgress : smoothReadProgress,
+              backgroundImage: `linear-gradient(90deg, rgba(${coverPalette.primary[0]}, ${coverPalette.primary[1]}, ${coverPalette.primary[2]}, 0.82), rgba(212, 175, 106, 0.92))`,
+            }}
+            className="h-full w-full origin-left"
+          />
         </div>
       </header>
 
@@ -724,7 +905,7 @@ export function SpreadReaderPage() {
               <aside
                 aria-label="声光画境与统一播放控台"
                 data-testid="spread-left-page"
-                className="flex border-r border-white/[0.06] sticky top-14 h-[calc(100dvh-3.5rem)] flex-col justify-center px-8 py-8 xl:px-12"
+                className="relative flex sticky top-14 h-[calc(100dvh-3.5rem)] flex-col justify-center px-8 py-8 after:pointer-events-none after:absolute after:inset-y-12 after:right-0 after:w-[1px] after:bg-gradient-to-b after:from-transparent after:via-white/[0.08] after:to-transparent xl:px-12"
               >
                 <div className="group relative mx-auto w-full max-w-[348px] shrink-0 xl:max-w-[388px]">
                   <VinylSleeveArt
@@ -735,7 +916,8 @@ export function SpreadReaderPage() {
                     isPlayingMusic={isMusicPlaying}
                     isPlayingNarration={isNarrationPlaying}
                     isActiveAudio={isThisEpisode && isPlaying}
-                    enableRhythmLight
+                    enableRhythmLight={!immersionOpen}
+                    thoughtProgress={reduced ? scrollYProgress : smoothReadProgress}
                     hasSong={Boolean(activeEpisode.themeSong)}
                     songTitle={activeEpisode.themeSong?.title}
                     variant="spread"
@@ -790,7 +972,8 @@ export function SpreadReaderPage() {
                     isPlayingMusic={isMusicPlaying}
                     isPlayingNarration={isNarrationPlaying}
                     isActiveAudio={isThisEpisode && isPlaying}
-                    enableRhythmLight
+                    enableRhythmLight={!immersionOpen}
+                    thoughtProgress={reduced ? scrollYProgress : smoothReadProgress}
                     hasSong={Boolean(activeEpisode.themeSong)}
                     songTitle={activeEpisode.themeSong?.title}
                     variant="spread"
@@ -832,9 +1015,15 @@ export function SpreadReaderPage() {
                         ·
                       </span>
                       {activeEpisode.themeSong?.title && (
-                        <span className="text-[#F5F2EB]/60">
+                        <button
+                          type="button"
+                          onClick={() => setSideBOpen(true)}
+                          data-testid="spread-vinyl-side-b-btn"
+                          title="点击翻看黑胶 SIDE B 压片档案"
+                          className="cursor-pointer border-b border-transparent font-editorial tracking-[0.04em] text-[#E5DEC9]/72 transition-colors hover:border-[#D4AF6A]/70 hover:text-[#F3D89E] focus:outline-none focus-visible:border-[#D4AF6A]"
+                        >
                           原声《{activeEpisode.themeSong.title}》
-                        </span>
+                        </button>
                       )}
                       {activeEpisode.themeSong?.title && activeEpisode.feishuUrl && (
                         <span aria-hidden="true">·</span>
@@ -854,12 +1043,18 @@ export function SpreadReaderPage() {
                   )}
                 </div>
 
-                <h1 className="mt-3 break-words font-editorial text-[26px] font-medium leading-[1.35] tracking-[0.01em] text-[#F8F6F0] sm:text-[30px] lg:text-[32px]">
+                <h1 className="mt-3 break-words font-editorial-title text-[26px] leading-[1.42] tracking-[0.03em] text-[#F3EEE3] sm:text-[30px] lg:text-[32px]">
                   {activeEpisode.title}
                 </h1>
 
                 {activeEpisode.summary && (
-                  <p className="mt-4 border-l-2 border-[#D4AF6A]/45 pl-4 text-[14.5px] leading-[1.88] text-[#F5F2EB]/66 sm:text-[15px]">
+                  <p className="relative mt-4 pl-4 font-editorial font-light text-[15px] leading-[1.96] tracking-[0.03em] text-[#DCD5C7]/76 sm:text-[15.5px]">
+                    <BrushStrokeBar
+                      color={coverPalette.primary}
+                      secondaryColor={[212, 175, 106]}
+                      opacity={0.82}
+                      className="absolute top-0.5 bottom-0.5 left-0 h-[calc(100%-0.25rem)] w-[5px]"
+                    />
                     {activeEpisode.summary}
                   </p>
                 )}
@@ -913,9 +1108,11 @@ export function SpreadReaderPage() {
                       />
                     )}
                     {contentTab === 'article' && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 -bottom-[1px] h-[1.5px] bg-[#F5F2EB]"
+                      <BrushStrokeRule
+                        color={[245, 242, 235]}
+                        secondaryColor={coverPalette.primary}
+                        opacity={0.94}
+                        className="absolute inset-x-0 -bottom-[2px] h-[4.5px] w-full"
                       />
                     )}
                   </button>
@@ -947,17 +1144,19 @@ export function SpreadReaderPage() {
                         />
                       )}
                       {contentTab === 'lyrics' && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-x-0 -bottom-[1px] h-[1.5px] bg-[#D4AF6A]"
+                        <BrushStrokeRule
+                          color={[212, 175, 106]}
+                          secondaryColor={coverPalette.primary}
+                          opacity={0.96}
+                          className="absolute inset-x-0 -bottom-[2px] h-[4.5px] w-full"
                         />
                       )}
                     </button>
                   )}
                 </div>
 
-                {/* 页签右侧上下文轻操作：歌词态提供跟随回正，正文态播歌时提供一键直达歌词 */}
-                <div className="flex items-center gap-2 pb-2.5">
+                {/* 页签右侧上下文轻操作：歌词态提供跟随回正，正文态收折检索与朗读跟随图标 */}
+                <div className="flex items-center gap-1.5 pb-2.5">
                   {contentTab === 'lyrics' && hasTimedLyrics && (
                     <button
                       type="button"
@@ -984,6 +1183,73 @@ export function SpreadReaderPage() {
                       <MusicNotes size={11} weight="fill" />
                       <span>查看同步歌词</span>
                     </button>
+                  )}
+
+                  {contentTab === 'article' && transcript && !transcriptLoading && !transcriptError && (
+                    <>
+                      {transcriptCanRecenter && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFollowNarration(true);
+                            setRecenterNonce((n) => n + 1);
+                          }}
+                          data-testid="transcript-recenter-btn"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[#F5F2EB] px-2.5 text-[11px] font-medium text-[#0E0F12] transition-colors hover:bg-white"
+                        >
+                          <Crosshair size={11} weight="bold" />
+                          <span>回到当前句</span>
+                        </button>
+                      )}
+
+                      <button
+                        ref={searchToggleBtnRef}
+                        type="button"
+                        onClick={() => {
+                          setTranscriptSearchOpen((prev) => {
+                            if (prev) setTranscriptQuery('');
+                            return !prev;
+                          });
+                        }}
+                        aria-expanded={transcriptSearchOpen}
+                        aria-label={transcriptSearchOpen ? '收起正文检索' : '展开正文检索'}
+                        title="在正文中检索关键词（快捷键 /）"
+                        data-testid="transcript-search-toggle"
+                        className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/65 ${
+                          transcriptSearchOpen || transcriptQuery.trim().length > 0
+                            ? 'border-[#D4AF6A]/48 bg-[#D4AF6A]/[0.12] text-[#EBD29B]'
+                            : 'border-transparent bg-transparent text-[#F5F2EB]/44 hover:border-white/14 hover:bg-white/[0.05] hover:text-[#F5F2EB]/88'
+                        }`}
+                      >
+                        <MagnifyingGlass size={14} weight={transcriptSearchOpen ? 'bold' : 'regular'} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setFollowNarration((prev) => !prev)}
+                        aria-pressed={followNarration}
+                        aria-label={followNarration ? '关闭朗读跟随' : '开启朗读跟随'}
+                        title={
+                          followNarration
+                            ? '朗读跟随已开启（点击暂停自动滚动）'
+                            : '朗读跟随已关闭（点击开启自动滚动）'
+                        }
+                        data-testid="transcript-follow-toggle"
+                        className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/65 ${
+                          followNarration
+                            ? 'border-white/14 bg-white/[0.05] text-[#F5F2EB]/76 hover:border-white/30 hover:text-[#F5F2EB]'
+                            : 'border-transparent bg-transparent text-[#F5F2EB]/34 hover:border-white/14 hover:bg-white/[0.05] hover:text-[#F5F2EB]/75'
+                        }`}
+                      >
+                        <Crosshair size={14} weight={followNarration ? 'bold' : 'regular'} />
+                        {followNarration && isNarrationPlaying && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#D4AF6A]"
+                          />
+                        )}
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1024,6 +1290,7 @@ export function SpreadReaderPage() {
                       isMusicActive={isMusicActive}
                       following={followLyrics}
                       hasAudio={hasPlayableMusic}
+                      accentRgb={coverPalette.primary}
                       variant="stage"
                       onFollowingChange={setFollowLyrics}
                       onSeekLyric={hasTimedLyrics ? handleSeekLyric : undefined}
@@ -1038,26 +1305,91 @@ export function SpreadReaderPage() {
                       error={transcriptError}
                       isNarrationActive={isNarrationActive}
                       isPlayingNarration={isNarrationPlaying}
+                      accentRgb={coverPalette.primary}
                       scrollContainerRef={transcriptScrollRef}
+                      searchOpen={transcriptSearchOpen}
+                      onSearchOpenChange={setTranscriptSearchOpen}
+                      query={transcriptQuery}
+                      onQueryChange={setTranscriptQuery}
+                      autoFollow={followNarration}
+                      onAutoFollowChange={setFollowNarration}
+                      recenterNonce={recenterNonce}
+                      onCanRecenterChange={setTranscriptCanRecenter}
+                      searchTriggerRef={searchToggleBtnRef}
                       onSeekSentence={handleSeekSentence}
                       onDoubleClickQuote={handleDoubleClickQuote}
                     />
                     {writtenDate && transcript && !transcriptLoading && !transcriptError && (
-                      <div
-                        data-testid="episode-colophon-date"
-                        className="mt-7 flex items-center justify-end gap-3 text-right"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-[1px] w-8 bg-gradient-to-r from-transparent to-[#D4AF6A]/45"
-                        />
-                        <time
-                          dateTime={activeEpisode.createdAt || activeEpisode.publishedAt}
-                          title={writtenDateTooltip}
-                          className="font-num-tabular text-[11.5px] tracking-[0.16em] text-[#F5F2EB]/56"
+                      <div className="mt-7 flex flex-col items-end">
+                        <div
+                          data-testid="episode-colophon-date"
+                          className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-right"
                         >
-                          写于 {writtenDate}
-                        </time>
+                          <BrushStrokeRule
+                            color={coverPalette.primary}
+                            secondaryColor={[212, 175, 106]}
+                            opacity={0.72}
+                            className="h-[5px] w-11 shrink-0"
+                          />
+                          <ColophonSignature
+                            reDrawKey={sigRedrawKey}
+                            expanded={colophonPaletteOpen}
+                            onClick={handleToggleColophonSignature}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="h-[2.5px] w-[2.5px] shrink-0 rounded-full bg-[#F5F2EB]/34"
+                          />
+                          <time
+                            dateTime={activeEpisode.createdAt || activeEpisode.publishedAt}
+                            title={writtenDateTooltip}
+                            className="font-num-tabular text-[11.5px] tracking-[0.16em] text-[#F5F2EB]/56"
+                          >
+                            写于 {writtenDate}
+                          </time>
+                        </div>
+
+                        {/* 点击文末 Being 签名展开的极轻油画颜料样本档案 */}
+                        <AnimatePresence>
+                          {colophonPaletteOpen && (
+                            <motion.div
+                              data-testid="colophon-pigment-drawer"
+                              initial={reduced ? { opacity: 1 } : { opacity: 0, y: -4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                              transition={{ duration: reduced ? 0.01 : 0.26, ease: [0.22, 1, 0.36, 1] }}
+                              className="mt-3 flex flex-wrap items-center justify-end gap-2.5 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5 backdrop-blur-md"
+                            >
+                              <span className="font-num-tabular text-[9.5px] uppercase tracking-[0.18em] text-[#D4AF6A]/78">
+                                OIL PALETTE · NO.{formatPadNumber(activeEpisode.episodeNumber)}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {colophonSwatches.map((sw, idx) => {
+                                  const isCopied = copiedSwatchHex === sw.hex;
+                                  return (
+                                    <button
+                                      key={`${sw.hex}-${idx}`}
+                                      type="button"
+                                      onClick={() => handleCopySwatchHex(sw.hex)}
+                                      title={`${sw.role} · ${sw.hex}（点击复制色值）`}
+                                      data-testid={`colophon-swatch-${idx}`}
+                                      className="group/sw relative inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.03] px-2 py-1 text-[10px] font-mono text-[#F5F2EB]/72 transition-all hover:border-[#D4AF6A]/60 hover:text-[#F5F2EB]"
+                                    >
+                                      <span
+                                        className="h-2.5 w-2.5 rounded-full border border-white/25"
+                                        style={{ backgroundColor: sw.hex }}
+                                      />
+                                      <span>{isCopied ? '已复制' : sw.hex}</span>
+                                      {isCopied && (
+                                        <Check size={10} weight="bold" className="text-[#D4AF6A]" />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                     )}
                   </>
@@ -1162,7 +1494,7 @@ export function SpreadReaderPage() {
         </main>
       )}
 
-      {/* 双击正文抄录金句时的暗房极轻提示 */}
+      {/* 双击正文抄录金句时的暗房极轻提示 + 顺手「存为画签」入口 */}
       <AnimatePresence>
         {quoteToast && (
           <motion.div
@@ -1173,13 +1505,36 @@ export function SpreadReaderPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.22 }}
-            className="pointer-events-none fixed right-6 bottom-7 z-40 inline-flex items-center gap-2 rounded-full border border-[#D4AF6A]/45 bg-[#101218]/92 px-4 py-2 text-xs font-medium tracking-[0.04em] text-[#F5F2EB] shadow-[0_16px_38px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+            className="fixed right-5 bottom-7 z-40 inline-flex items-center gap-2.5 rounded-full border border-[#D4AF6A]/45 bg-[#101218]/94 py-1.5 pl-4 pr-2 text-xs font-medium tracking-[0.04em] text-[#F5F2EB] shadow-[0_16px_38px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl sm:right-6"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-[#D4AF6A]" />
-            <span>{quoteToast}</span>
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D4AF6A]" />
+            <span>{quoteToast.message}</span>
+            <button
+              type="button"
+              onClick={() => handleOpenQuotePostcard(quoteToast.quote)}
+              data-testid="save-quote-postcard-btn"
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-[#D4AF6A]/55 bg-[#D4AF6A]/14 px-2.5 text-[11px] font-medium text-[#F5E6C4] transition-colors hover:border-[#F5E6C4] hover:bg-[#D4AF6A]/26"
+            >
+              <FrameCorners size={12} weight="regular" />
+              <span>存为画签</span>
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
+
+      <Suspense fallback={null}>
+        {postcardQuote && (
+          <QuotePostcardModal
+            open={Boolean(postcardQuote)}
+            quote={postcardQuote}
+            episode={activeEpisode}
+            coverUrl={coverHdUrl || coverUrl}
+            palette={coverPalette}
+            siteTitle={catalog?.site?.title}
+            onClose={() => setPostcardQuote(null)}
+          />
+        )}
+      </Suspense>
 
       <Suspense fallback={null}>
         {lightboxOpen && (
@@ -1191,7 +1546,45 @@ export function SpreadReaderPage() {
             showOpenChapterLink={false}
             onPlaySong={hasPlayableMusic ? () => handleToggleCurrentMusic() : undefined}
             onPlayNarration={activeEpisode?.audioUrl ? () => handleToggleCurrentNarration() : undefined}
+            onEnterImmersion={() => {
+              setLightboxOpen(false);
+              setImmersionOpen(true);
+            }}
+            onInspectSideB={
+              activeEpisode?.themeSong
+                ? () => {
+                    setLightboxOpen(false);
+                    setSideBOpen(true);
+                  }
+                : undefined
+            }
             onClose={() => setLightboxOpen(false)}
+          />
+        )}
+      </Suspense>
+
+      <Suspense fallback={null}>
+        {sideBOpen && (
+          <VinylSideBModal
+            episode={activeEpisode}
+            isPlayingMusic={isMusicPlaying}
+            onPlaySong={hasPlayableMusic ? () => handleToggleCurrentMusic() : undefined}
+            onClose={() => setSideBOpen(false)}
+          />
+        )}
+      </Suspense>
+
+      <Suspense fallback={null}>
+        {immersionOpen && (
+          <DarkroomImmersionOverlay
+            open={immersionOpen}
+            episode={activeEpisode}
+            totalEpisodes={orderedEpisodes.length || 7}
+            palette={coverPalette}
+            transcript={transcript}
+            onPlaySong={hasPlayableMusic ? () => handleToggleCurrentMusic() : undefined}
+            onPlayNarration={activeEpisode?.audioUrl ? () => handleToggleCurrentNarration() : undefined}
+            onClose={() => setImmersionOpen(false)}
           />
         )}
       </Suspense>
@@ -1202,6 +1595,7 @@ export function SpreadReaderPage() {
             open={aboutOpen}
             onClose={() => setAboutOpen(false)}
             site={catalog?.site}
+            palette={coverPalette}
           />
         )}
       </Suspense>

@@ -1,7 +1,10 @@
 import { MusicNotes } from '@phosphor-icons/react';
+import type React from 'react';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { usePlayerTimeSelector } from '../context/PlayerContext';
+import type { RgbTuple } from '../lib/coverPalette';
 import type { ThemeSongInfo } from '../types/podcast';
+import { BrushStrokeBar } from './BrushStrokeAccent';
 
 interface LyricsViewProps {
   title?: string;
@@ -10,6 +13,7 @@ interface LyricsViewProps {
   isMusicActive: boolean;
   following: boolean;
   hasAudio: boolean;
+  accentRgb?: RgbTuple;
   variant?: 'compact' | 'stage';
   onFollowingChange: (following: boolean) => void;
   onSeekLyric?: (startSec: number) => void;
@@ -88,6 +92,7 @@ export const LyricsView = memo(function LyricsView({
   isMusicActive,
   following,
   hasAudio,
+  accentRgb,
   variant = 'stage',
   onFollowingChange,
   onSeekLyric,
@@ -275,6 +280,11 @@ export const LyricsView = memo(function LyricsView({
       ref={scrollRef}
       role="region"
       aria-label="歌词正文"
+      style={
+        accentRgb
+          ? ({ '--brush-accent-rgb': `${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}` } as React.CSSProperties)
+          : undefined
+      }
       className={`gallery-scroll relative overflow-y-auto pr-2 ${className}`}
     >
       {!hasAudio && (
@@ -284,31 +294,44 @@ export const LyricsView = memo(function LyricsView({
         </div>
       )}
 
-      <div className={isStage ? 'space-y-7 pt-2 pb-16' : 'space-y-5 pb-6'}>
+      <div className={isStage ? 'space-y-8 pt-2 pb-16' : 'space-y-5 pb-6'}>
         {sections.map((section) => (
           <div key={section.id} className={isStage ? 'space-y-2' : 'space-y-1.5'}>
             {section.tag && (
               <div
-                className={`font-num-tabular uppercase text-[#D4AF6A]/68 ${
+                className={`font-num-tabular uppercase text-[#D4AF6A]/46 ${
                   isStage
-                    ? 'pl-3.5 text-[10.5px] font-medium tracking-[0.24em]'
-                    : 'text-[10px] font-medium tracking-[0.22em]'
+                    ? 'pl-4 text-[9.5px] font-normal tracking-[0.28em]'
+                    : 'text-[9.5px] font-normal tracking-[0.24em]'
                 }`}
               >
                 {section.tag}
               </div>
             )}
             <div
-              className={`font-editorial font-normal ${
+              className={`font-editorial font-light ${
                 isStage
-                  ? 'space-y-1.5 text-[16.5px] leading-[2.12] tracking-[0.03em] text-[#F5F2EB]/48 sm:text-[18px]'
-                  : 'space-y-1 text-[14.5px] leading-[1.95] tracking-[0.025em] text-[#F5F2EB]/56'
+                  ? 'space-y-1.5 text-[16.5px] leading-[2.15] tracking-[0.035em] sm:text-[18px]'
+                  : 'space-y-1 text-[14.5px] leading-[1.96] tracking-[0.03em]'
               }`}
             >
               {section.lines.map(({ index, text }) => {
                 const isCurrent = index === activeLine;
                 const startSec = hasTimeline ? lyricTimings?.[index]?.[0] : undefined;
                 const clickable = typeof startSec === 'number' && Boolean(onSeekLyric);
+                const hasActiveDepth = isMusicActive && activeLine >= 0;
+                const dist = hasActiveDepth ? Math.abs(index - activeLine) : -1;
+                const depthToneClass = isCurrent
+                  ? 'lyrics-brush-active font-normal text-[#FAF6EC]'
+                  : hasActiveDepth
+                    ? dist === 1
+                      ? 'text-[#EFE9DC]/72'
+                      : dist === 2
+                        ? 'text-[#E8E2D4]/46'
+                        : 'text-[#E4DDD0]/26'
+                    : isStage
+                      ? 'text-[#EAE4D7]/58'
+                      : 'text-[#EAE4D7]/62';
 
                 return (
                   <p
@@ -322,14 +345,19 @@ export const LyricsView = memo(function LyricsView({
                           }
                         : undefined
                     }
-                    className={`rounded-[6px] border-l-2 transition-all duration-200 ${
-                      isStage ? 'px-3.5 py-1.5' : 'px-2.5 py-0.5'
-                    } ${
-                      isCurrent
-                        ? 'border-[#D4AF6A] bg-white/[0.065] font-medium text-[#FAF8F2]'
-                        : 'border-transparent'
-                    } ${clickable ? 'cursor-pointer hover:bg-white/[0.045] hover:text-[#F5F2EB]/92' : ''}`}
+                    className={`relative rounded-[6px] transition-[color,background-color,opacity] duration-300 ${
+                      isStage ? 'pl-4 pr-3.5 py-1.5' : 'pl-3 pr-2.5 py-0.5'
+                    } ${depthToneClass} ${
+                      clickable ? 'cursor-pointer hover:bg-white/[0.045] hover:text-[#F6F1E6]' : ''
+                    }`}
                   >
+                    {isCurrent && (
+                      <BrushStrokeBar
+                        color={accentRgb || [212, 175, 106]}
+                        secondaryColor={[245, 224, 178]}
+                        className="absolute top-1 bottom-1 left-0.5 h-[calc(100%-0.5rem)] w-[5px]"
+                      />
+                    )}
                     {text}
                   </p>
                 );

@@ -1,6 +1,10 @@
-import { memo, useId } from 'react';
+import { useReducedMotion } from 'motion/react';
+import { memo, useEffect, useId, useRef } from 'react';
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
+
+const TARGET_RPM_DEG_PER_SEC = 20; // 360° / 18s，与原 18s 优雅黑胶转速完全一致
+const STOP_OMEGA_EPSILON = 0.08;
 
 interface CraftVinylDiscProps {
   palette?: CoverPalette;
@@ -32,6 +36,110 @@ export const CraftVinylDisc = memo(function CraftVinylDisc({
   className = '',
 }: CraftVinylDiscProps) {
   const uid = useId().replace(/:/g, '');
+  const reduced = Boolean(useReducedMotion());
+  const rotorRef = useRef<HTMLDivElement | null>(null);
+  const angleRef = useRef<number>(0);
+  const omegaRef = useRef<number>(0);
+  const rafRef = useRef<number>(0);
+  const lastNowRef = useRef<number>(0);
+  const lastPhysicsStateRef = useRef<string>('');
+  const spinningRef = useRef<boolean>(isSpinning);
+  spinningRef.current = isSpinning;
+
+  // 真实唱盘物理角速度惯性控制（零 React 高频重渲染）：
+  // 起播经约 0.42s 电机扭矩平滑提速至 20°/s；暂停或切歌经约 0.55s 真实惯性滑行缓停并保留当前音槽停驻角度，彻底静止或切后台时自动停转 rAF。
+  useEffect(() => {
+    const el = rotorRef.current;
+    if (!el) return;
+
+    const setPhysicsAttr = (nextState: string) => {
+      if (lastPhysicsStateRef.current === nextState) return;
+      lastPhysicsStateRef.current = nextState;
+      el.setAttribute('data-vinyl-physics', nextState);
+    };
+
+    if (reduced) {
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+      omegaRef.current = 0;
+      el.style.transform = '';
+      setPhysicsAttr('reduced');
+      return;
+    }
+
+    const runStep = (nowMs: number) => {
+      if (document.hidden) {
+        rafRef.current = 0;
+        lastNowRef.current = 0;
+        return;
+      }
+
+      const dtSec =
+        lastNowRef.current > 0
+          ? Math.min(0.05, Math.max(0.004, (nowMs - lastNowRef.current) / 1000))
+          : 0.0167;
+      lastNowRef.current = nowMs;
+
+      if (spinningRef.current) {
+        const accel = 1 - Math.exp(-dtSec * 7.5);
+        omegaRef.current += (TARGET_RPM_DEG_PER_SEC - omegaRef.current) * accel;
+        setPhysicsAttr('spinning');
+      } else {
+        omegaRef.current *= Math.exp(-dtSec * 5.2);
+        if (omegaRef.current <= STOP_OMEGA_EPSILON) {
+          omegaRef.current = 0;
+          setPhysicsAttr('idle');
+          rafRef.current = 0;
+          lastNowRef.current = 0;
+          return;
+        }
+        setPhysicsAttr('coasting');
+      }
+
+      angleRef.current = (angleRef.current + omegaRef.current * dtSec) % 360;
+      el.style.transform = `rotate(${angleRef.current.toFixed(3)}deg)`;
+      rafRef.current = window.requestAnimationFrame(runStep);
+    };
+
+    const startIfNeeded = () => {
+      if (document.hidden) return;
+      if (spinningRef.current || omegaRef.current > STOP_OMEGA_EPSILON) {
+        if (!rafRef.current) {
+          lastNowRef.current = 0;
+          setPhysicsAttr(spinningRef.current ? 'spinning' : 'coasting');
+          rafRef.current = window.requestAnimationFrame(runStep);
+        }
+      } else {
+        setPhysicsAttr('idle');
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafRef.current) {
+          window.cancelAnimationFrame(rafRef.current);
+          rafRef.current = 0;
+        }
+        lastNowRef.current = 0;
+      } else {
+        startIfNeeded();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    startIfNeeded();
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+    };
+  }, [isSpinning, reduced]);
+
   const p = palette.primary;
   const s = palette.secondary;
   const epLabel = `SIDE A · ${String(episodeNumber).padStart(2, '0')}`;
@@ -46,12 +154,21 @@ export const CraftVinylDisc = memo(function CraftVinylDisc({
         )}, 0 18px 44px -14px rgba(0, 0, 0, 0.92)`,
       }}
     >
-      {/* 旋转层：黑曜石纹路盘面与实体印刷中心圆标 */}
+      {/* 外层微悬停轻偏（与物理惯性角速度层独立，互不打架） */}
       <div
         className={`relative h-full w-full overflow-hidden rounded-full transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isSpinning ? 'vinyl-spinning' : hoverRotate ? 'group-hover:rotate-[16deg]' : ''
+          !isSpinning && hoverRotate ? 'group-hover:rotate-[16deg]' : ''
         }`}
       >
+        {/* 物理唱盘惯性旋转层：黑曜石纹路盘面与实体印刷中心圆标 */}
+        <div
+          ref={rotorRef}
+          data-vinyl-physics={reduced ? 'reduced' : isSpinning ? 'spinning' : 'idle'}
+          style={!reduced ? { animation: 'none' } : undefined}
+          className={`relative h-full w-full will-change-transform ${
+            isSpinning ? 'vinyl-spinning' : ''
+          }`}
+        >
         <svg
           viewBox="0 0 400 400"
           className="h-full w-full"
@@ -181,6 +298,7 @@ export const CraftVinylDisc = memo(function CraftVinylDisc({
           />
           <circle cx="200" cy="200" r="6.5" fill="#0A0B0E" />
         </svg>
+        </div>
       </div>
 
       {/* 静止顶光层：真实黑胶在美术馆顶射灯下永恒稳定的「双蝶翼绸缎折射高光」（播歌态随音乐节奏轻摆呼吸） */}

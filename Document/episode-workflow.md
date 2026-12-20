@@ -96,16 +96,48 @@ node "C:/Users/PC/.agents/skills/gemini-aigc/scripts/gemini-music.mjs" \
   --label bgm --out-dir SourceCode/episodes/ep-03-your-topic/assets
 ```
 
-3. 配套音乐（可选）：由用户级 Skill `suno-music` 生成并试听定稿，随后默认通过 WASAPI 系统回环录音归档，不走下载或官网导出。录音期间避免播放其他音视频或系统提示音。
+3. 配套音乐（可选 · **优先按契合 Being 音色倾向创作并换声**）：
+   - **后续作曲倾向（默认面向 Being 真实声线设计）**：
+     - **模型与人声**：优先使用 Suno Pro 旗舰 `v6.1`（`chirp-junco`），**不挂 Suno Voices**；人声明确指定 `female contralto / low-alto solo vocal, dry close-mic, conversational Mandarin phrasing`，让旋律自然落在 Being 舒适胸声区（`G3 -- F4`，中位约 `A3 -- D4`），避免冲上 `A#4 / C5` 力量型摇滚飙高音或空灵女高音。
+     - **编曲留白与 `Exclude Styles`**：靠指弹吉他、立式钢琴、大提琴、Rhodes 电钢等清晰原声编曲拉起副歌张力，不在人声轨堆叠多声部合唱；负向排除必加 `backing vocals, choir, duet, harmony, heavy reverb, drenched reverb, crowd, theatrical vibrato, autotune`。
+   - **母带归档与本机 1:1 换声**：定稿后优先通过 `suno-export.mjs --auto` 导出 Suno Pro 官方 MP3（锁定商用版权且零系统串音；当月下载额度用完时再回退 `suno-record.mjs` WASAPI 回环录音，录音期间避免播放其他音视频或系统提示音），随后运行本机 GPU `being-music`（BS-RoFormer 分离 + Seed-VC 44.1 kHz 原调 `0` 半音 + `Clear-Balanced` 清晰均衡混音）替换为 Being 真实歌声并核查长曲分段自然度。
+   - **人声适配三档决策原则（不强求）**：
+     1. **全曲 1:1 换声（首选）**：仅对「纯独唱为主、人声干度高、音域落在舒适区」的曲目执行 `being-music` 整首换声（如 EP03 / EP04 / EP07）。
+     2. **原唱 + 尾奏播客原声点缀（次选 · 签名落款）**：若曲目依赖高音爆发、女高音或双语和声不适合换歌声，但最后一句歌词结束后留有 **10 秒以上纯净舒缓的纯器乐尾奏**（木吉他、独奏钢琴、竖琴等），可直接截取本集播客 `tts/S*.wav` 里的收官金句，通过 `SourceCode/pipeline/add-spoken-echo.mjs` 叠加到纯器乐尾奏中作为作者本人落款（如 EP01 / EP05 / EP06）：
+        - **先试听后落地**：默认预览模式支持 `--insert s1,s2` 一次输出多落点全曲与速听切片到 `.tmp/`，须亲自听验无切字、不与尾奏主旋律（如法国号/小提琴）打架后再加 `--apply` 定稿。
+        - **防切字与防覆盖门禁**：脚本自动按真实 PCM 静音谷向外吸附起止点（避免 Whisper 末字时间戳偏早切掉尾音），默认拦截早于最后一句歌词结束的落点，且禁止在未指定 `--input <干净母带>` 时对已含 `spokenEcho` 的文件重复叠音。
+        - **定稿自动留痕**：`--apply` 会同步写入 `assets/theme-song.mp3` 与 `dist/theme-song.mp3`，在 `assets/theme-song.json` 记录 `spokenEcho` 元数据，并更新及校验 `assets/theme-song-timeline.json` 的 `audioSha256`（既有逐行歌词时间轴保持不变）。
+     3. **完整保留原版**：若尾奏本身是宏大史诗管弦乐或情绪极满、叠加平实口播会打架（如 EP02），直接保持原版，不强行点缀。
 
 ```bash
-node "C:/Users/PC/.agents/skills/suno-music/scripts/suno-record.mjs" \
-  --clip "https://suno.com/song/<clip-uuid>" \
-  --out-dir SourceCode/episodes/ep-03-your-topic/assets \
-  --name theme-song
+# Pro 官方 MP3 导出定稿母带（推荐）
+node "C:/Users/PC/.agents/skills/suno-music/scripts/suno-export.mjs" \
+  --auto --clip "https://suno.com/song/<clip-uuid>" \
+  --out-dir .tmp/suno-master --name suno-master
+
+# 路径 A：适合全曲换声 -> 本机 GPU 1:1 换声为 Being 歌声（输出到 assets/theme-song.mp3）
+"D:/models/being-music/venv-vc/Scripts/python.exe" \
+  "C:/Users/PC/.agents/skills/being-music/scripts/convert.py" \
+  --input .tmp/suno-master/suno-master.mp3 \
+  --out SourceCode/episodes/ep-03-your-topic/assets/theme-song.mp3 \
+  --save-vocal
+
+# 路径 B：不适合换歌声但有纯净器乐尾奏 -> 先试听多落点切片，满意后 --apply 落地
+node SourceCode/pipeline/add-spoken-echo.mjs \
+  --slug ep-06-gentle-expectation \
+  --scene S06 \
+  --text "这大概就是走完这一年之后，我作为一个普通人，对这个世界依然保有的那一点温柔期待。" \
+  --insert 208.2,213.6
+
+node SourceCode/pipeline/add-spoken-echo.mjs \
+  --slug ep-06-gentle-expectation \
+  --scene S06 \
+  --text "这大概就是走完这一年之后，我作为一个普通人，对这个世界依然保有的那一点温柔期待。" \
+  --insert 213.6 \
+  --apply
 ```
 
-产物为 `assets/theme-song.mp3` 与 `theme-song.json`，自动完成首尾静音裁切、非静音检查与 MP3 完整解码校验。
+产物为 `assets/theme-song.mp3` 与 `theme-song.json`，均须通过 FFmpeg 完整解码校验并在 `theme-song.json` 记录 `vocalConversion` 或 `spokenEcho` 元数据。
 
 ## 第 5 步：混音并生成双轨对齐时间轴
 

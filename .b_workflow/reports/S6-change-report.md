@@ -160,6 +160,60 @@ review-verdict: pass
 - 门禁与验证：EP05 仅重跑 `S02` 本地 TTS 与对齐（覆盖率 100%，全集 5/5 通过）并重混音，`feishu-diff` 核对正文逐字一致；`sync-site.mjs` 完成 6 集同步与 1535 字思源宋体子集重建；管线单测 31/31、TypeScript 检查与生产构建、Playwright Chrome 端到端 13/13 全绿，并逐帧审阅桌面与 `390px` 移动端真机截图（顺手修复窄屏眉区换行孤点并复验通过）。
 - 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），新增可选字段 `createdAt` 完全向后兼容，无需调整部署形态；本地提交与线上部署等待单独指令。
 
+## 暗房油画笔触呼应与第一批高回报前端优化归档（2026-12-20）
+
+- [proposal-0021](../../Document/archive/proposal-0021-20261220-merged.md)（`Type-B`）已由 Being 验收认可并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.20`，旧快照 [design-note-v1.0.19.md](../../Document/archive/design-note-v1.0.19.md)）与 [architecture.md](../../Document/architecture.md)（`v1.0.5`，旧快照 [architecture-v1.0.4.md](../../Document/archive/architecture-v1.0.4.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：`sync-site.mjs` 同步 7 期节目与双档封面（`cover.webp` 768px + `cover-hd.webp` 1024px），管线单测 31/31、TypeScript 检查与生产构建、Playwright Chrome 端到端 13/13 全绿，并完成两轮桌面与 `390px` 移动端真机视觉自检与精修。
+- 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）形态保持不变；新增可选 `coverHdUrl` 完全向后兼容。
+
+## 印象派光影思绪与笔触深化（第二批核心组合）及冷启首点空漩涡修复归档（2026-12-20）
+
+- [proposal-0022](../../Document/archive/proposal-0022-20261220-merged.md)（`Type-B`）已由 Being 验收认可并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.21`，旧快照 [design-note-v1.0.20.md](../../Document/archive/design-note-v1.0.20.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 32/32、TypeScript 检查与生产构建、Playwright Chrome 端到端 15/15（含冷启首点与 550ms 弱网延迟专项回归）全绿，完成真机 Chrome 录屏与全套截图视觉验收。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），零新增依赖、零数据契约变更；本地提交与线上部署等待单独指令。
+
+## 隐秘手写画角落款与文末手稿落款归档（2026-12-20）
+
+- [proposal-0023](../../Document/archive/proposal-0023-20261220-merged.md)（`Type-B`）已由 Being 验收认可并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.22`，旧快照 [design-note-v1.0.21.md](../../Document/archive/design-note-v1.0.21.md)）与 [architecture.md](../../Document/architecture.md)（`v1.0.6`，旧快照 [architecture-v1.0.5.md](../../Document/archive/architecture-v1.0.5.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：`sync-site.mjs` 完成 EP07 `coverSignatureCorner: "bottom-left"` 目录同步，管线单测 32/32、`tsc --noEmit`、生产构建（`ArtistSignature` 独立懒加载分包 `3.79 kB` gzip）与 Playwright Chrome 全量 16/16 + 定向落款回归全绿，完成三轮桌面与 `390px` 移动端真机视觉自检与手感定稿。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），新增可选字段 `coverSignatureCorner` 完全向后兼容，不改封面原图；本地提交与线上部署等待单独指令。
+
+## 暗房材质触感、专属灵魂彩蛋、同笔手写主标题与画室天光排印归档（2026-12-20）
+
+- [proposal-0024](../../Document/archive/proposal-0024-20261220-merged.md)（`Type-B`）已由 Being 验收通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.23`，旧快照 [design-note-v1.0.22.md](../../Document/archive/design-note-v1.0.22.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 32/32、`tsc --noEmit` 与 Vite 生产构建（按需懒加载分包 `RakingLightCanvas` `2.27 kB`、`BlueprintXRayOverlay` `3.83 kB`、`QuotePostcardModal` `5.13 kB` gzip）及 Playwright Chrome 全量 17/17 端到端回归全绿，`git diff --check` 无空白缺陷，并完成多轮桌面与 `320px/390px` 移动端真机截图视觉验收。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），零新增 npm 依赖与零后端数据契约变更；本地提交与线上部署等待单独指令。
+
+## Type-C 个人主站链接与展示域名修复留痕（2026-12-20）
+
+- **分类**：`Type-C`。修复个人主站外链与界面展示域名缺失 `www.` 的瑕疵，不改变 `design-note.md`、数据契约或部署形态，无需 proposal。
+- **修复落点**：
+  1. [site.json](../../SourceCode/config/site.json)：将 `mainSiteUrl` 由 `https://being.net.ai` 修正为 `https://www.being.net.ai`。
+  2. [AboutModal.tsx](../../SourceCode/web/src/components/AboutModal.tsx) 与 [WorldsGalleryPage.tsx](../../SourceCode/web/src/pages/WorldsGalleryPage.tsx)：将兜底链接同步改为 `https://www.being.net.ai`，展示文本直接由 `mainSiteUrl` 剥离协议与末尾斜杠派生（渲染为 `www.being.net.ai`），防止配置与展示再次漂移。
+  3. [stage-effects.spec.ts](../../SourceCode/web/e2e/stage-effects.spec.ts)：在「关于」弹层与 `/worlds` 页脚补齐 `href="https://www.being.net.ai"` 与展示文本 `www.being.net.ai` 的断言。
+- **验证与视觉自检**：已执行 `node SourceCode/pipeline/sync-site.mjs` 同步 7 期节目与 `catalog.json`；`node --test SourceCode/pipeline/test/pipeline.test.mjs` 32 / 32 通过；`pnpm --dir SourceCode/web run build`（含 `tsc --noEmit`）通过且 `dist/assets/` 确认零旧链接残留；定向 Playwright E2E 2 / 2 通过，已亲自读取 `desktop-about-modal.png` 核对渲染效果正常。
+- **只读自审**：核对全部相关改动 diff 与构建产物，无阻塞问题，未修改机器块与设计基线；本地提交与线上部署等待单独指令。
+
+## 黑胶唱片「翻面看 SIDE B」收藏压片档案彩蛋归档（2026-12-20）
+
+- [proposal-0025](../../Document/archive/proposal-0025-20261220-merged.md)（`Type-B`）已由 Being 验收认可并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.24`，旧快照 [design-note-v1.0.23.md](../../Document/archive/design-note-v1.0.23.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 `32/32`、`tsc --noEmit` 与 Vite 生产构建（`VinylSideBModal` 按需懒加载独立分包 `6.96 kB` gzip）及 Playwright Chrome 端到端回归（含不断流翻面、灯箱／题眉双入口与 `390px` 移动端）全绿，完成桌面与移动端真机截图视觉验收。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），零新增 npm 依赖与零数据契约变更；本地提交与线上部署等待单独指令。
+
+## 单篇收折检索栏、自托管衬线拉丁体与关于弹层／静默赏光收口归档（2026-12-20）
+
+- [proposal-0026](../../Document/archive/proposal-0026-20261220-merged.md)（`Type-B`）已由 Being 验收认可并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.25`，旧快照 [design-note-v1.0.24.md](../../Document/archive/design-note-v1.0.24.md)），并已追加索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 `32/32`（含 `editorialLatin` 字体清单测试）、`tsc --noEmit && vite build`、`git diff --check` 与 Playwright Chrome 全量 `19/19` 端到端回归全绿，完成首页混排标题、单篇收折／展开检索、静默赏光及「关于」弹层桌面与 `390px` 移动端两轮截图视觉验收。
+- 打包备忘：前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`），新增开源 SIL OFL 字体源 `SourceCode/config/fonts/cormorant-garamond-latin-{500,600}-normal.woff2`，零外部字体 CDN 请求与零新增运行时 npm 依赖；本地提交与线上部署等待单独指令。
+
+## 上线前架构整理与防复发门禁加固归档（2026-12-20）
+
+- [proposal-0027](../../Document/archive/proposal-0027-20261220-merged.md)（`Type-D`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，架构契约已合并至 [architecture.md](../../Document/architecture.md)（`v1.0.7`，旧快照 [architecture-v1.0.6.md](../../Document/archive/architecture-v1.0.6.md)），并已同步更新研发引导入口 [AGENTS.md](../../AGENTS.md) 与归档索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：`sync-site.mjs` 完成 7 期与全站 `1683` 字自托管思源宋体子集重建（停止打包废弃 `IBM Plex Mono`）；管线单测 `35/35`、`tsc --noEmit && vite build`、`deploy-preflight.mjs` 9 项架构门禁、`git diff --check` 及 Playwright Chrome 全量 `19/19`（含同源封面零重复下载与 `catalog.json?v=` 强版本断言）全部通过，完成 6 张桌面与 `390px` 移动端真机截图视觉验收。
+- 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变，`deploy.mjs` 已强制前置 `runDeployPreflight()` 拦截缓存、字体、404 与单文件 25 MiB 回归；未擅自删除既有死资源，本地 Git 提交与线上部署等待 Being 单独确认。
+
+review-verdict: pass
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml

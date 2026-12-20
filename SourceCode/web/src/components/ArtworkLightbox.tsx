@@ -1,6 +1,6 @@
-import { ArrowRight, Pause, Play, Waveform, X } from '@phosphor-icons/react';
+import { Aperture, ArrowRight, Pause, Play, VinylRecord, Waveform, X } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
@@ -13,6 +13,8 @@ import {
 } from '../lib/media';
 import { getOrbitCoord } from '../lib/orbitMeta';
 import type { EpisodeItem } from '../types/podcast';
+import { ArtworkCornerSignature } from './ArtistSignature';
+import { RakingLightCanvas } from './RakingLightCanvas';
 
 interface ArtworkLightboxProps {
   episode: EpisodeItem | null;
@@ -22,6 +24,8 @@ interface ArtworkLightboxProps {
   showOpenChapterLink?: boolean;
   onPlaySong?: (episode: EpisodeItem) => void;
   onPlayNarration?: (episode: EpisodeItem) => void;
+  onEnterImmersion?: () => void;
+  onInspectSideB?: () => void;
   onClose: () => void;
 }
 
@@ -30,8 +34,9 @@ function rgbStr(c: [number, number, number], a: number): string {
 }
 
 /**
- * 暗房无字高清原画灯箱（方案 A）：
- * 单击满幅插画后，纯粹放大赏画，画面上绝不叠加任何文字，仅在画框外配极克制的画廊铭牌与双主角入口。
+ * 暗房高清原画灯箱：
+ * 单击满幅插画后放大赏画，保持画内无 UI 标题干扰，仅在画角以同源蘸水笔前端矢量层浅浅落笔短年份，
+ * 画框外配极克制的画廊铭牌与双主角入口。
  */
 export function ArtworkLightbox({
   episode,
@@ -41,6 +46,8 @@ export function ArtworkLightbox({
   showOpenChapterLink = true,
   onPlaySong,
   onPlayNarration,
+  onEnterImmersion,
+  onInspectSideB,
   onClose,
 }: ArtworkLightboxProps) {
   const reduced = useReducedMotion();
@@ -81,12 +88,18 @@ export function ArtworkLightbox({
 
   const palette = episode?.coverPalette || DEFAULT_STUDY_PALETTE;
   const coverUrl = episode?.coverUrl ? resolveMediaUrl(episode.coverUrl) : undefined;
+  const coverHdUrl = episode?.coverHdUrl ? resolveMediaUrl(episode.coverHdUrl) : undefined;
+  const [hdLoadedUrl, setHdLoadedUrl] = useState<string | null>(null);
   const caption = episode ? getSignatureLyricLine(episode) : '';
   const hasPlayableSong = Boolean(episode?.themeSong?.audioUrl);
   const hasPlayableNarration = Boolean(episode?.audioUrl);
   const coord = episode ? getOrbitCoord(episode.episodeNumber) : '';
   const writtenDate = formatEpisodeDate(episode);
   const writtenDateTooltip = formatEpisodeDateTimeTooltip(episode);
+
+  useEffect(() => {
+    setHdLoadedUrl(null);
+  }, [coverHdUrl]);
 
   return (
     <AnimatePresence>
@@ -158,7 +171,7 @@ export function ArtworkLightbox({
 
               <div
                 ref={lightboxArtRef}
-                className="aspect-square w-full overflow-hidden rounded-[2px] border border-white/22 bg-[#121419] shadow-[0_40px_110px_-24px_rgba(0,0,0,0.95)]"
+                className="group/artwork relative aspect-square w-full overflow-hidden rounded-[2px] border border-white/22 bg-[#121419] shadow-[0_40px_110px_-24px_rgba(0,0,0,0.95)]"
               >
                 {coverUrl && (
                   <img
@@ -169,6 +182,29 @@ export function ArtworkLightbox({
                     className="h-full w-full object-cover select-none"
                   />
                 )}
+                {coverHdUrl && coverHdUrl !== coverUrl && (
+                  <img
+                    src={coverHdUrl}
+                    alt=""
+                    aria-hidden="true"
+                    data-testid="lightbox-hd-cover"
+                    width={1024}
+                    height={1024}
+                    decoding="async"
+                    onLoad={() => setHdLoadedUrl(coverHdUrl)}
+                    className={`pointer-events-none absolute inset-0 h-full w-full object-cover select-none transition-opacity duration-300 ${
+                      hdLoadedUrl === coverHdUrl ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                )}
+                {coverUrl && (
+                  <RakingLightCanvas
+                    imageUrl={hdLoadedUrl || coverUrl}
+                    containerRef={lightboxArtRef}
+                    active={isOpen}
+                  />
+                )}
+                {coverUrl && <ArtworkCornerSignature episode={episode} coverUrl={coverUrl} />}
               </div>
             </div>
 
@@ -261,6 +297,30 @@ export function ArtworkLightbox({
                       )}
                     </span>
                     <span>{isPlayingNarration ? '暂停朗读' : '听我读'}</span>
+                  </button>
+                )}
+
+                {onEnterImmersion && (
+                  <button
+                    type="button"
+                    onClick={onEnterImmersion}
+                    data-testid="lightbox-enter-immersion-btn"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.04] px-4 text-xs font-medium text-[#F5F2EB]/82 transition-all hover:border-[#D4AF6A]/65 hover:bg-white/[0.11] hover:text-[#F5F2EB]"
+                  >
+                    <Aperture size={13} weight="regular" className="text-[#D4AF6A]" />
+                    <span>熄灯听画</span>
+                  </button>
+                )}
+
+                {Boolean(episode.themeSong) && onInspectSideB && (
+                  <button
+                    type="button"
+                    onClick={onInspectSideB}
+                    data-testid="open-vinyl-side-b-btn"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.04] px-4 text-xs font-medium text-[#F5F2EB]/82 transition-all hover:border-[#D4AF6A]/65 hover:bg-white/[0.11] hover:text-[#F5F2EB]"
+                  >
+                    <VinylRecord size={13} weight="regular" className="text-[#D4AF6A]" />
+                    <span>翻看 SIDE B</span>
                   </button>
                 )}
 

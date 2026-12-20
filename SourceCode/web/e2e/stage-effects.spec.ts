@@ -6,6 +6,7 @@ interface CatalogEpisode {
   title: string;
   publishedAt: string;
   createdAt?: string;
+  coverSignatureCorner?: 'bottom-right' | 'bottom-left';
   themeSong?: {
     title: string;
     audioUrl?: string;
@@ -48,14 +49,16 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   await expect(page.getByTestId('cinema-entrance')).toBeVisible();
   await expect(page.getByTestId('aperture-backdrop')).toHaveAttribute(
     'data-atmosphere-orbit',
-    String(latestEp.episodeNumber)
+    String(((Math.max(1, latestEp.episodeNumber) - 1) % 6) + 1)
   );
+  await expect(page.getByTestId('linen-canvas-weave')).toBeVisible();
   await expect(page.getByTestId('cinema-stage')).toBeVisible();
   await expect(page.getByTestId('aperture-dial-rail')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Being 的世界' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: latestEp.title })).toBeVisible();
   await expect(page.getByTestId('cinema-episode-date')).toHaveText(formatExpectedDotDate(latestEp));
   await expect(page.getByTestId('open-all-worlds-link')).toBeVisible();
+  await expect(page.getByRole('link', { name: /浏览全部.*小世界/ })).toHaveCount(0);
   await expect(page.getByTestId('album-floating-bar')).toHaveCount(0);
 
   // 桌面端首屏零纵向溢出（真正 100dvh 聚焦入口）
@@ -91,6 +94,7 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   const homeLightCanvas = page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas');
   await expect(homeLightCanvas).toHaveAttribute('data-rhythm-mode', 'music');
   await expect(homeLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
+  await expect(homeLightCanvas).toHaveAttribute('data-music-style', 'luminous-arc');
   await page.waitForTimeout(650);
   const homeFrameA = await homeLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
   await page.waitForTimeout(380);
@@ -126,6 +130,9 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   const firstCard = page.getByTestId(`album-card-${ordered[0].slug}`);
   await expect(firstCard.getByTestId('sleeve-date')).toHaveText(formatExpectedDotDate(ordered[0]));
   await expect(firstCard.locator('[data-vinyl-state="spinning"]')).toHaveCount(1);
+  const worldsMainSiteLink = page.getByTestId('worlds-main-site-link');
+  await expect(worldsMainSiteLink).toHaveAttribute('href', 'https://www.being.net.ai');
+  await expect(worldsMainSiteLink).toContainText('www.being.net.ai');
   await page.waitForTimeout(650);
   await page.screenshot({ path: testInfo.outputPath('desktop-worlds-gallery.png') });
 
@@ -158,6 +165,8 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   const spreadLightCanvas = leftPage.getByTestId('rhythm-light-canvas');
   await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-mode', 'music');
   await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
+  await expect(spreadLightCanvas).toHaveAttribute('data-music-style', 'luminous-arc');
+  await expect(page.getByTestId('reader-thought-progress')).toBeVisible();
   await page.waitForTimeout(550);
   const spreadMusicFrameA = await spreadLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
   await page.waitForTimeout(360);
@@ -175,18 +184,25 @@ test('renders darkroom cinema entrance, precision dial, second-page worlds galle
   await page.waitForTimeout(250);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-music-reading.png') });
   await colophon.scrollIntoViewIfNeeded();
+  await expect
+    .poll(async () => page.getByTestId('aperture-backdrop').getAttribute('data-light-climate'), {
+      timeout: 2500,
+    })
+    .toBe('dusk');
   await page.waitForTimeout(200);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-colophon-date.png') });
   await page.evaluate(() => window.scrollTo(0, 0));
 
-  // 5. 在左页统一控台切至「听我读」并开播：音频互斥切回朗读态，黑胶收拢停转，画作四边呈现真色水彩漫洇
+  // 5. 在左页统一控台切至「听我读」并开播：音频互斥切回朗读态，黑胶收拢停转，画作四边呈现真色厚涂笔触呼吸
   await leftPage.getByTestId('console-tab-narration').click();
   await leftPage.getByRole('button', { name: '播放朗读' }).click();
   await expect(leftPage.getByRole('button', { name: '暂停朗读' })).toBeVisible();
   await expect(leftPage.locator('[data-vinyl-state="resting"]')).toHaveCount(1);
   await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-mode', 'narration');
   await expect(spreadLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
-  await expect(spreadLightCanvas).toHaveAttribute('data-narration-style', 'watercolor-bleed');
+  await expect(spreadLightCanvas).toHaveAttribute('data-narration-style', 'impasto-brush');
+  await rightPage.getByRole('article', { name: '文章正文' }).locator('span[role="button"]').first().click();
+  await expect(rightPage.locator('.transcript-brush-active')).toHaveCount(1, { timeout: 3000 });
   await page.waitForTimeout(750);
   const spreadNarrationFrameA = await spreadLightCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
   await page.waitForTimeout(420);
@@ -256,11 +272,12 @@ test('supports Scheme A cover lightbox, clickable vinyl, canvas echo, God-throws
 
   await expect(page.getByTestId('cinema-stage')).toBeVisible();
 
-  // 1. 方案 A：单击满幅封面打开暗房高清无字原画灯箱，按 Esc 关闭
+  // 1. 方案 A：单击满幅封面打开暗房高清无字原画灯箱（惰性加载 1024px 高清版），按 Esc 关闭
   await page.getByTestId('cinema-cover-trigger').click();
   const lightbox = page.getByTestId('artwork-lightbox');
   await expect(lightbox).toBeVisible();
-  await page.waitForTimeout(420);
+  await expect(lightbox.getByTestId('lightbox-hd-cover')).toHaveCount(1);
+  await page.waitForTimeout(480);
   await page.screenshot({ path: testInfo.outputPath('desktop-artwork-lightbox.png') });
   await page.keyboard.press('Escape');
   await expect(lightbox).toHaveCount(0);
@@ -311,7 +328,10 @@ test('supports Scheme A cover lightbox, clickable vinyl, canvas echo, God-throws
   const aboutModal = page.getByTestId('about-modal');
   await expect(aboutModal).toBeVisible();
   await expect(aboutModal.locator('img[src*="wx-qr"]')).toHaveCount(0);
-  await expect(aboutModal.getByTestId('about-main-site-link').locator('img')).toHaveCount(1);
+  const aboutMainSiteLink = aboutModal.getByTestId('about-main-site-link');
+  await expect(aboutMainSiteLink.locator('img')).toHaveCount(1);
+  await expect(aboutMainSiteLink).toHaveAttribute('href', 'https://www.being.net.ai');
+  await expect(aboutMainSiteLink).toContainText('www.being.net.ai');
   await expect(aboutModal.getByTestId('about-feishu-link')).toContainText('公开工程笔记');
   await expect(aboutModal.getByTestId('about-feishu-link')).toHaveAttribute(
     'href',
@@ -423,7 +443,7 @@ test('upgrades bottom aperture dial rail into smooth sliding Leica ring when epi
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 
-  await page.route('**/data/catalog.json', async (route) => {
+  await page.route(/\/data\/catalog\.json(\?.*)?$/, async (route) => {
     const resp = await route.fetch();
     const data = (await resp.json()) as CatalogPayload;
     const base = data.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
@@ -763,12 +783,12 @@ test('keeps lyrics following music playback across seeks, intro wrap, manual det
     .toBeLessThanOrEqual(2);
   await expect(pauseFollowBtn).toBeVisible();
 
-  // 4. 在暖色调篇章（EP06）切至朗读态截取对照截图，验证四边真色水彩漫洇随画作色温自然切换
+  // 4. 在暖色调篇章（EP06）切至朗读态截取对照截图，验证四边真色厚涂笔触随画作色温自然切换
   await leftPage.getByTestId('console-tab-narration').click();
   await leftPage.getByRole('button', { name: '播放朗读' }).click();
   await expect(leftPage.getByTestId('rhythm-light-canvas')).toHaveAttribute(
     'data-narration-style',
-    'watercolor-bleed'
+    'impasto-brush'
   );
   await page.waitForTimeout(850);
   await page.screenshot({ path: testInfo.outputPath('desktop-spread-narration-ep06.png') });
@@ -795,9 +815,10 @@ test('syncs homepage narration audio, watercolor bleed, live transcript caption,
   await expect(page.getByTestId('cinema-stage')).toBeVisible();
   await page.waitForTimeout(350);
 
-  // 1. 静默首屏严格零音频、零文稿 JSON 预拉取，且桌面 100dvh 零溢出
+  // 1. 静默首屏严格零音频、零文稿 JSON、零高清灯箱图预拉取，且桌面 100dvh 零溢出
   expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
   expect(requests.filter((u) => /transcript\.json(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /cover-hd\.webp(\?|$)/i.test(u))).toEqual([]);
   const fitsDesktopViewport = await page.evaluate(
     () =>
       document.documentElement.scrollWidth <= window.innerWidth &&
@@ -822,7 +843,7 @@ test('syncs homepage narration audio, watercolor bleed, live transcript caption,
   const homeLightCanvas = page.getByTestId('cinema-stage').getByTestId('rhythm-light-canvas');
   await expect(homeLightCanvas).toHaveAttribute('data-rhythm-mode', 'narration');
   await expect(homeLightCanvas).toHaveAttribute('data-rhythm-active', 'true');
-  await expect(homeLightCanvas).toHaveAttribute('data-narration-style', 'watercolor-bleed');
+  await expect(homeLightCanvas).toHaveAttribute('data-narration-style', 'impasto-brush');
   await expect(page.getByTestId('cinema-vinyl-trigger')).toHaveAttribute(
     'data-stage-vinyl-state',
     'resting'
@@ -896,10 +917,10 @@ test('syncs homepage narration audio, watercolor bleed, live transcript caption,
     'spinning'
   );
 
-  // 5. 首页点击 × 移动暗房光学彩蛋验证（方案 A：零硬线条柔焦显影光池 + 微尘无声轻漾 + 散焦光波）
+  // 5. 首页点击 × 移动暗房湿光油画彩蛋验证（柔焦显影光池 + 微尘轻漾 + 油画罩染光波 + 长按湿光厚涂笔触）
   const playgroundCanvas = page.getByTestId('cinema-pointer-canvas');
   await expect(playgroundCanvas).toBeVisible();
-  await expect(playgroundCanvas).toHaveAttribute('data-playground-style', 'soft-bokeh');
+  await expect(playgroundCanvas).toHaveAttribute('data-playground-style', 'impasto-oil');
 
   // 5a. 移动指针经过暗房空白区域触发无边界柔焦显影光池与微尘轻漾动态绘制
   await page.mouse.move(1160, 140);
@@ -1003,6 +1024,9 @@ test('keeps active playback uninterrupted across different chapters unless user 
   // 1. 首页默认聚焦最新一篇，播其原声曲，然后滑到第 3 篇点「翻开这一篇」：最新一篇音乐必须继续播不断流，不切走、不抢跳回最新一篇
   await page.getByTestId('stage-play-focused-btn').click();
   await expect(page.getByTestId('album-floating-bar')).toBeVisible();
+  await expect(
+    page.getByTestId('album-floating-bar').getByRole('button', { name: '暂停播放' })
+  ).toBeVisible();
 
   await page
     .getByTestId('aperture-dial-rail')
@@ -1068,5 +1092,818 @@ test('keeps active playback uninterrupted across different chapters unless user 
   await expect(leftPage.getByRole('button', { name: '暂停朗读' })).toBeVisible();
   await expect(page.getByTestId('album-floating-bar')).toHaveCount(0);
 
+  expect(errors).toEqual([]);
+});
+
+test('supports Darkroom Immersion Mode via button and L/Esc shortcuts with live narration/music brush & light', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+  const targetEp = ordered[ordered.length - 1];
+  expect(targetEp).toBeTruthy();
+
+  await page.goto(`/episode/${targetEp.slug}`);
+  const leftPage = page.getByTestId('spread-left-page');
+  await expect(leftPage).toBeVisible();
+
+  // 1. 先开播朗读并跳入正文第一句，再点击顶栏「熄灯听画」进入纯画听绪沉浸态
+  await leftPage.getByRole('button', { name: '播放朗读' }).click();
+  await page.getByRole('article', { name: '文章正文' }).locator('span[role="button"]').first().click();
+  await page.getByTestId('enter-immersion-btn').click();
+
+  const overlay = page.getByTestId('darkroom-immersion-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveAttribute('data-immersion-mode', 'narration');
+  await expect(overlay.getByTestId('rhythm-light-canvas')).toHaveAttribute(
+    'data-narration-style',
+    'impasto-brush'
+  );
+  await expect(overlay.getByTestId('immersion-live-caption')).toBeVisible();
+  await page.waitForTimeout(750);
+  await page.screenshot({ path: testInfo.outputPath('desktop-immersion-narration.png') });
+
+  // 2. 沉浸态内直接切换原声曲：半露黑胶浮出 + 印象派破碎光斑流转
+  if (targetEp.themeSong?.audioUrl) {
+    await overlay.getByTestId('immersion-music-btn').click();
+    await expect(overlay).toHaveAttribute('data-immersion-mode', 'music');
+    await expect(overlay.getByTestId('rhythm-light-canvas')).toHaveAttribute(
+      'data-music-style',
+      'luminous-arc'
+    );
+    await page.waitForTimeout(750);
+    await page.screenshot({ path: testInfo.outputPath('desktop-immersion-music.png') });
+  }
+
+  // 3. Esc 亮灯返回不断流；L 键可再次一键切入并再按 L 关闭
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
+  await page.keyboard.press('KeyL');
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('KeyL');
+  await expect(overlay).toHaveCount(0);
+
+  // 4. 390px 移动端呼出熄灯听画，验证零横向溢出
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('enter-immersion-btn').click();
+  await expect(overlay).toBeVisible();
+  await page.waitForTimeout(550);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-immersion.png') });
+  await overlay.getByTestId('immersion-close-btn').click();
+  await expect(overlay).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
+test('renders first-click dive-into-painting vortex immediately without empty void even under delayed route chunk', async ({
+  browser,
+}, testInfo) => {
+  // 子用例 A：冷启首访稳定后首次点击「翻开这一篇」—— 断言零 React.lazy Suspense 滞顿、首帧直用已解码封面、漩涡开眼时正文页已就绪
+  const contextA = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const pageA = await contextA.newPage();
+  const errorsA: string[] = [];
+  pageA.on('pageerror', (err) => errorsA.push(err.message));
+  pageA.on('console', (msg) => {
+    if (msg.type() === 'error') errorsA.push(msg.text());
+  });
+
+  await pageA.addInitScript(() => {
+    const win = window as Window & {
+      __vortexProbe?: {
+        texAt: number | null;
+        firstDrawAt: number | null;
+        maxCenterSum: number;
+        maxRingAlpha: number;
+        spreadReadyBeforeUnmounted: boolean;
+        drawCount: number;
+      };
+    };
+    const probe = {
+      texAt: null as number | null,
+      firstDrawAt: null as number | null,
+      maxCenterSum: 0,
+      maxRingAlpha: 0,
+      spreadReadyBeforeUnmounted: false,
+      drawCount: 0,
+    };
+    win.__vortexProbe = probe;
+
+    const origTex = WebGLRenderingContext.prototype.texImage2D;
+    WebGLRenderingContext.prototype.texImage2D = function (...args: unknown[]) {
+      if (probe.texAt === null) probe.texAt = performance.now();
+      return (origTex as (...a: unknown[]) => unknown).apply(this, args);
+    };
+
+    const origDraw = WebGLRenderingContext.prototype.drawArrays;
+    WebGLRenderingContext.prototype.drawArrays = function (...args: unknown[]) {
+      const res = (origDraw as (...a: unknown[]) => unknown).apply(this, args);
+      if (probe.firstDrawAt === null) probe.firstDrawAt = performance.now();
+      probe.drawCount += 1;
+      if (probe.drawCount % 3 === 0) {
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        const c = new Uint8Array(4);
+        const r = new Uint8Array(4);
+        this.readPixels(Math.floor(w * 0.5), Math.floor(h * 0.5), 1, 1, this.RGBA, this.UNSIGNED_BYTE, c);
+        this.readPixels(
+          Math.floor(w * 0.5 + Math.min(w, h) * 0.3),
+          Math.floor(h * 0.5),
+          1,
+          1,
+          this.RGBA,
+          this.UNSIGNED_BYTE,
+          r
+        );
+        if (c[3] === 255) {
+          probe.maxCenterSum = Math.max(probe.maxCenterSum, c[0] + c[1] + c[2]);
+        }
+        probe.maxRingAlpha = Math.max(probe.maxRingAlpha, r[3]);
+        if (document.querySelector('[data-testid="spread-right-page"]')) {
+          probe.spreadReadyBeforeUnmounted = true;
+        }
+      }
+      return res;
+    };
+  });
+
+  await pageA.goto('/', { waitUntil: 'networkidle' });
+  await expect(pageA.getByTestId('open-focused-chapter-link')).toBeVisible();
+  await pageA.waitForTimeout(600);
+
+  const clickPerfA = await pageA.evaluate(() => performance.now());
+  await pageA.getByTestId('open-focused-chapter-link').click();
+  await expect(pageA.getByTestId('vortex-portal-canvas')).toBeVisible({ timeout: 300 });
+  await pageA.waitForTimeout(420);
+  await pageA.screenshot({ path: testInfo.outputPath('desktop-first-click-vortex-mid.png') });
+  await pageA.waitForTimeout(320);
+  await pageA.screenshot({ path: testInfo.outputPath('desktop-first-click-vortex-open.png') });
+  await expect(pageA).toHaveURL(/\/episode\//);
+  await expect(pageA.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 2500 });
+  await expect(pageA.getByTestId('spread-right-page')).toBeVisible();
+
+  const probeA = await pageA.evaluate(
+    () =>
+      (
+        window as Window & {
+          __vortexProbe?: {
+            texAt: number | null;
+            firstDrawAt: number | null;
+            maxCenterSum: number;
+            maxRingAlpha: number;
+            spreadReadyBeforeUnmounted: boolean;
+            drawCount: number;
+          };
+        }
+      ).__vortexProbe
+  );
+  expect(probeA).toBeTruthy();
+  expect(probeA!.firstDrawAt).not.toBeNull();
+  expect(probeA!.firstDrawAt! - clickPerfA).toBeLessThan(350);
+  expect(probeA!.maxCenterSum).toBeGreaterThan(120);
+  expect(probeA!.maxRingAlpha).toBeGreaterThan(200);
+  expect(probeA!.spreadReadyBeforeUnmounted).toBe(true);
+  expect(errorsA).toEqual([]);
+  await contextA.close();
+
+  // 子用例 B：弱网冷启（SpreadReaderPage 分包延迟 550ms）下立即首点 —— 漩涡在开眼前平顺续转等待，不提前洞开黑洞
+  const contextB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const pageB = await contextB.newPage();
+  const errorsB: string[] = [];
+  pageB.on('pageerror', (err) => errorsB.push(err.message));
+  pageB.on('console', (msg) => {
+    if (msg.type() === 'error') errorsB.push(msg.text());
+  });
+
+  await pageB.route('**/assets/SpreadReaderPage*.js', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    await route.continue();
+  });
+
+  await pageB.addInitScript(() => {
+    const win = window as Window & {
+      __slowProbe?: { spreadSeenDuringVortex: boolean; draws: number };
+    };
+    win.__slowProbe = { spreadSeenDuringVortex: false, draws: 0 };
+    const origDraw = WebGLRenderingContext.prototype.drawArrays;
+    WebGLRenderingContext.prototype.drawArrays = function (...args: unknown[]) {
+      const res = (origDraw as (...a: unknown[]) => unknown).apply(this, args);
+      if (win.__slowProbe) {
+        win.__slowProbe.draws += 1;
+        if (document.querySelector('[data-testid="spread-right-page"]')) {
+          win.__slowProbe.spreadSeenDuringVortex = true;
+        }
+      }
+      return res;
+    };
+  });
+
+  await pageB.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(pageB.getByTestId('open-focused-chapter-link')).toBeVisible();
+  await pageB.getByTestId('open-focused-chapter-link').click();
+  await expect(pageB.getByTestId('vortex-portal-canvas')).toBeVisible({ timeout: 500 });
+  await expect(pageB).toHaveURL(/\/episode\//);
+  await expect(pageB.getByTestId('spatial-artwork-flight')).toHaveCount(0, { timeout: 3000 });
+  await expect(pageB.getByTestId('spread-right-page')).toBeVisible();
+
+  const probeB = await pageB.evaluate(
+    () =>
+      (window as Window & { __slowProbe?: { spreadSeenDuringVortex: boolean; draws: number } })
+        .__slowProbe
+  );
+  expect(probeB).toBeTruthy();
+  expect(probeB!.draws).toBeGreaterThan(15);
+  expect(probeB!.spreadSeenDuringVortex).toBe(true);
+  expect(errorsB).toEqual([]);
+  await contextB.close();
+});
+
+test('reveals quiet dip-pen artist signatures only in lightbox, darkroom immersion, and article colophon with per-episode corner selection', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+  const epBottomLeft = ordered.find((ep) => ep.coverSignatureCorner === 'bottom-left');
+  const epDefaultRight = ordered.find(
+    (ep) => ep.slug !== epBottomLeft?.slug && ep.coverSignatureCorner !== 'bottom-left'
+  );
+  expect(epBottomLeft).toBeTruthy();
+  expect(epDefaultRight).toBeTruthy();
+
+  // 1. 首页与 /worlds 常规视图零画角落款
+  await page.goto('/');
+  await expect(page.getByTestId('cinema-stage')).toBeVisible();
+  await expect(page.getByTestId('artwork-artist-signature')).toHaveCount(0);
+
+  await page.goto('/worlds');
+  await expect(page.getByTestId('worlds-gallery-page')).toBeVisible();
+  await expect(page.getByTestId('artwork-artist-signature')).toHaveCount(0);
+
+  // 2. 默认右下角单集（EP01/EP06 等）：单篇常规左页零画角落款，文末呈同源手稿落款；打开灯箱后在右下角显影且悬停微亮
+  await page.goto(`/episode/${epDefaultRight!.slug}`);
+  const leftPage = page.getByTestId('spread-left-page');
+  await expect(leftPage).toBeVisible();
+  await expect(page.getByTestId('artwork-artist-signature')).toHaveCount(0);
+
+  const colophon = page.getByTestId('episode-colophon-date');
+  await expect(colophon).toBeVisible();
+  await expect(colophon.getByTestId('colophon-artist-signature')).toBeVisible();
+  await colophon.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: testInfo.outputPath('desktop-colophon-signature.png') });
+
+  await leftPage.getByTestId('sleeve-cover-trigger').click();
+  const lightbox = page.getByTestId('artwork-lightbox');
+  await expect(lightbox).toBeVisible();
+  const rightSig = lightbox.getByTestId('artwork-artist-signature');
+  await expect(rightSig).toBeVisible();
+  await expect(rightSig).toHaveAttribute('data-signature-corner', 'bottom-right');
+  const expectedRightYear = `'${String(epDefaultRight!.createdAt || epDefaultRight!.publishedAt).slice(2, 4)}`;
+  await expect(rightSig).toHaveAttribute('data-signature-year', expectedRightYear);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: testInfo.outputPath('desktop-lightbox-signature-bottom-right.png') });
+
+  // 悬停画幅时落款由低存在感平稳微亮
+  const restOpacity = await rightSig.evaluate((el) => Number(getComputedStyle(el).opacity));
+  const artBox = await lightbox.locator('.group\\/artwork').boundingBox();
+  expect(artBox).toBeTruthy();
+  if (artBox) {
+    await page.mouse.move(artBox.x + artBox.width * 0.5, artBox.y + artBox.height * 0.5);
+  }
+  await page.waitForTimeout(550);
+  const hoverOpacity = await rightSig.evaluate((el) => Number(getComputedStyle(el).opacity));
+  expect(hoverOpacity).toBeGreaterThan(restOpacity + 0.15);
+  await page.screenshot({ path: testInfo.outputPath('desktop-lightbox-signature-hover.png') });
+
+  await page.keyboard.press('Escape');
+  await expect(lightbox).toHaveCount(0);
+
+  // 3. 配置 bottom-left 的单集（EP07）：灯箱与熄灯听画均落在左下暗石堤角
+  await page.goto(`/episode/${epBottomLeft!.slug}`);
+  await expect(page.getByTestId('spread-left-page')).toBeVisible();
+  await expect(page.getByTestId('artwork-artist-signature')).toHaveCount(0);
+
+  await page.getByTestId('spread-left-page').getByTestId('sleeve-cover-trigger').click();
+  await expect(lightbox).toBeVisible();
+  const leftSig = lightbox.getByTestId('artwork-artist-signature');
+  await expect(leftSig).toBeVisible();
+  await expect(leftSig).toHaveAttribute('data-signature-corner', 'bottom-left');
+  const expectedLeftYear = `'${String(epBottomLeft!.createdAt || epBottomLeft!.publishedAt).slice(2, 4)}`;
+  await expect(leftSig).toHaveAttribute('data-signature-year', expectedLeftYear);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: testInfo.outputPath('desktop-lightbox-signature-bottom-left.png') });
+
+  // 从灯箱直切熄灯听画，验证熄灯画角同样呈现左下角隐秘落款
+  await lightbox.getByTestId('lightbox-enter-immersion-btn').click();
+  const immersion = page.getByTestId('darkroom-immersion-overlay');
+  await expect(immersion).toBeVisible();
+  const immersionSig = immersion.getByTestId('artwork-artist-signature');
+  await expect(immersionSig).toBeVisible();
+  await expect(immersionSig).toHaveAttribute('data-signature-corner', 'bottom-left');
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: testInfo.outputPath('desktop-immersion-signature-bottom-left.png') });
+  await page.keyboard.press('Escape');
+  await expect(immersion).toHaveCount(0);
+
+  // 4. 390px 移动端验证文末落款与灯箱画角落款零横向溢出
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileColophon = page.getByTestId('episode-colophon-date');
+  await expect(mobileColophon.getByTestId('colophon-artist-signature')).toBeVisible();
+  await mobileColophon.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-colophon-signature.png') });
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByTestId('sleeve-cover-trigger').click();
+  await expect(lightbox.getByTestId('artwork-artist-signature')).toBeVisible();
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-lightbox-signature.png') });
+
+  expect(errors).toEqual([]);
+});
+
+test('verifies raking light, Blueprint X-Ray, vinyl inertia, dial detent, colophon pigments, quote postcard, and gallery spectrum index', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  const audioFileRequests: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+  page.on('request', (req) => {
+    if (/\.(mp3|wav)(\?|$)/i.test(req.url())) {
+      audioFileRequests.push(req.url());
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+  expect(ordered.length).toBeGreaterThanOrEqual(3);
+
+  // 1. 首页时辰氛围属性 + 徕卡刻度尺棘轮声开关（默认静音，开启后步进切换仍零音频文件请求）
+  const entrance = page.getByTestId('cinema-entrance');
+  await expect(entrance).toHaveAttribute(
+    'data-circadian-phase',
+    /^(midnight|dawn|day|twilight|late-evening)$/
+  );
+  const detentBtn = page.getByTestId('dial-detent-toggle');
+  await expect(detentBtn).toHaveAttribute('aria-pressed', 'false');
+  await detentBtn.click();
+  await expect(detentBtn).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(160);
+  expect(audioFileRequests).toEqual([]);
+
+  // 2. 架构底稿透视（Blueprint X-Ray）：三击顶栏英文标开启、Escape 退出，再敲击暗号 `arch` 开关
+  const bpTrigger = page.getByTestId('blueprint-wordmark-trigger');
+  await bpTrigger.click();
+  await page.waitForTimeout(80);
+  await bpTrigger.click();
+  await page.waitForTimeout(80);
+  await bpTrigger.click();
+
+  const blueprint = page.getByTestId('blueprint-xray-overlay');
+  await expect(blueprint).toBeVisible();
+  await expect(blueprint.getByTestId('blueprint-stamp')).toContainText('架构图在外面，这里是留白。');
+  await expect(blueprint.getByTestId('blueprint-spec-panel')).toBeVisible();
+  await page.waitForTimeout(320);
+  await page.screenshot({ path: testInfo.outputPath('desktop-blueprint-xray-home.png') });
+  await page.keyboard.press('Escape');
+  await expect(blueprint).toHaveCount(0);
+
+  await page.keyboard.type('arch', { delay: 40 });
+  await expect(blueprint).toBeVisible();
+  // 缩窗至小窗口（< 1024px）自动收起，且小窗口/手机端敲击 arch 或三击顶栏均不弹出透视
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(blueprint).toHaveCount(0);
+  await page.keyboard.type('arch', { delay: 40 });
+  await bpTrigger.click();
+  await bpTrigger.click();
+  await bpTrigger.click();
+  await expect(blueprint).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // 3. 原画灯箱「美术馆掠射侧光」（Raking Light）：指针滑过画幅产生真实法线高光与阴影像素
+  await page.getByTestId('cinema-cover-trigger').click();
+  const lightbox = page.getByTestId('artwork-lightbox');
+  await expect(lightbox).toBeVisible();
+  const rakingCanvas = lightbox.getByTestId('raking-light-canvas');
+  await expect(rakingCanvas).toBeVisible();
+  const artBox = await lightbox.locator('.group\\/artwork').boundingBox();
+  expect(artBox).toBeTruthy();
+  if (artBox) {
+    await page.mouse.move(artBox.x + artBox.width * 0.32, artBox.y + artBox.height * 0.38);
+    await page.mouse.move(artBox.x + artBox.width * 0.56, artBox.y + artBox.height * 0.44, {
+      steps: 8,
+    });
+  }
+  await expect(rakingCanvas).toHaveAttribute('data-raking-state', 'active');
+  await page.waitForTimeout(340);
+  const rakingLitPixels = await rakingCanvas.evaluate((el) => {
+    const c = el as HTMLCanvasElement;
+    const ctx = c.getContext('2d');
+    if (!ctx || !c.width || !c.height) return 0;
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let lit = 0;
+    for (let i = 3; i < d.length; i += 16) {
+      if (d[i] > 18) lit += 1;
+    }
+    return lit;
+  });
+  expect(rakingLitPixels).toBeGreaterThan(80);
+  await page.screenshot({ path: testInfo.outputPath('desktop-lightbox-raking-light.png') });
+  await page.keyboard.press('Escape');
+  await expect(lightbox).toHaveCount(0);
+
+  // 4. 黑胶唱盘真实物理惯性：起播旋转 → 暂停进入 coasting 缓停并保留非零角度后归于 idle
+  await page.getByTestId('stage-play-focused-btn').click();
+  const rotor = page.getByTestId('cinema-vinyl-trigger').locator('[data-vinyl-physics]').first();
+  await expect(rotor).toHaveAttribute('data-vinyl-physics', 'spinning');
+  await page.waitForTimeout(480);
+  await page.getByTestId('album-floating-bar').getByRole('button', { name: '暂停播放' }).click();
+  await expect
+    .poll(async () => rotor.getAttribute('data-vinyl-physics'), { timeout: 2000 })
+    .toBe('idle');
+  const restedTransform = await rotor.evaluate((el) => (el as HTMLElement).style.transform);
+  expect(restedTransform).toMatch(/^rotate\([0-9.]+deg\)$/);
+
+  // 5. 第二页 /worlds「画色光谱索引」：悬停联动聚焦与卡片柔暗，点击锁定与重置，390px 零溢出
+  await page.goto('/worlds');
+  await expect(page.getByTestId('worlds-gallery-page')).toBeVisible();
+  const spectrumBar = page.getByTestId('gallery-spectrum-bar');
+  await expect(spectrumBar).toBeVisible();
+
+  const targetEp = ordered[1];
+  const otherEp = ordered[0];
+  const targetSwatch = spectrumBar.getByTestId(`spectrum-swatch-${targetEp.slug}`);
+  await targetSwatch.hover();
+  await expect(spectrumBar.getByTestId('spectrum-active-label')).toContainText(targetEp.title);
+  await expect(
+    page.locator(`[data-spectrum-match="highlighted"] [data-testid="album-card-${targetEp.slug}"]`)
+  ).toHaveCount(1);
+  await expect(
+    page.locator(`[data-spectrum-match="dimmed"] [data-testid="album-card-${otherEp.slug}"]`)
+  ).toHaveCount(1);
+  await expect
+    .poll(
+      async () =>
+        page
+          .locator(`[data-spectrum-match="dimmed"]`)
+          .first()
+          .evaluate((el) => Number(getComputedStyle(el).opacity)),
+      { timeout: 1500 }
+    )
+    .toBeLessThan(0.4);
+  await page.waitForTimeout(160);
+  await page.screenshot({ path: testInfo.outputPath('desktop-worlds-spectrum-hover.png') });
+
+  await targetSwatch.click();
+  await expect(spectrumBar.getByTestId('spectrum-clear-btn')).toBeVisible();
+  await spectrumBar.getByTestId('spectrum-clear-btn').click();
+  await expect(page.locator('[data-spectrum-match="dimmed"]')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(180);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-worlds-spectrum.png') });
+
+  // 6. 单篇页：点击文末 Being 签名展开 5 色颜料档案 + 双击金句「存为画签」生成 1080×1440 PNG 预览 + 熄灯听画掠射侧光
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/episode/${targetEp.slug}`);
+  const rightPage = page.getByTestId('spread-right-page');
+  await expect(rightPage).toBeVisible();
+
+  const colophon = page.getByTestId('episode-colophon-date');
+  await colophon.scrollIntoViewIfNeeded();
+  await expect(colophon).toHaveText(`写于 ${formatExpectedDotDate(targetEp)}`);
+  await colophon.getByTestId('colophon-artist-signature').click();
+  const drawer = page.getByTestId('colophon-pigment-drawer');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator('[data-testid^="colophon-swatch-"]')).toHaveCount(5);
+  await expect(colophon).toHaveText(`写于 ${formatExpectedDotDate(targetEp)}`);
+  await page.waitForTimeout(360);
+  await page.screenshot({ path: testInfo.outputPath('desktop-colophon-pigment-drawer.png') });
+
+  // 双击正文句子 → 弹出含「存为画签」入口的轻提示 → 渲染 1080x1440 暗房油画画签
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const firstSentence = rightPage
+    .getByRole('article', { name: '文章正文' })
+    .locator('span[role="button"]')
+    .nth(1);
+  await firstSentence.dblclick();
+  const toast = page.getByTestId('quote-copied-toast');
+  await expect(toast).toBeVisible();
+  await toast.getByTestId('save-quote-postcard-btn').click();
+
+  const postcardModal = page.getByTestId('quote-postcard-modal');
+  await expect(postcardModal).toBeVisible();
+  const postcardImg = postcardModal.getByTestId('quote-postcard-preview');
+  await expect(postcardImg).toBeVisible({ timeout: 5000 });
+  const postcardDims = await postcardImg.evaluate((el) => {
+    const img = el as HTMLImageElement;
+    return {
+      isPng: img.src.startsWith('data:image/png'),
+      w: img.naturalWidth,
+      h: img.naturalHeight,
+    };
+  });
+  expect(postcardDims).toEqual({ isPng: true, w: 1080, h: 1440 });
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: testInfo.outputPath('desktop-quote-postcard-modal.png') });
+  await page.keyboard.press('Escape');
+  await expect(postcardModal).toHaveCount(0);
+
+  // 熄灯听画内同样支持美术馆掠射侧光
+  await page.keyboard.press('l');
+  const immersion = page.getByTestId('darkroom-immersion-overlay');
+  await expect(immersion).toBeVisible();
+  const immersionRaking = immersion.getByTestId('raking-light-canvas');
+  const immArtBox = await immersion.locator('.group\\/artwork').boundingBox();
+  expect(immArtBox).toBeTruthy();
+  if (immArtBox) {
+    await page.mouse.move(immArtBox.x + immArtBox.width * 0.45, immArtBox.y + immArtBox.height * 0.45);
+    await page.mouse.move(immArtBox.x + immArtBox.width * 0.62, immArtBox.y + immArtBox.height * 0.52, {
+      steps: 6,
+    });
+  }
+  await expect(immersionRaking).toHaveAttribute('data-raking-state', 'active');
+  await page.keyboard.press('Escape');
+  await expect(immersion).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
+test('flips collector vinyl to etched SIDE B archive without interrupting music playback on desktop and mobile', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByTestId('cinema-stage')).toBeVisible();
+
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+  const latestEp = ordered[ordered.length - 1];
+  expect(latestEp?.themeSong?.audioUrl).toBeTruthy();
+
+  // 1. 先在首页起播原声曲，再经由原画灯箱「翻看 SIDE B」打开收藏压片档案，验证音频全程不断流
+  await page.getByTestId('stage-play-focused-btn').click();
+  const floatingBar = page.getByTestId('album-floating-bar');
+  await expect(floatingBar).toBeVisible();
+  await expect(floatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  await page.getByTestId('cinema-cover-trigger').click();
+  const lightbox = page.getByTestId('artwork-lightbox');
+  await expect(lightbox).toBeVisible();
+  await lightbox.getByTestId('open-vinyl-side-b-btn').click();
+  await expect(lightbox).toHaveCount(0);
+
+  const sideBModal = page.getByTestId('vinyl-side-b-modal');
+  await expect(sideBModal).toBeVisible();
+  await expect(sideBModal).toHaveAttribute('data-vinyl-face', 'B');
+  await expect(sideBModal).toContainText("PRESSED IN BEING'S SMALL WORLD");
+  await expect(sideBModal).toContainText('SIDE B · ARCHIVE PRESSING');
+  await expect(sideBModal.getByTestId('vinyl-side-b-epigraph')).toBeVisible();
+  await expect(sideBModal.locator('[data-testid^="vinyl-side-b-swatch-"]')).toHaveCount(5);
+
+  // 悬停第 1 枚油画颜料微珠验证下方微读数实时显示 HEX 色值
+  await sideBModal.getByTestId('vinyl-side-b-swatch-0').hover();
+  await expect(sideBModal.getByTestId('vinyl-side-b-readout')).toContainText(/#[0-9A-F]{6}/);
+  await page.mouse.move(40, 40);
+
+  // 等待 3D 翻面弹簧停稳并截取桌面 SIDE B 真机画面
+  await page.waitForTimeout(850);
+  await page.screenshot({ path: testInfo.outputPath('desktop-vinyl-side-b.png') });
+
+  // 2. 翻回 SIDE A（播歌态继续旋转）再按 F 键翻回 SIDE B，按 Esc 关闭且音乐依然续播不断流
+  await sideBModal.getByTestId('vinyl-flip-toggle-btn').click();
+  await expect(sideBModal).toHaveAttribute('data-vinyl-face', 'A');
+  await expect(sideBModal.getByTestId('vinyl-side-b-play-btn')).toContainText('暂停');
+  await page.waitForTimeout(850);
+  await page.screenshot({ path: testInfo.outputPath('desktop-vinyl-side-a.png') });
+
+  await page.keyboard.press('KeyF');
+  await expect(sideBModal).toHaveAttribute('data-vinyl-face', 'B');
+  await page.keyboard.press('Escape');
+  await expect(sideBModal).toHaveCount(0);
+  await expect(floatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  // 3. 首页题眉隐秘入口「原声《歌名》」一键直达 SIDE B，且首页仍保持 100dvh 零溢出
+  const fitsDesktopViewport = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth <= window.innerWidth &&
+      document.documentElement.scrollHeight <= window.innerHeight + 2
+  );
+  expect(fitsDesktopViewport).toBe(true);
+  await page.getByTestId('cinema-side-b-trigger').click();
+  await expect(sideBModal).toBeVisible();
+  await expect(sideBModal).toHaveAttribute('data-vinyl-face', 'B');
+  await sideBModal.getByTestId('vinyl-side-b-close').click();
+  await expect(sideBModal).toHaveCount(0);
+
+  // 4. 单篇页通过题眉「原声《歌名》」开启 SIDE B，并在 390px 移动端验证零横向溢出与完整可读性
+  const spreadEp = ordered.find((ep) => ep.slug !== latestEp.slug && ep.themeSong?.title) || latestEp;
+  await page.goto(`/episode/${spreadEp.slug}`);
+  await expect(page.getByTestId('spread-right-page')).toBeVisible();
+  await page.getByTestId('spread-vinyl-side-b-btn').click();
+  await expect(sideBModal).toBeVisible();
+  await expect(sideBModal).toHaveAttribute('data-vinyl-face', 'B');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(850);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-vinyl-side-b.png') });
+  await page.keyboard.press('Escape');
+  await expect(sideBModal).toHaveCount(0);
+
+  // 5. prefers-reduced-motion 降级：零 3D 翻转动画且 A/B 切换正常
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByTestId('spread-vinyl-side-b-btn').click();
+  await expect(sideBModal).toBeVisible();
+  await expect(sideBModal).toHaveAttribute('data-vinyl-face', 'B');
+  await sideBModal.getByTestId('vinyl-flip-toggle-btn').click();
+  await expect(sideBModal).toHaveAttribute('data-vinyl-face', 'A');
+  await page.keyboard.press('Escape');
+  await expect(sideBModal).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
+test('verifies folded transcript search, self-hosted editorial Latin serif, atelier About modal, and silent reading sheen', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  const externalFontReqs: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+  page.on('request', (req) => {
+    const u = req.url();
+    if (
+      u.includes('fonts.googleapis.com') ||
+      u.includes('fonts.gstatic.com') ||
+      u.includes('cdn.jsdelivr.net')
+    ) {
+      externalFontReqs.push(u);
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByTestId('cinema-stage')).toBeVisible();
+
+  // 1. 验证自托管高对比衬线拉丁体 @font-face 已内联且加载，零外部字体 CDN 请求
+  const fontCheck = await page.evaluate(async () => {
+    const styleEl = document.head.querySelector('style[data-self-hosted-fonts]');
+    const css = styleEl?.textContent || '';
+    await document.fonts.ready;
+    const loadedFamilies = Array.from(document.fonts)
+      .filter((f) => f.status === 'loaded')
+      .map((f) => f.family.replace(/["']/g, ''));
+    return {
+      hasEditorialLatinCss:
+        css.includes('Being Editorial Latin') &&
+        css.includes('unicode-range:') &&
+        css.includes('size-adjust:'),
+      hasEditorialLatinLoaded: loadedFamilies.includes('Being Editorial Latin'),
+    };
+  });
+  expect(fontCheck.hasEditorialLatinCss).toBe(true);
+  expect(fontCheck.hasEditorialLatinLoaded).toBe(true);
+  expect(externalFontReqs).toEqual([]);
+  await page.waitForTimeout(380);
+  await page.screenshot({ path: testInfo.outputPath('desktop-cinema-latin-serif.png') });
+
+  // 2. 验证「关于」暗房画册扉页弹层：清除旧圆环星轨水印、适配亚麻天光气质、桌面与移动端零溢出
+  await page.getByRole('button', { name: '关于' }).click();
+  const aboutModal = page.getByTestId('about-modal');
+  await expect(aboutModal).toBeVisible();
+  await expect(aboutModal).toHaveAttribute('data-about-theme', 'atelier-linen');
+  await expect(aboutModal.locator('circle[stroke-dasharray]')).toHaveCount(0);
+  await expect(aboutModal.locator('img[src*="wx-qr"]')).toHaveCount(0);
+  await page.waitForTimeout(420);
+  await page.screenshot({ path: testInfo.outputPath('desktop-about-atelier.png') });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-about-atelier.png') });
+  await page.keyboard.press('Escape');
+  await expect(aboutModal).toHaveCount(0);
+
+  // 3. 单篇静默默读页：正文检索默认收折、首句纯净、静默赏光随滚动工作并在起播后自动让位
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = catalog.episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
+  const latinTitleEp = ordered.find((ep) => /[A-Za-z]{2,}/.test(ep.title)) || ordered[0];
+
+  await page.goto(`/episode/${latinTitleEp.slug}`);
+  await expect(page.getByTestId('spread-right-page')).toBeVisible();
+  await expect(page.getByRole('article', { name: '文章正文' })).toBeVisible();
+  await expect(page.getByTestId('transcript-search-toggle')).toBeVisible();
+  await expect(page.getByTestId('transcript-follow-toggle')).toBeVisible();
+  await expect(page.getByTestId('transcript-search-drawer')).toHaveCount(0);
+
+  const silentSheen = page.getByTestId('silent-reading-sheen');
+  await expect(silentSheen).toBeVisible();
+  await expect(silentSheen).toHaveAttribute('data-sheen-mode', 'scroll-linked');
+  await page.waitForTimeout(380);
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-folded-silent.png') });
+
+  // 向下滚阅一段确认静默赏光保持柔和在线
+  await page.evaluate(() => window.scrollTo(0, 620));
+  await page.waitForTimeout(260);
+  await expect(silentSheen).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(240);
+
+  // 按 / 快捷键展开正文检索抽屉并自动聚焦，输入关键词验证匹配计数，按 Esc 收折归焦
+  await page.keyboard.press('Slash');
+  const searchDrawer = page.getByTestId('transcript-search-drawer');
+  await expect(searchDrawer).toBeVisible();
+  const searchInput = page.getByRole('textbox', { name: '在正文中检索关键词' });
+  await expect(searchInput).toBeFocused();
+  await searchInput.fill('AI');
+  await expect(page.getByTestId('transcript-search-count')).toContainText('匹配');
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-expanded-search.png') });
+
+  await page.keyboard.press('Escape');
+  await expect(searchDrawer).toHaveCount(0);
+  await expect(page.getByTestId('transcript-search-toggle')).toBeFocused();
+
+  // 切换朗读跟随图标按钮状态
+  const followToggle = page.getByTestId('transcript-follow-toggle');
+  await expect(followToggle).toHaveAttribute('aria-pressed', 'true');
+  await followToggle.click();
+  await expect(followToggle).toHaveAttribute('aria-pressed', 'false');
+  await followToggle.click();
+  await expect(followToggle).toHaveAttribute('aria-pressed', 'true');
+
+  // 起播朗读后静默赏光自动退场让位给实时油画笔触，暂停后恢复
+  const leftPage = page.getByTestId('spread-left-page');
+  await leftPage.getByRole('button', { name: '播放朗读' }).click();
+  await expect(leftPage.getByRole('button', { name: '暂停朗读' })).toBeVisible();
+  await expect(silentSheen).toHaveCount(0);
+  await leftPage.getByRole('button', { name: '暂停朗读' }).click();
+  await expect(silentSheen).toBeVisible();
+
+  expect(externalFontReqs).toEqual([]);
   expect(errors).toEqual([]);
 });

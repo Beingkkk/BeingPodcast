@@ -1,18 +1,23 @@
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Variants } from 'motion/react';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { PlayerProvider } from './context/PlayerContext';
 import { SpatialTransitionProvider } from './context/SpatialTransitionContext';
+import { BLUEPRINT_TOGGLE_EVENT } from './lib/blueprintTrigger';
+import { isDynamicChunkError, recoverFromStaleChunkError } from './lib/chunkRecovery';
+import { useIsDesktopLg } from './lib/perfProfile';
+import {
+  preloadSpreadReaderPage,
+  preloadWorldsGalleryPage,
+  SpreadReaderPage,
+  WorldsGalleryPage,
+} from './lib/routePreload';
 import { CinemaEntrancePage } from './pages/CinemaEntrancePage';
 
-const loadSpreadReaderPage = () => import('./pages/SpreadReaderPage');
-const loadWorldsGalleryPage = () => import('./pages/WorldsGalleryPage');
-
-const SpreadReaderPage = lazy(() =>
-  loadSpreadReaderPage().then((m) => ({ default: m.SpreadReaderPage }))
-);
-const WorldsGalleryPage = lazy(() =>
-  loadWorldsGalleryPage().then((m) => ({ default: m.WorldsGalleryPage }))
+const BlueprintXRayOverlay = lazy(() =>
+  import('./components/BlueprintXRayOverlay').then((m) => ({
+    default: m.BlueprintXRayOverlay,
+  }))
 );
 
 type RouteGroup = 'cinema' | 'worlds' | 'episode';
@@ -154,23 +159,76 @@ function AnimatedRoutes() {
 
   const spec = getTransitionSpec(routeNav.prevGroup, routeNav.group, routeNav.changed, reduced);
   const { flashId } = routeNav;
+  const isDesktopLg = useIsDesktopLg();
+  const [blueprintOpen, setBlueprintOpen] = useState(false);
+  const archBufferRef = useRef<{ seq: string; ts: number }>({ seq: '', ts: 0 });
 
-  // 首屏稳定后在空闲时段预拉取次页分包，兼顾首屏轻量解析与跨页瞬时切换
+  // 小窗口 / 手机尺寸（< 1024px）自动收起并禁用透视层
+  useEffect(() => {
+    if (!isDesktopLg && blueprintOpen) {
+      setBlueprintOpen(false);
+    }
+  }, [isDesktopLg, blueprintOpen]);
+
+  // 桌面端（>= 1024px）暗房灵魂彩蛋：非输入态连续敲击 `arch` 或三击首页顶栏英文标开关「架构底稿透视」
+  useEffect(() => {
+    if (!isDesktopLg) return;
+    const onToggleEvent = () => {
+      if (window.innerWidth < 1024) return;
+      setBlueprintOpen((prev) => !prev);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && blueprintOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        setBlueprintOpen(false);
+        return;
+      }
+      if (window.innerWidth < 1024) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      const ch = e.key.toLowerCase();
+      if (ch < 'a' || ch > 'z') {
+        archBufferRef.current = { seq: '', ts: 0 };
+        return;
+      }
+      const now = performance.now();
+      const prev = archBufferRef.current;
+      const nextSeq = (now - prev.ts <= 1800 ? prev.seq + ch : ch).slice(-4);
+      archBufferRef.current = { seq: nextSeq, ts: now };
+      if (nextSeq === 'arch') {
+        archBufferRef.current = { seq: '', ts: 0 };
+        setBlueprintOpen((v) => !v);
+      }
+    };
+    window.addEventListener(BLUEPRINT_TOGGLE_EVENT, onToggleEvent);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener(BLUEPRINT_TOGGLE_EVENT, onToggleEvent);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [blueprintOpen, isDesktopLg]);
+
+  // 首屏稳定后在空闲时段预拉取并固化次页组件引用，彻底消除首次切换的 React.lazy Suspense 滞顿
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const prefetchSecondaryRoutes = () => {
-      void loadSpreadReaderPage();
-      void loadWorldsGalleryPage();
+      void preloadSpreadReaderPage();
+      void preloadWorldsGalleryPage();
     };
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(prefetchSecondaryRoutes, { timeout: 2200 });
+      const id = win.requestIdleCallback(prefetchSecondaryRoutes, { timeout: 1200 });
       return () => win.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(prefetchSecondaryRoutes, 1200);
+    const timer = window.setTimeout(prefetchSecondaryRoutes, 500);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -204,7 +262,7 @@ function AnimatedRoutes() {
             exit="exit"
             className="min-h-[100dvh] w-full"
           >
-            <Suspense fallback={<div className="min-h-[100dvh] w-full bg-[#0A0B0E]" />}>
+            <Suspense fallback={<div className="min-h-[100dvh] w-full bg-[#0B0A0C]" />}>
               <Routes location={location}>
                 <Route path="/" element={<CinemaEntrancePage />} />
                 <Route path="/worlds" element={<WorldsGalleryPage />} />
@@ -216,21 +274,75 @@ function AnimatedRoutes() {
           </motion.div>
         </AnimatePresence>
       </div>
+      <Suspense fallback={null}>
+        {isDesktopLg && blueprintOpen && (
+          <BlueprintXRayOverlay
+            open={blueprintOpen}
+            onClose={() => setBlueprintOpen(false)}
+          />
+        )}
+      </Suspense>
     </>
   );
 }
 
+interface AppErrorBoundaryState {
+  hasError: boolean;
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, AppErrorBoundaryState> {
+  state: AppErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): AppErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, _info: ErrorInfo) {
+    if (isDynamicChunkError(error)) {
+      recoverFromStaleChunkError();
+    }
+  }
+
+  render() {
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
+    return (
+      <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-[#0B0A0C] px-6 text-center text-[#F2EDE2]">
+        <p className="font-num-tabular text-[10.5px] uppercase tracking-[0.24em] text-[#D4AF6A]/78">
+          BEING&apos;S SMALL WORLD
+        </p>
+        <h1 className="mt-3 font-editorial text-xl font-normal text-[#F6F1E6]">
+          页面刚刚更新，资源需要重新对齐
+        </h1>
+        <p className="mt-2 max-w-[36ch] font-editorial text-sm leading-relaxed text-[#E6DFD2]/62">
+          轻点下方按钮重新加载最新版本，即可恢复完整暗房阅读与播放体验。
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-6 inline-flex h-10 cursor-pointer items-center rounded-full bg-[#F5F2EB] px-5 text-xs font-medium text-[#0E0F12] transition-colors hover:bg-white"
+        >
+          重新加载
+        </button>
+      </div>
+    );
+  }
+}
+
 export function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <BrowserRouter>
-        <PlayerProvider>
-          <SpatialTransitionProvider>
-            <AnimatedRoutes />
-          </SpatialTransitionProvider>
-        </PlayerProvider>
-      </BrowserRouter>
-    </MotionConfig>
+    <AppErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <BrowserRouter>
+          <PlayerProvider>
+            <SpatialTransitionProvider>
+              <AnimatedRoutes />
+            </SpatialTransitionProvider>
+          </PlayerProvider>
+        </BrowserRouter>
+      </MotionConfig>
+    </AppErrorBoundary>
   );
 }
 

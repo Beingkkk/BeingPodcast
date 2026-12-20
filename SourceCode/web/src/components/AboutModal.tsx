@@ -7,31 +7,51 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import beingWorldWordmarkLight from '../assets/brand/being-world-wordmark-light.webp';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BEING_SIGNATURE_STROKES, BEING_SIGNATURE_VIEWBOX } from '../lib/artistSignaturePaths';
+import { getLinenCanvasTexture } from '../lib/blurBackdrop';
 import { copyTextToClipboard } from '../lib/clipboard';
+import {
+  DEFAULT_STUDY_PALETTE,
+  type CoverPalette,
+  type RgbTuple,
+} from '../lib/coverPalette';
 import type { SiteConfig } from '../types/podcast';
+import { BeingWorldWordmark } from './BeingWorldWordmark';
 import { BrandLogo } from './BrandLogo';
+import { BrushStrokeBar, BrushStrokeRule } from './BrushStrokeAccent';
 
 interface AboutModalProps {
   open: boolean;
   onClose: () => void;
   site?: SiteConfig;
+  /** 当前在展油画色盘，用于给扉页斜窗天光与刮刀笔锋柔和染色 */
+  palette?: CoverPalette;
 }
 
 const DEFAULT_PRIMARY_EMAIL = 'being_xiong@outlook.com';
 const DEFAULT_SECONDARY_EMAIL = '15196392867@163.com';
 const DEFAULT_FEISHU_WIKI = 'https://feishu.cn/wiki/EPtjwHBCtiPUVmkoedIcbnVxnFN';
-const DEFAULT_MAIN_SITE = 'https://being.net.ai';
+const DEFAULT_MAIN_SITE = 'https://www.being.net.ai';
+
+function rgbStr(c: RgbTuple, a: number): string {
+  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+}
 
 /**
- * 暗房美术馆扉页式「关于」弹层：
- * - 带景深弹簧弹出与微错落排印入场动效；
- * - 统一暗房建筑测绘 L 角标、白墨艺术字与双节点分割丝线语言；
- * - 去除二维码，提供个人主站（原色猫耳星球 Logo）、公开工程笔记（飞书知识库）与双邮箱（直邮 + 各自一键复制）。
+ * 暗房画册扉页式「关于」弹层：
+ * - 与全站深暖墨炭 `#111013` 亚麻画布、画室斜窗天光洗墙及印象派刮刀笔锋完全同频；
+ * - 清除旧版机械测绘四角 L 标与圆环星轨水印，以当集画作主次色轻染斜光与 `Being 的世界` 手写字标；
+ * - 保持零二维码，呈现个人主站（原色猫耳星球 Logo）、公开工程笔记（飞书知识库）与双邮箱直邮／一键复制。
  */
-export function AboutModal({ open, onClose, site }: AboutModalProps) {
-  const reduced = useReducedMotion();
+export function AboutModal({
+  open,
+  onClose,
+  site,
+  palette = DEFAULT_STUDY_PALETTE,
+}: AboutModalProps) {
+  const reduced = Boolean(useReducedMotion());
+  const [wordmarkSweepKey, setWordmarkSweepKey] = useState(0);
   const [copyFeedback, setCopyFeedback] = useState<{
     addr: string;
     status: 'copied' | 'failed';
@@ -41,6 +61,8 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
   const prevFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  const linenTextureUrl = useMemo(() => getLinenCanvasTexture(), []);
 
   useEffect(() => {
     if (!open) return;
@@ -73,7 +95,11 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
   const secondaryEmail = site?.secondaryEmail || DEFAULT_SECONDARY_EMAIL;
   const emailList = Array.from(new Set([primaryEmail, secondaryEmail].filter(Boolean)));
   const mainSiteUrl = site?.mainSiteUrl || DEFAULT_MAIN_SITE;
+  const mainSiteLabel = mainSiteUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const feishuWikiUrl = site?.feishuWikiUrl || DEFAULT_FEISHU_WIKI;
+
+  const primary = palette.primary;
+  const secondary = palette.secondary;
 
   const handleCopyEmail = useCallback((addr: string) => {
     void copyTextToClipboard(addr).then((ok) => {
@@ -105,261 +131,326 @@ export function AboutModal({ open, onClose, site }: AboutModalProps) {
           aria-modal="true"
           aria-labelledby="about-modal-title"
           data-testid="about-modal"
+          data-about-theme="atelier-linen"
           data-no-canvas-dblclick="true"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: reduced ? 0.01 : 0.24 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#050609]/76 p-4 backdrop-blur-xl focus:outline-none sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#060508]/80 p-4 backdrop-blur-xl focus:outline-none sm:p-6"
         >
           <motion.div
-            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 20, scale: 0.962 }}
+            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 18, scale: 0.968 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.975 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.978 }}
             transition={{ duration: reduced ? 0.01 : 0.36, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="gallery-scroll relative max-h-[calc(100dvh-2rem)] w-full max-w-[616px] overflow-y-auto overscroll-contain rounded-[12px] border border-white/14 bg-[#0E1016]/96 p-6 text-[#F5F2EB] shadow-[0_38px_100px_-24px_rgba(0,0,0,0.96)] sm:p-9"
+            className="relative w-full max-w-[608px] overflow-hidden rounded-[14px] border border-[#F2EDE2]/[0.11] bg-[#111013]/96 text-[#F2EDE2] shadow-[0_42px_110px_-24px_rgba(0,0,0,0.96)]"
           >
-            {/* 顶部 1px 香槟金渐隐折页光丝 */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#D4AF6A]/65 to-transparent"
-            />
-
-            {/* 内侧极细建筑测绘四角 L 标 */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-3.5 left-3.5 h-3 w-3 border-t border-l border-[#D4AF6A]/35"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-3.5 right-3.5 h-3 w-3 border-t border-r border-[#D4AF6A]/24"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-3.5 left-3.5 h-3 w-3 border-b border-l border-[#D4AF6A]/24"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3.5 bottom-3.5 h-3 w-3 border-r border-b border-[#D4AF6A]/35"
-            />
-
-            {/* 右上角极淡建筑星轨水印 */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 220 220"
-              className="pointer-events-none absolute -top-10 -right-10 h-56 w-56 opacity-[0.14]"
-            >
-              <circle
-                cx="110"
-                cy="110"
-                r="88"
-                fill="none"
-                stroke="#D4AF6A"
-                strokeWidth="0.7"
-                strokeDasharray="3 7"
+            {/* Layer 1：无缝深暖亚麻画布微织纹（与全站暗房画墙同源） */}
+            {linenTextureUrl && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-[0.26] mix-blend-soft-light"
+                style={{
+                  backgroundImage: `url(${linenTextureUrl})`,
+                  backgroundRepeat: 'repeat',
+                  backgroundSize: '128px 128px',
+                }}
               />
-              <circle cx="110" cy="110" r="58" fill="none" stroke="#F5F2EB" strokeWidth="0.6" />
-              <line x1="22" y1="110" x2="198" y2="110" stroke="#F5F2EB" strokeWidth="0.5" />
-              <line x1="110" y1="22" x2="110" y2="198" stroke="#F5F2EB" strokeWidth="0.5" />
-            </svg>
+            )}
 
-            {/* 右上精密圆形关闭钮 */}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭关于弹窗"
-              data-testid="about-modal-close"
-              className="absolute top-5 right-5 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/16 bg-white/[0.04] text-[#F5F2EB]/68 transition-all hover:border-[#F5F2EB]/55 hover:bg-white/[0.1] hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-white/50 sm:top-6 sm:right-6"
-            >
-              <X size={14} weight="bold" />
-            </button>
+            {/* Layer 2：画室斜窗暖意柔光洗墙（随当集油画主色轻染，替代旧圆环星轨水印） */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `linear-gradient(126deg, rgba(246, 224, 178, 0.13) 0%, ${rgbStr(
+                  primary,
+                  0.13
+                )} 30%, transparent 62%)`,
+              }}
+            />
 
-            <h2 id="about-modal-title" className="sr-only">
-              关于 {site?.title || 'Being 的世界'}
-            </h2>
+            {/* Layer 3：右下角极淡暖色反光尾晕 */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `radial-gradient(58% 54% at 92% 96%, ${rgbStr(
+                  secondary,
+                  0.14
+                )} 0%, rgba(212, 175, 106, 0.06) 46%, transparent 100%)`,
+              }}
+            />
 
-            {/* 扉页眉区：月光星盘圆徽 + 手写白墨题字 */}
-            <motion.div {...staggerItem(0.04)} className="relative z-10 pr-10">
-              <div className="flex items-center gap-3.5">
-                <BrandLogo size="md" tone="dark" compact interactive={false} />
-                <div className="min-w-0">
-                  <img
-                    src={beingWorldWordmarkLight}
-                    alt={site?.title || 'Being 的世界'}
-                    width={960}
-                    height={325}
-                    className="-ml-0.5 h-auto w-[132px] max-w-full select-none sm:w-[148px]"
-                  />
-                  <div className="mt-1 flex flex-wrap items-center gap-2 font-num-tabular text-[9.5px] uppercase tracking-[0.22em] text-[#F5F2EB]/46">
-                    <span>{site?.enTitle || "BEING'S SMALL WORLD"}</span>
-                    <span aria-hidden="true" className="text-white/25">
-                      ·
-                    </span>
-                    <span className="font-sans tracking-[0.12em] normal-case text-[#D4AF6A]/78">
-                      {site?.imprint || 'Being 声场出品'}
-                    </span>
+            {/* 顶部 1px 暖阳斜切微亮边 */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-10 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#E5C98E]/48 to-transparent"
+            />
+
+            {/* 可滚动扉页内容容器 */}
+            <div className="gallery-scroll relative z-10 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain p-6 sm:p-9">
+              {/* 右上极轻暗房关闭钮 */}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="关闭关于弹窗"
+                data-testid="about-modal-close"
+                className="absolute top-5 right-5 z-20 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#F2EDE2]/12 bg-[#F2EDE2]/[0.03] text-[#F2EDE2]/64 transition-all hover:border-[#D4AF6A]/48 hover:bg-[#F2EDE2]/[0.09] hover:text-[#FAF6EC] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/65 sm:top-6 sm:right-6"
+              >
+                <X size={14} weight="bold" />
+              </button>
+
+              <h2 id="about-modal-title" className="sr-only">
+                关于 {site?.title || 'Being 的世界'}
+              </h2>
+
+              {/* 扉页眉区：月瓷星盘原色圆徽 + 可点重绘的手写白墨「Being 的世界」 */}
+              <motion.div {...staggerItem(0.04)} className="pr-10">
+                <div className="flex items-center gap-3.5">
+                  <BrandLogo size="md" tone="dark" compact interactive={false} />
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setWordmarkSweepKey((k) => k + 1)}
+                      aria-label={site?.title || 'Being 的世界'}
+                      title="点击重落暖金笔锋"
+                      className="group/wordmark -ml-0.5 inline-block cursor-pointer border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D4AF6A]/65"
+                    >
+                      <BeingWorldWordmark
+                        palette={palette}
+                        sweepKey={wordmarkSweepKey}
+                        size="modal"
+                      />
+                    </button>
+                    <div className="mt-1.5 flex flex-col gap-0.5 text-[11px] sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+                      <span className="font-editorial uppercase tracking-[0.2em] text-[#F2EDE2]/52">
+                        {site?.enTitle || "BEING'S SMALL WORLD"}
+                      </span>
+                      <span aria-hidden="true" className="hidden text-[#F2EDE2]/24 sm:inline">
+                        ·
+                      </span>
+                      <span className="font-editorial tracking-[0.08em] text-[#DFC186]/82">
+                        {site?.imprint || 'Being 声场出品'}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </motion.div>
+              </motion.div>
 
-            {/* 同源测绘双节点几何分割丝线 */}
-            <motion.div
-              {...staggerItem(0.08)}
-              className="relative z-10 my-5 flex items-center gap-2.5 sm:my-6"
-            >
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D4AF6A] shadow-[0_0_10px_rgba(212,175,106,0.75)]"
-              />
-              <span className="h-[1px] flex-1 bg-gradient-to-r from-white/24 via-white/10 to-white/20" />
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 shrink-0 rotate-45 border border-[#D4AF6A]/65"
-              />
-            </motion.div>
+              {/* 同源印象派油画刮刀分割笔锋 */}
+              <motion.div
+                {...staggerItem(0.08)}
+                className="my-5 flex items-center gap-2.5 sm:my-6"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor: rgbStr(primary, 0.92),
+                    boxShadow: `0 0 10px ${rgbStr(primary, 0.7)}`,
+                  }}
+                />
+                <BrushStrokeRule
+                  color={primary}
+                  secondaryColor={[212, 175, 106]}
+                  opacity={0.6}
+                  className="h-[5.5px] flex-1"
+                />
+              </motion.div>
 
-            {/* 扉页叙事正文：暖金引语 + 舒展思源宋体自白 */}
-            <motion.div {...staggerItem(0.11)} className="relative z-10 space-y-4">
-              <p className="border-l-2 border-[#D4AF6A]/70 pl-4 font-editorial text-[16px] font-medium leading-[1.75] tracking-[0.02em] text-[#F8F6F0] sm:text-[17px]">
-                左手给 AI 搭严肃的工作环境，右手在这里养着自己的小世界。
-              </p>
-
-              <p className="font-editorial text-[14.5px] leading-[1.95] tracking-[0.02em] text-[#DDDAD1] sm:text-[15px]">
-                这里放着一些没写进架构图里的念头与心绪 -- 不急着下宏大结论，只诚实记下与 AI 并肩做事时的清醒、微光、孤独与乐趣。每一篇都是一份切片：亲手写下的文字、我的声音朗读、一幅满幅印象派油画，以及一首接住文字之外余韵的同情绪原创歌曲。
-              </p>
-
-              <p className="font-sans text-[13px] leading-[1.85] text-[#F5F2EB]/56">
-                我是 Being，平时在复杂业务系统与真实交付一线做 Agentic Engineering；工程间隙留一块自留地，慢慢养着文字、画与声音。
-              </p>
-            </motion.div>
-
-            {/* 建筑卡片入口区：个人主站（含原色 Logo）· 公开工程笔记 · 双邮箱（零二维码） */}
-            <motion.div
-              {...staggerItem(0.16)}
-              className="relative z-10 mt-7 border-t border-white/[0.08] pt-6"
-            >
-              <p className="mb-3 font-num-tabular text-[10px] uppercase tracking-[0.24em] text-[#F5F2EB]/42">
-                CONNECT & ARCHIVE
-              </p>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {/* 个人主站：保留原色 TIASAILE 紫金猫耳星球 Logo */}
-                <a
-                  href={mainSiteUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-testid="about-main-site-link"
-                  className="group flex items-center justify-between gap-3 rounded-[10px] border border-white/12 bg-white/[0.03] px-4 py-3.5 transition-all hover:border-[#D4AF6A]/50 hover:bg-white/[0.07]"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <BrandLogo size="sm" tone="dark" compact interactive={false} />
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-[#F6F4EE]">个人主站</p>
-                      <p className="truncate font-num-tabular text-[11px] tracking-[0.04em] text-[#F5F2EB]/50">
-                        being.net.ai
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowUpRight
-                    size={14}
-                    weight="bold"
-                    className="shrink-0 text-[#F5F2EB]/40 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F6F4EE]"
+              {/* 扉页叙事自白：油画刮刀竖抹引语 + 暖纸墨思源宋体 × 高对比拉丁衬线 */}
+              <motion.div {...staggerItem(0.11)} className="space-y-4">
+                <p className="relative pl-4 font-editorial text-[16.5px] font-medium leading-[1.8] tracking-[0.024em] text-[#F6F1E6] sm:text-[17.5px]">
+                  <BrushStrokeBar
+                    color={primary}
+                    secondaryColor={[212, 175, 106]}
+                    opacity={0.86}
+                    className="absolute top-0.5 bottom-0.5 left-0 h-[calc(100%-0.25rem)] w-[5px]"
                   />
-                </a>
+                  左手给 AI 搭严肃的工作环境，右手在这里养着自己的小世界。
+                </p>
 
-                {/* 公开工程笔记（飞书知识库） */}
-                <a
-                  href={feishuWikiUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-testid="about-feishu-link"
-                  className="group flex items-center justify-between gap-3 rounded-[10px] border border-white/12 bg-white/[0.03] px-4 py-3.5 transition-all hover:border-[#D4AF6A]/50 hover:bg-white/[0.07]"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/14 bg-white/[0.05] text-[#D4AF6A] transition-colors group-hover:border-[#D4AF6A]/60 group-hover:bg-[#D4AF6A]/15">
-                      <BookOpenText size={15} weight="regular" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-[#F6F4EE]">公开工程笔记</p>
-                      <p className="truncate text-[11px] text-[#F5F2EB]/50">
-                        这里的起点 · 飞书知识库
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowUpRight
-                    size={14}
-                    weight="bold"
-                    className="shrink-0 text-[#F5F2EB]/40 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F6F4EE]"
+                <p className="font-editorial text-[14.5px] leading-[2.02] tracking-[0.025em] text-[#DBD5C8] sm:text-[15.2px]">
+                  这里放着一些没写进架构图里的念头与心绪 -- 不急着下宏大结论，只诚实记下与 AI 并肩做事时的清醒、微光、孤独与乐趣。每一篇都是一份切片：亲手写下的文字、我的声音朗读、一幅满幅印象派油画，以及一首接住文字之外余韵的同情绪原创歌曲。
+                </p>
+
+                <p className="font-editorial font-light text-[13.5px] leading-[1.92] tracking-[0.024em] text-[#DDD6C8]/66 sm:text-[14px]">
+                  我是 Being，平时在复杂业务系统与真实交付一线做 Agentic Engineering；工程间隙留一块自留地，慢慢养着文字、画与声音。
+                </p>
+              </motion.div>
+
+              {/* 画册索引入口区：个人主站（原色 Logo）· 公开工程笔记 · 双邮箱（零二维码） */}
+              <motion.div {...staggerItem(0.16)} className="mt-7 pt-6">
+                <div
+                  aria-hidden="true"
+                  className="mb-5 h-[1px] w-full bg-gradient-to-r from-[#F2EDE2]/12 via-[#F2EDE2]/[0.06] to-transparent"
+                />
+
+                <div className="mb-3.5 flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-1 w-1 rounded-full bg-[#D4AF6A]/75"
                   />
-                </a>
-              </div>
+                  <p className="font-editorial text-[11px] uppercase tracking-[0.24em] text-[#D4AF6A]/72">
+                    CONNECT & ARCHIVE
+                  </p>
+                </div>
 
-              {/* 双邮箱建筑卡：Outlook + 163 均支持直邮与各自一键复制 */}
-              <div className="mt-2.5 divide-y divide-white/[0.07] rounded-[10px] border border-white/12 bg-white/[0.03]">
-                {emailList.map((addr, idx) => {
-                  const isCopied = copyFeedback?.addr === addr && copyFeedback.status === 'copied';
-                  const isCopyFailed =
-                    copyFeedback?.addr === addr && copyFeedback.status === 'failed';
-                  return (
-                    <div
-                      key={addr}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors first:rounded-t-[10px] last:rounded-b-[10px] hover:bg-white/[0.03]"
-                    >
-                      <a
-                        href={`mailto:${addr}`}
-                        data-testid={idx === 0 ? 'about-email-link' : 'about-secondary-email-link'}
-                        className="group flex min-w-0 flex-1 items-center gap-3 focus:outline-none"
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {/* 个人主站：保留原色 TIASAILE 紫金猫耳星球 Logo */}
+                  <a
+                    href={mainSiteUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="about-main-site-link"
+                    className="group flex items-center justify-between gap-3 rounded-[10px] border border-[#F2EDE2]/[0.09] bg-[#F2EDE2]/[0.024] px-4 py-3.5 shadow-[inset_0_1px_0_rgba(248,242,228,0.05)] transition-all hover:border-[#D4AF6A]/45 hover:bg-[#F2EDE2]/[0.055]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <BrandLogo size="sm" tone="dark" compact interactive={false} />
+                      <div className="min-w-0">
+                        <p className="font-editorial text-[13.5px] font-medium text-[#F5EFE2]">
+                          个人主站
+                        </p>
+                        <p className="truncate font-num-tabular text-[11px] tracking-[0.04em] text-[#F2EDE2]/48">
+                          {mainSiteLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowUpRight
+                      size={14}
+                      weight="bold"
+                      className="shrink-0 text-[#F2EDE2]/38 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F0D59A]"
+                    />
+                  </a>
+
+                  {/* 公开工程笔记（飞书知识库） */}
+                  <a
+                    href={feishuWikiUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="about-feishu-link"
+                    className="group flex items-center justify-between gap-3 rounded-[10px] border border-[#F2EDE2]/[0.09] bg-[#F2EDE2]/[0.024] px-4 py-3.5 shadow-[inset_0_1px_0_rgba(248,242,228,0.05)] transition-all hover:border-[#D4AF6A]/45 hover:bg-[#F2EDE2]/[0.055]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#F2EDE2]/12 bg-[#F2EDE2]/[0.04] text-[#DFC186] transition-colors group-hover:border-[#D4AF6A]/55 group-hover:bg-[#D4AF6A]/14">
+                        <BookOpenText size={15} weight="regular" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-editorial text-[13.5px] font-medium text-[#F5EFE2]">
+                          公开工程笔记
+                        </p>
+                        <p className="truncate text-[11px] text-[#F2EDE2]/48">
+                          这里的起点 · 飞书知识库
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowUpRight
+                      size={14}
+                      weight="bold"
+                      className="shrink-0 text-[#F2EDE2]/38 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#F0D59A]"
+                    />
+                  </a>
+                </div>
+
+                {/* 双邮箱画册联结卡：Outlook + 163 均支持直邮与各自一键复制 */}
+                <div className="mt-2.5 divide-y divide-[#F2EDE2]/[0.06] rounded-[10px] border border-[#F2EDE2]/[0.09] bg-[#F2EDE2]/[0.024] shadow-[inset_0_1px_0_rgba(248,242,228,0.05)]">
+                  {emailList.map((addr, idx) => {
+                    const isCopied =
+                      copyFeedback?.addr === addr && copyFeedback.status === 'copied';
+                    const isCopyFailed =
+                      copyFeedback?.addr === addr && copyFeedback.status === 'failed';
+                    return (
+                      <div
+                        key={addr}
+                        className="flex items-center justify-between gap-2 px-3 py-2.5 transition-colors first:rounded-t-[10px] last:rounded-b-[10px] hover:bg-[#F2EDE2]/[0.03] sm:gap-3 sm:px-4"
                       >
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/14 bg-white/[0.05] text-[#D4AF6A] transition-colors group-hover:border-[#D4AF6A]/60">
-                          <EnvelopeSimple size={14} weight="regular" />
-                        </span>
-                        <div className="min-w-0">
-                          {idx === 0 && (
-                            <p className="font-num-tabular text-[9.5px] uppercase tracking-[0.18em] text-[#F5F2EB]/40">
-                              EMAIL
+                        <a
+                          href={`mailto:${addr}`}
+                          data-testid={
+                            idx === 0 ? 'about-email-link' : 'about-secondary-email-link'
+                          }
+                          className="group flex min-w-0 flex-1 items-center gap-2.5 focus:outline-none sm:gap-3"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#F2EDE2]/12 bg-[#F2EDE2]/[0.04] text-[#DFC186] transition-colors group-hover:border-[#D4AF6A]/55">
+                            <EnvelopeSimple size={14} weight="regular" />
+                          </span>
+                          <div className="min-w-0">
+                            {idx === 0 && (
+                              <p className="font-num-tabular text-[9.5px] uppercase tracking-[0.18em] text-[#F2EDE2]/38">
+                                EMAIL
+                              </p>
+                            )}
+                            <p className="truncate font-num-tabular text-[12px] font-medium tracking-[0.01em] text-[#F5EFE2] transition-colors group-hover:text-white sm:text-[12.5px] sm:tracking-[0.02em]">
+                              {addr}
                             </p>
+                          </div>
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyEmail(addr)}
+                          data-testid={
+                            idx === 0
+                              ? 'about-copy-email-btn'
+                              : 'about-copy-secondary-email-btn'
+                          }
+                          className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#F2EDE2]/14 bg-[#F2EDE2]/[0.035] px-2.5 text-[11px] font-medium text-[#F2EDE2]/72 transition-all hover:border-[#D4AF6A]/55 hover:bg-[#F2EDE2]/[0.09] hover:text-[#FAF6EC] active:scale-95"
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check size={11} weight="bold" className="text-[#E2C282]" />
+                              <span className="text-[#E2C282]">已复制</span>
+                            </>
+                          ) : isCopyFailed ? (
+                            <span className="text-[#E68A8A]">请手动复制</span>
+                          ) : (
+                            <>
+                              <Copy size={11} weight="regular" />
+                              <span>复制</span>
+                            </>
                           )}
-                          <p className="truncate font-num-tabular text-[12.5px] font-medium tracking-[0.02em] text-[#F6F4EE] transition-colors group-hover:text-white">
-                            {addr}
-                          </p>
-                        </div>
-                      </a>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </motion.div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleCopyEmail(addr)}
-                        data-testid={
-                          idx === 0 ? 'about-copy-email-btn' : 'about-copy-secondary-email-btn'
-                        }
-                        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-white/16 bg-white/[0.04] px-2.5 text-[11px] font-medium text-[#F5F2EB]/74 transition-all hover:border-[#D4AF6A]/60 hover:bg-white/[0.1] hover:text-[#F8F6F0] active:scale-95"
-                      >
-                        {isCopied ? (
-                          <>
-                            <Check size={11} weight="bold" className="text-[#D4AF6A]" />
-                            <span className="text-[#D4AF6A]">已复制</span>
-                          </>
-                        ) : isCopyFailed ? (
-                          <span className="text-[#E68A8A]">请手动复制</span>
-                        ) : (
-                          <>
-                            <Copy size={11} weight="regular" />
-                            <span>复制</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
+              {/* 画室扉页极克制手稿落款注脚 */}
+              <div className="mt-6 flex items-center justify-between pt-1">
+                <div className="flex items-center gap-2.5 text-[#F2EDE2]/36">
+                  <svg
+                    aria-hidden="true"
+                    viewBox={`0 0 ${BEING_SIGNATURE_VIEWBOX.width} ${BEING_SIGNATURE_VIEWBOX.height}`}
+                    fill="none"
+                    className="h-[15px] w-auto overflow-visible opacity-65"
+                  >
+                    {BEING_SIGNATURE_STROKES.map((st, idx) => (
+                      <path
+                        key={idx}
+                        d={st.d}
+                        stroke="#DFC186"
+                        strokeWidth={Number((3.4 * (st.weightScale ?? 1)).toFixed(2))}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ))}
+                  </svg>
+                  <span aria-hidden="true" className="text-[#F2EDE2]/20">
+                    ·
+                  </span>
+                  <span className="font-editorial text-[11px] uppercase tracking-[0.2em]">
+                    ATELIER COLOPHON
+                  </span>
+                </div>
+                <span className="font-num-tabular text-[10px] tracking-[0.16em] text-[#F2EDE2]/30">
+                  ESC 关闭
+                </span>
               </div>
-            </motion.div>
-
-            {/* 极克制扉页落款注脚 */}
-            <div className="relative z-10 mt-6 flex items-center justify-between font-num-tabular text-[10px] tracking-[0.2em] text-[#F5F2EB]/32">
-              <span>ARCHIVE COLOPHON</span>
-              <span>ESC TO CLOSE</span>
             </div>
           </motion.div>
         </motion.div>

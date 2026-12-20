@@ -11,8 +11,16 @@
   "audioFile": "theme-song.mp3",
   "coverFile": null,
   "pickedAt": "2026-12-13T02:54:08.629Z",
-  "exportedAt": "2026-12-13T02:54:08.630Z",
-  "exportSource": "wasapi-loopback",
+  "exportedAt": "2026-12-20T10:17:00.000Z",
+  "exportSource": "wasapi-loopback+being-spoken-outro-echo",
   "captureMethod": "wasapi-loopback",
-  "capturedAt": "2026-12-13T02:54:08.960Z"
+  "capturedAt": "2026-12-13T02:54:08.960Z",
+  "spokenEcho": {
+    "mode": "outro-overlay",
+    "source": "tts/S06.wav (49.58s--56.78s)",
+    "text": "这大概就是走完这一年之后，我作为一个普通人，对这个世界依然保有的那一点温柔期待。",
+    "insertSec": 213.6,
+    "duckDb": -2.8,
+    "reverbWet": 0.16
+  }
 }

@@ -11,8 +11,16 @@
   "audioFile": "theme-song.mp3",
   "coverFile": null,
   "pickedAt": "2026-11-28T10:39:58.416Z",
-  "exportedAt": "2026-12-01T07:05:08.974Z",
-  "exportSource": "wasapi-loopback",
+  "exportedAt": "2026-12-20T09:15:00.000Z",
+  "exportSource": "wasapi-loopback+being-spoken-outro-echo",
   "captureMethod": "wasapi-loopback",
-  "capturedAt": "2026-12-01T07:05:08.974Z"
+  "capturedAt": "2026-12-01T07:05:08.974Z",
+  "spokenEcho": {
+    "mode": "outro-overlay",
+    "source": "tts/S03.wav (78.20s--80.80s)",
+    "text": "只是此刻，我确实站在这里。",
+    "insertSec": 208.3,
+    "duckDb": -2.5,
+    "reverbWet": 0.16
+  }
 }

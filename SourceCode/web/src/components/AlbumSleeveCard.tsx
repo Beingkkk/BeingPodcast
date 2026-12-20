@@ -10,6 +10,7 @@ import {
   formatPadNumber,
   resolveMediaUrl,
 } from '../lib/media';
+import { preloadSpreadReaderPage } from '../lib/routePreload';
 import type { EpisodeItem } from '../types/podcast';
 import { VinylSleeveArt } from './VinylSleeveArt';
 
@@ -45,14 +46,18 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
 
   const launchToEpisode = useCallback(
     (explicitRect?: RectBox | null) => {
+      void preloadSpreadReaderPage();
       if (!coverUrl) return;
       const fromRect =
         explicitRect ||
         getElementRect(cardWrapRef.current?.querySelector('a') as HTMLElement | null);
       if (!fromRect) return;
+      const sourceImage =
+        (cardWrapRef.current?.querySelector('img') as HTMLImageElement | null) || null;
       launchArtworkFlight({
         slug: episode.slug,
         coverUrl,
+        sourceImage,
         palette,
         fromRect,
         kind: 'dive-into-painting',
@@ -61,10 +66,15 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
     [coverUrl, episode.slug, palette, launchArtworkFlight, getElementRect]
   );
 
+  const handleWarmSpreadRoute = useCallback(() => {
+    void preloadSpreadReaderPage();
+  }, []);
+
   return (
     <article
       ref={cardWrapRef}
       data-testid={`album-card-${episode.slug}`}
+      onPointerEnter={handleWarmSpreadRoute}
       className="group flex flex-col"
     >
       <VinylSleeveArt
@@ -111,8 +121,8 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
           className="mt-1.5 block focus:outline-none focus-visible:underline"
         >
           <h2
-            className={`font-editorial text-[18px] font-medium leading-[1.48] tracking-[0.01em] transition-opacity group-hover:opacity-78 sm:text-[18.5px] ${
-              isDark ? 'text-[#F6F4EE]' : 'text-[#141414]'
+            className={`font-editorial-title text-[18px] leading-[1.52] tracking-[0.025em] transition-opacity group-hover:opacity-78 sm:text-[18.5px] ${
+              isDark ? 'text-[#F2EDE2]' : 'text-[#141414]'
             }`}
           >
             {episode.title}

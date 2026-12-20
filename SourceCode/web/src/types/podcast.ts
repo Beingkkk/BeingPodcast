@@ -35,6 +35,8 @@ export interface ThemeSongInfo {
   sunoUrl?: string;
 }
 
+export type CoverSignatureCorner = 'bottom-right' | 'bottom-left';
+
 export interface EpisodeItem {
   slug: string;
   episodeNumber: number;
@@ -50,6 +52,8 @@ export interface EpisodeItem {
   audioBytes?: number;
   audioUrl: string;
   coverUrl: string;
+  coverHdUrl?: string;
+  coverSignatureCorner?: CoverSignatureCorner;
   coverPalette?: {
     primary: [number, number, number];
     secondary: [number, number, number];

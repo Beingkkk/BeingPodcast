@@ -2,8 +2,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type React from 'react';
 import {
   createContext,
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -12,13 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { VortexPortalCanvas, warmUpVortexPortal } from '../components/VortexPortalCanvas';
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
-
-const loadVortexPortalModule = () => import('../components/VortexPortalCanvas');
-const VortexPortalCanvas = lazy(() =>
-  loadVortexPortalModule().then((m) => ({ default: m.VortexPortalCanvas }))
-);
 
 export type SpatialFlightKind =
   | 'dive-into-painting'
@@ -37,6 +31,7 @@ export interface ArtworkFlightRequest {
   slug: string;
   targetKey?: string;
   coverUrl: string;
+  sourceImage?: HTMLImageElement | null;
   palette?: CoverPalette;
   fromRect?: RectBox | null;
   kind: SpatialFlightKind;
@@ -108,17 +103,17 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
   useEffect(() => {
     if (reduced || typeof window === 'undefined') return;
     const warmUp = () => {
-      void loadVortexPortalModule().then((m) => m.warmUpVortexPortal());
+      warmUpVortexPortal();
     };
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(warmUp, { timeout: 1400 });
+      const idleId = win.requestIdleCallback(warmUp, { timeout: 1000 });
       return () => win.cancelIdleCallback?.(idleId);
     }
-    const timerId = window.setTimeout(warmUp, 700);
+    const timerId = window.setTimeout(warmUp, 500);
     return () => window.clearTimeout(timerId);
   }, [reduced]);
 
@@ -137,9 +132,9 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
       const id = ++flightIdRef.current;
       setFlight({ ...req, id, toRect: null });
 
-      // 硬安全熔断：无论快速连续点多少次跳转，绝不滞留浮层
+      // 硬安全熔断：无论快速连续点多少次跳转或弱网冷启等待，绝不滞留浮层
       const safetyMs =
-        req.kind === 'dive-into-painting' || req.kind === 'emerge-from-painting' ? 1600 : 960;
+        req.kind === 'dive-into-painting' || req.kind === 'emerge-from-painting' ? 2300 : 960;
       cleanupTimerRef.current = window.setTimeout(() => {
         setFlight((prev) => (prev?.id === id ? null : prev));
       }, safetyMs);
@@ -222,7 +217,7 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
     <SpatialTransitionContext.Provider value={contextValue}>
       {children}
 
-      {/* A. GPU WebGL 旋转扭曲漩涡传送门（热复用池化 + 移动端降采） */}
+      {/* A. GPU WebGL 旋转扭曲漩涡传送门（静态直连零首帧 Suspense + 热复用池化） */}
       {flight && isVortexFlight && (
         <div
           key={`vortex-flight-${flight.id}`}
@@ -230,18 +225,17 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
           data-flight-kind={flight.kind}
           className="pointer-events-none fixed inset-0 z-50"
         >
-          <Suspense fallback={null}>
-            <VortexPortalCanvas
-              coverUrl={flight.coverUrl}
-              direction={flight.kind === 'dive-into-painting' ? 'dive' : 'emerge'}
-              fromRect={flight.fromRect}
-              toRect={flight.toRect}
-              palette={pal}
-              durationMs={1020}
-              onLanded={() => handleVortexLanded(flight.id)}
-              onComplete={() => handleVortexComplete(flight.id)}
-            />
-          </Suspense>
+          <VortexPortalCanvas
+            coverUrl={flight.coverUrl}
+            sourceImage={flight.sourceImage}
+            direction={flight.kind === 'dive-into-painting' ? 'dive' : 'emerge'}
+            fromRect={flight.fromRect}
+            toRect={flight.toRect}
+            palette={pal}
+            durationMs={1020}
+            onLanded={() => handleVortexLanded(flight.id)}
+            onComplete={() => handleVortexComplete(flight.id)}
+          />
         </div>
       )}
 

@@ -4,10 +4,15 @@ import type { CatalogData } from '../types/podcast';
 let cachedCatalog: CatalogData | null = null;
 let inflightPromise: Promise<CatalogData> | null = null;
 
+export function getCatalogRequestUrl(): string {
+  const version = typeof __CATALOG_VERSION__ === 'string' ? __CATALOG_VERSION__.trim() : '';
+  return version ? `/data/catalog.json?v=${version}` : '/data/catalog.json';
+}
+
 export function fetchCatalog(): Promise<CatalogData> {
   if (cachedCatalog) return Promise.resolve(cachedCatalog);
   if (!inflightPromise) {
-    inflightPromise = fetch('/data/catalog.json')
+    inflightPromise = fetch(getCatalogRequestUrl())
       .then((res) => {
         if (!res.ok) throw new Error(`加载节目目录失败 (${res.status})`);
         return res.json() as Promise<CatalogData>;

@@ -1,10 +1,6 @@
-// Fallback CDN font stylesheets used ONLY when build-time self-hosted fonts are absent.
+// Fallback CDN font stylesheet used ONLY when build-time self-hosted editorial font is absent.
 const FALLBACK_EDITORIAL_STYLESHEET =
   'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600;700&display=swap';
-const FALLBACK_MONO_STYLESHEETS = [
-  'https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.2.6/latin-400.css',
-  'https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.2.6/latin-500.css',
-];
 
 let scheduled = false;
 
@@ -16,23 +12,18 @@ function injectFontStylesheets() {
     .querySelector('style[data-self-hosted-fonts]')
     ?.getAttribute('data-self-hosted-fonts');
 
-  // Self-hosted editorial + mono WOFF2 fonts are already inlined by Vite; skip external CDN completely.
+  // Self-hosted editorial WOFF2 fonts are already inlined by Vite; skip external CDN completely.
   if (selfHostedMode === 'full') return;
 
-  const urls =
-    selfHostedMode === 'mono'
-      ? [FALLBACK_EDITORIAL_STYLESHEET]
-      : [FALLBACK_EDITORIAL_STYLESHEET, ...FALLBACK_MONO_STYLESHEETS];
-
-  for (const href of urls) {
-    if (document.head.querySelector(`link[data-async-font="${href}"]`)) continue;
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = href;
-    link.crossOrigin = 'anonymous';
-    link.setAttribute('data-async-font', href);
-    document.head.appendChild(link);
+  if (document.head.querySelector(`link[data-async-font="${FALLBACK_EDITORIAL_STYLESHEET}"]`)) {
+    return;
   }
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = FALLBACK_EDITORIAL_STYLESHEET;
+  link.crossOrigin = 'anonymous';
+  link.setAttribute('data-async-font', FALLBACK_EDITORIAL_STYLESHEET);
+  document.head.appendChild(link);
 }
 
 /**

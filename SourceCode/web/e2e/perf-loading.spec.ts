@@ -64,14 +64,30 @@ test('mobile gallery and spread loads avoid audio prefetch and external font CDN
 
   const coverReqs = requests.filter((u) => /\/cover\.(webp|png|jpe?g|svg)(\?|$)/i.test(u));
   expect(coverReqs.length).toBeGreaterThan(0);
+  // 防复发断言：同源封面绝不因离屏烘焙 crossOrigin 分裂缓存槽而被重复下载两次
+  const uniqueCoverUrls = new Set(coverReqs);
+  expect(coverReqs.length).toBe(uniqueCoverUrls.size);
   for (const url of coverReqs) {
     if (!/\.svg(\?|$)/i.test(url)) {
-      expect(url).toMatch(/\.webp(\?|$)/i);
+      expect(url).toMatch(/\.webp\?v=[0-9a-f]{8}$/i);
     }
   }
   for (const size of coverSizes) {
     expect(size).toBeLessThan(260 * 1024);
   }
+
+  // 防复发断言：catalog.json 必须带构建期 8 位内容指纹且页面无废弃 IBM Plex Mono 声明
+  const catalogReqs = requests.filter((u) => /\/data\/catalog\.json(\?|$)/i.test(u));
+  expect(catalogReqs.length).toBeGreaterThan(0);
+  for (const url of catalogReqs) {
+    expect(url).toMatch(/\/data\/catalog\.json\?v=[0-9a-f]{8}$/);
+  }
+  const fontStyleText = await page.evaluate(
+    () => document.head.querySelector('style[data-self-hosted-fonts]')?.textContent || ''
+  );
+  expect(fontStyleText).not.toContain('IBM Plex Mono');
+  expect(fontStyleText).toContain('Being Editorial Latin');
+  expect(fontStyleText).toContain('Noto Serif SC');
 
   // Navigate directly to first episode spread and verify zero audio prefetch until play
   const catalogRes = await page.request.get('/data/catalog.json');
@@ -81,7 +97,9 @@ test('mobile gallery and spread loads avoid audio prefetch and external font CDN
   requests.length = 0;
   await page.goto(`/episode/${firstEp.slug}`);
   await expect(page.getByRole('heading', { level: 1, name: firstEp.title })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: '在正文中检索关键词' })).toBeVisible();
+  await expect(page.getByRole('article', { name: '文章正文' })).toBeVisible();
+  await expect(page.getByTestId('transcript-search-toggle')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '在正文中检索关键词' })).toHaveCount(0);
   await page.waitForTimeout(350);
 
   expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);

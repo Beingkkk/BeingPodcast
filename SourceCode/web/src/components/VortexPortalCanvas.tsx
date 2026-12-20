@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { RectBox } from '../context/SpatialTransitionContext';
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
@@ -8,6 +8,7 @@ export type VortexDirection = 'dive' | 'emerge';
 
 interface VortexPortalCanvasProps {
   coverUrl: string;
+  sourceImage?: HTMLImageElement | null;
   direction: VortexDirection;
   fromRect?: RectBox | null;
   toRect?: RectBox | null;
@@ -34,6 +35,7 @@ varying vec2 v_uv;
 
 uniform sampler2D u_tex;
 uniform float u_t;
+uniform float u_spin;
 uniform float u_mode;        // 0.0 = dive-into-painting, 1.0 = emerge-from-painting
 uniform vec2 u_res;
 uniform vec4 u_fromRect;     // cx, cy, halfW, halfH (normalized 0..1, Y-down)
@@ -88,8 +90,76 @@ float silkFbm(vec2 p) {
   }
 }
 
+// 提纯油画采色饱和度，避免厚涂星涡发灰发白
+vec3 boostPaintSaturation(vec3 c, float sat) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return clamp(mix(vec3(luma), c, sat), 0.0, 1.0);
+}
+
+// 对数螺旋流线型印象派油画笔触层（360° mod 周期包裹零接缝；细长流带彼此缠绕而非分散圆点）
+vec4 impastoSpiralLayer(
+  float theta,
+  float logR,
+  float t,
+  float dirSign,
+  float cols,
+  float bandFreq,
+  float flowSpeed,
+  float twistScale,
+  float seedOff,
+  vec3 primaryCol,
+  vec3 secondaryCol
+) {
+  float wrappedAngle = mod(theta + PI, TAU) / TAU;
+  float spiralU = wrappedAngle * cols - dirSign * (logR * twistScale - t * flowSpeed);
+  float spiralV = logR * bandFreq + sin(theta * 2.0 - dirSign * t * 2.0) * 0.22 - dirSign * t * 0.9;
+
+  // 行间半格错缝，消除规整经纬网格感
+  float rowIdx = floor(spiralV);
+  float rowShift = mod(rowIdx, 2.0) * 0.5 + (hash21(vec2(rowIdx, seedOff)) - 0.5) * 0.35;
+  float shiftedU = spiralU + rowShift;
+
+  vec2 cellId = vec2(floor(shiftedU), rowIdx);
+  vec2 cellUv = vec2(fract(shiftedU) - 0.5, fract(spiralV) - 0.5);
+  vec2 wrappedId = vec2(mod(cellId.x, cols), cellId.y);
+
+  float r1 = hash21(wrappedId + vec2(seedOff, seedOff * 1.7));
+  float r2 = hash21(wrappedId + vec2(17.3 + seedOff, 9.1));
+  float r3 = hash21(wrappedId + vec2(31.7, 5.9 + seedOff));
+
+  vec2 lp = cellUv - vec2((r1 - 0.5) * 0.14, (r2 - 0.5) * 0.18);
+  // 细长流线型油画刷痕：切向绵长、径向纤细，形成梵高《星月夜》般的笔触流带
+  float halfLen = 0.44 + r2 * 0.1;
+  float halfWid = 0.28 + r3 * 0.14;
+  lp.y += (r1 - 0.5) * 0.12 * sin(lp.x * 5.2);
+
+  float xNorm = lp.x / halfLen;
+  float yNorm = lp.y / halfWid;
+  float strokeEnv = (1.0 - smoothstep(0.68, 1.06, abs(xNorm))) * (1.0 - smoothstep(0.45, 1.04, abs(yNorm)));
+
+  // 细密猪鬃平行刷丝 + 首尾干刷飞白
+  float bristle = 0.56 + 0.44 * sin(lp.y * 42.0 + r1 * 16.0 + lp.x * 3.0);
+  float dryTip = smoothstep(1.06, 0.52, abs(xNorm) + (1.0 - bristle) * 0.26);
+  float alpha = strokeEnv * dryTip * (0.52 + 0.48 * bristle) * (0.55 + 0.45 * r3);
+
+  // 直接从当集油画封面外围对应方位采出纯正油彩并拉浓色温，零灰白洗色
+  float sampleAngle = ((wrappedId.x + 0.5) / cols) * TAU - PI;
+  vec2 texUv = clamp(vec2(0.5) + vec2(cos(sampleAngle), sin(sampleAngle)) * (0.34 + 0.12 * r2), 0.04, 0.96);
+  vec3 paintCol = boostPaintSaturation(texture2D(u_tex, texUv).rgb, 1.42);
+  vec3 paletteBlend = boostPaintSaturation(mix(primaryCol, secondaryCol, r3), 1.32);
+  vec3 col = mix(paintCol, paletteBlend, 0.42);
+
+  // 极细暖金迎光脊线（克制点亮而不把色块漂白）
+  float ridge = exp(-pow((yNorm + 0.34) / 0.2, 2.0)) * smoothstep(0.95, 0.2, abs(xNorm));
+  vec3 ridgeGold = mix(col * 1.35, vec3(0.94, 0.80, 0.52), 0.48);
+  col = mix(col, ridgeGold, ridge * 0.28);
+
+  return vec4(col, alpha);
+}
+
 void main() {
   float t = clamp(u_t, 0.0, 1.0);
+  float spinT = max(u_spin, 0.0);
   vec2 fragPx = v_uv * u_res;
   vec2 fullCenterPx = u_res * 0.5;
   float minDim = min(u_res.x, u_res.y);
@@ -169,42 +239,63 @@ void main() {
   artCol = mix(artCol, artCol * 0.92 + champagneGold * 0.14, innerRim * 0.45);
 
   float bezelLine = smoothstep(aa * 1.8, aa * 0.25, abs(boxSdf));
-  float bezelCrescent = 0.28 + 0.72 * pow(0.5 + 0.5 * cos(theta * 2.0 - t * 5.0 * dirSign), 2.8);
+  float bezelCrescent = 0.28 + 0.72 * pow(0.5 + 0.5 * cos(theta * 2.0 - spinT * 5.0 * dirSign), 2.8);
   float bezelGlow = bezelLine * mix(0.45, 0.88 * bezelCrescent, circleMorph) * max(surroundEnv, frameLockGlint);
   float bezelSoftHalo = exp(-pow(boxSdf / max(0.045, aa * 4.0), 2.0)) * circleMorph * surroundEnv * 0.30 * bezelCrescent;
 
-  // PART 2：真迹周围的 360° 旋转艺术特效
+  // PART 2：真迹周围的 360° 印象派笔触星涡 + 精密香槟金天文星盘
   float rRing = r / max(ringExpand, 0.001);
   float logR = log(max(rRing, 0.72));
 
-  float spiralA = theta - dirSign * (logR * 2.8 - t * 4.4);
+  float spiralA = theta - dirSign * (logR * 2.8 - spinT * 4.4);
   vec2 flowDir1 = vec2(cos(spiralA), sin(spiralA));
-  float neb1 = silkFbm(flowDir1 * 1.25 + vec2(logR * 1.15 - t * 1.8 * dirSign, logR * 0.55));
+  float neb1 = silkFbm(flowDir1 * 1.25 + vec2(logR * 1.15 - spinT * 1.8 * dirSign, logR * 0.55));
 
-  float spiralB = theta * 2.0 - dirSign * (logR * 3.6 - t * 5.2);
+  float spiralB = theta * 2.0 - dirSign * (logR * 3.6 - spinT * 5.2);
   vec2 flowDir2 = vec2(cos(spiralB), sin(spiralB));
-  float neb2 = ${mobileQuality ? 'neb1' : 'silkFbm(flowDir2 * 1.1 + vec2(4.1, -2.6 + t * 1.2 * dirSign))'};
+  float neb2 = ${mobileQuality ? 'neb1' : 'silkFbm(flowDir2 * 1.1 + vec2(4.1, -2.6 + spinT * 1.2 * dirSign))'};
 
-  float arm3 = 0.5 + 0.5 * cos(theta * 3.0 - dirSign * (logR * 5.8 - t * 6.4) + (neb1 - 0.5) * 1.9);
-  float arm2 = 0.5 + 0.5 * cos(theta * 2.0 - dirSign * (logR * 4.2 - t * 4.8) - (neb2 - 0.5) * 1.6);
-  float silkArms = (pow(arm3, 2.3) * 0.65 + pow(arm2, 2.6) * 0.45) * (0.42 + 0.58 * neb1);
+  float arm3 = 0.5 + 0.5 * cos(theta * 3.0 - dirSign * (logR * 5.6 - spinT * 6.0) + (neb1 - 0.5) * 1.6);
+  float arm2 = 0.5 + 0.5 * cos(theta * 2.0 - dirSign * (logR * 4.0 - spinT * 4.5) - (neb2 - 0.5) * 1.4);
+  float silkArms = (pow(arm3, 2.2) * 0.56 + pow(arm2, 2.5) * 0.36) * (0.42 + 0.58 * neb1);
 
-  vec3 primaryRich = clamp(u_primary * 1.18, 0.0, 1.0);
-  vec3 secondaryRich = clamp(mix(u_secondary, champagneGold, 0.36) * 1.12, 0.0, 1.0);
-  vec3 paintingAuraHue = mix(primaryRich, secondaryRich, neb1 * 0.62);
+  vec3 primaryRich = clamp(u_primary * 1.22, 0.0, 1.0);
+  vec3 secondaryRich = clamp(mix(u_secondary, champagneGold, 0.38) * 1.14, 0.0, 1.0);
+  vec3 paintingAuraHue = mix(primaryRich, secondaryRich, neb1 * 0.58);
 
-  float radialOuterMask = smoothstep(0.88, 1.12, rRing) * exp(-max(rRing - 1.0, 0.0) * 0.68);
-  float nearRimGlow = exp(-pow(max(rRing - 1.02, 0.0) / 0.26, 2.0)) * smoothstep(0.85, 1.02, rRing);
+  float radialOuterMask = smoothstep(0.86, 1.08, rRing) * exp(-max(rRing - 1.0, 0.0) * 0.64);
+  float nearRimGlow = exp(-pow(max(rRing - 1.02, 0.0) / 0.28, 2.0)) * smoothstep(0.84, 1.02, rRing);
 
-  vec3 nebulaCol = mix(paintingAuraHue, mix(secondaryRich, champagneGold, 0.46), neb2 * 0.48)
-    * (silkArms * 1.24 + nearRimGlow * 0.62)
-    * radialOuterMask * surroundEnv;
-  nebulaCol += warmGold * pow(arm3, 4.2) * radialOuterMask * surroundEnv * 0.24;
+  // 程序化旋转印象派厚涂长笔触双层错位交织（流线缠绕如星空油画，零分离圆点网格）
+  vec4 strokeBroad = impastoSpiralLayer(
+    theta, logR, spinT, dirSign,
+    7.0, 11.5, 1.9, 2.5, 3.7,
+    primaryRich, secondaryRich
+  );
+  ${
+    mobileQuality
+      ? 'vec4 strokeFine = vec4(0.0);'
+      : `vec4 strokeFine = impastoSpiralLayer(
+    theta + 0.44, logR + 0.055, spinT, dirSign,
+    11.0, 17.0, 2.5, 3.4, 19.3,
+    secondaryRich, mix(primaryRich, champagneGold, 0.45)
+  );`
+  }
+
+  float strokeArmBoost = 0.56 + 0.44 * smoothstep(0.14, 0.88, arm3 * 0.68 + arm2 * 0.38);
+  vec3 strokeFieldCol = strokeBroad.rgb * strokeBroad.a * 0.52 * strokeArmBoost
+    + strokeFine.rgb * strokeFine.a * 0.38 * (0.58 + 0.42 * arm2);
+  float strokeEnergy = clamp(strokeBroad.a * 0.65 + strokeFine.a * 0.45, 0.0, 1.0);
+
+  vec3 softNebulaCol = mix(paintingAuraHue, mix(secondaryRich, champagneGold, 0.42), neb2 * 0.44)
+    * (silkArms * 0.86 + nearRimGlow * 0.54);
+  vec3 nebulaCol = (softNebulaCol + strokeFieldCol * 0.92) * radialOuterMask * surroundEnv;
+  nebulaCol += warmGold * pow(arm3, 4.0) * (0.26 + strokeEnergy * 0.5) * radialOuterMask * surroundEnv * 0.22;
 
   float ringAa = aa / max(ringExpand, 0.001);
 
   float rArc = 1.18;
-  float arcTheta = mod(theta + t * 2.5 * dirSign + PI, TAU);
+  float arcTheta = mod(theta + spinT * 2.5 * dirSign + PI, TAU);
   float halfArcSpan = mod(arcTheta, PI);
   float arcMask = smoothstep(0.15, 0.45, halfArcSpan) * (1.0 - smoothstep(2.05, 2.35, halfArcSpan));
   float innerArcLine = smoothstep(ringAa * 1.6, ringAa * 0.22, abs(rRing - rArc)) * arcMask * 0.62;
@@ -212,7 +303,7 @@ void main() {
   float nodeDot = exp(-((rRing - rArc) * (rRing - rArc) + nodeAngleDist * nodeAngleDist) / max(ringAa * ringAa * 16.0, 0.00025)) * 0.92;
 
   float rScale = 1.46;
-  float scaleAngle = theta - t * 1.35 * dirSign;
+  float scaleAngle = theta - spinT * 1.35 * dirSign;
   float scaleRing = smoothstep(ringAa * 1.35, ringAa * 0.2, abs(rRing - rScale)) * 0.24;
 
   float majorStep = TAU / 12.0;
@@ -226,7 +317,7 @@ void main() {
     * smoothstep(ringAa * 1.1, ringAa * 0.2, minorLocal * rScale) * 0.28;
 
   float rOuter = 1.84;
-  float outerAngle = theta + t * 0.72 * dirSign;
+  float outerAngle = theta + spinT * 0.72 * dirSign;
   float dashWave = smoothstep(0.2, 0.65, sin(outerAngle * 36.0));
   float outerDashRing = smoothstep(ringAa * 1.2, ringAa * 0.2, abs(rRing - rOuter)) * dashWave * 0.18;
   float cardStep = TAU / 4.0;
@@ -239,8 +330,8 @@ void main() {
 
   float starGlow = 0.0;
   if (surroundEnv > 0.02 && rRing > 1.04 && rRing < 3.2) {
-    float sTheta = theta - dirSign * (logR * 2.1 - t * 3.0);
-    vec2 cell = vec2(sTheta * (24.0 / TAU), logR * 5.6 - t * 3.6 * dirSign);
+    float sTheta = theta - dirSign * (logR * 2.1 - spinT * 3.0);
+    vec2 cell = vec2(sTheta * (24.0 / TAU), logR * 5.6 - spinT * 3.6 * dirSign);
     vec2 cellId = floor(cell);
     vec2 cellUv = fract(cell) - 0.5;
     float rnd = hash21(cellId);
@@ -248,7 +339,7 @@ void main() {
       vec2 jitterPos = vec2(hash21(cellId + 7.1) - 0.5, hash21(cellId + 19.3) - 0.5) * 0.48;
       vec2 delta = (cellUv - jitterPos) * vec2(1.2, 3.6);
       float spark = exp(-dot(delta, delta) * 56.0);
-      float twinkle = 0.5 + 0.5 * sin(t * 12.0 + rnd * 42.0);
+      float twinkle = 0.5 + 0.5 * sin(spinT * 12.0 + rnd * 42.0);
       float starFade = smoothstep(1.04, 1.24, rRing) * exp(-max(rRing - 1.2, 0.0) * 0.62);
       starGlow = spark * twinkle * starFade * surroundEnv * 0.85;
     }
@@ -265,7 +356,7 @@ void main() {
     + goldAccent * (astrolabeTotal + bezelSoftHalo)
     + mix(warmGold, softIvory, 0.35) * starGlow;
 
-  float grain = (ign(fragPx + fract(t * 27.13) * 73.0) - 0.5) * 0.016 * veilEnv;
+  float grain = (ign(fragPx + fract(spinT * 27.13) * 73.0) - 0.5) * 0.016 * veilEnv;
   bgCol += vec3(grain);
 
   float bgAlpha = veilEnv * mix(0.985, 0.93, smoothstep(1.0, 3.2, r)) * eyeMask;
@@ -289,9 +380,64 @@ void main() {
 `;
 }
 
-// 缓存已解码的封面图片对象，异步解码避免阻塞点击瞬间的 UI 主线程
+// 缓存已解码的封面图片对象（有界 LRU 防长期浏览显存堆积）；同源图片直用浏览器缓存（零重复 CORS 请求）
+const MAX_VORTEX_IMAGE_CACHE = 24;
 const imageCache = new Map<string, HTMLImageElement>();
 const imageInflight = new Map<string, Promise<HTMLImageElement>>();
+
+function setBoundedImageCache(url: string, img: HTMLImageElement): void {
+  if (imageCache.has(url)) {
+    imageCache.delete(url);
+  }
+  while (imageCache.size >= MAX_VORTEX_IMAGE_CACHE) {
+    const oldest = imageCache.keys().next().value;
+    if (!oldest) break;
+    imageCache.delete(oldest);
+  }
+  imageCache.set(url, img);
+}
+
+function isCrossOriginUrl(url: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URL(url, window.location.href).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeUrlHref(url: string): string {
+  if (typeof window === 'undefined') return url;
+  try {
+    return new URL(url, window.location.href).href;
+  } catch {
+    return url;
+  }
+}
+
+function resolveReadyCoverImage(
+  coverUrl: string,
+  sourceImage?: HTMLImageElement | null
+): HTMLImageElement | null {
+  const crossOrigin = isCrossOriginUrl(coverUrl);
+  if (
+    sourceImage &&
+    sourceImage.complete &&
+    sourceImage.naturalWidth > 0 &&
+    (!crossOrigin || sourceImage.crossOrigin === 'anonymous')
+  ) {
+    const srcCandidate = sourceImage.currentSrc || sourceImage.src;
+    if (!srcCandidate || normalizeUrlHref(srcCandidate) === normalizeUrlHref(coverUrl)) {
+      return sourceImage;
+    }
+  }
+
+  const cached = imageCache.get(coverUrl);
+  if (cached && cached.complete && cached.naturalWidth > 0) {
+    return cached;
+  }
+  return null;
+}
 
 function loadCoverImage(url: string): Promise<HTMLImageElement> {
   const existing = imageCache.get(url);
@@ -303,11 +449,13 @@ function loadCoverImage(url: string): Promise<HTMLImageElement> {
 
   const task = new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (isCrossOriginUrl(url)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.decoding = 'async';
     img.onload = () => {
       const done = () => {
-        imageCache.set(url, img);
+        setBoundedImageCache(url, img);
         resolve(img);
       };
       if (typeof img.decode === 'function') {
@@ -324,6 +472,16 @@ function loadCoverImage(url: string): Promise<HTMLImageElement> {
 
   imageInflight.set(url, task);
   return task;
+}
+
+function isDiveDestinationReady(): boolean {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return true;
+  const routeEl = document.querySelector('[data-route-group="episode"]') as HTMLElement | null;
+  const pageEl = document.querySelector('[data-testid="spread-right-page"]') as HTMLElement | null;
+  if (!routeEl || !pageEl) return false;
+  const routeOpacity = Number.parseFloat(window.getComputedStyle(routeEl).opacity || '1');
+  const pageOpacity = Number.parseFloat(window.getComputedStyle(pageEl).opacity || '1');
+  return routeOpacity >= 0.35 && pageOpacity >= 0.35;
 }
 
 function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
@@ -347,6 +505,7 @@ interface VortexWebGLRuntime {
   posLoc: number;
   uTex: WebGLUniformLocation | null;
   uT: WebGLUniformLocation | null;
+  uSpin: WebGLUniformLocation | null;
   uMode: WebGLUniformLocation | null;
   uRes: WebGLUniformLocation | null;
   uFromRect: WebGLUniformLocation | null;
@@ -435,6 +594,7 @@ function createVortexRuntime(): VortexWebGLRuntime | null {
     posLoc: gl.getAttribLocation(program, 'a_pos'),
     uTex: gl.getUniformLocation(program, 'u_tex'),
     uT: gl.getUniformLocation(program, 'u_t'),
+    uSpin: gl.getUniformLocation(program, 'u_spin'),
     uMode: gl.getUniformLocation(program, 'u_mode'),
     uRes: gl.getUniformLocation(program, 'u_res'),
     uFromRect: gl.getUniformLocation(program, 'u_fromRect'),
@@ -507,6 +667,7 @@ function toNormalizedRect(
  */
 export function VortexPortalCanvas({
   coverUrl,
+  sourceImage,
   direction,
   fromRect,
   toRect,
@@ -516,6 +677,8 @@ export function VortexPortalCanvas({
   onComplete,
 }: VortexPortalCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const sourceImageRef = useRef<HTMLImageElement | null | undefined>(sourceImage);
+  sourceImageRef.current = sourceImage;
   const toRectRef = useRef<RectBox | null | undefined>(toRect);
   toRectRef.current = toRect;
   const onLandedRef = useRef(onLanded);
@@ -523,7 +686,7 @@ export function VortexPortalCanvas({
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
@@ -563,18 +726,30 @@ export function VortexPortalCanvas({
     resize();
     window.addEventListener('resize', resize, { passive: true });
 
-    const startRender = (img: HTMLImageElement) => {
-      if (cancelled || runtime.contextLost || gl.isContextLost()) return;
+    const uploadCoverTexture = (img: HTMLImageElement): boolean => {
       try {
         gl.bindTexture(gl.TEXTURE_2D, texture);
         if (runtime.lastUploadedUrl !== coverUrl) {
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          if (gl.getError() !== gl.NO_ERROR) {
+            imageCache.delete(coverUrl);
+            return false;
+          }
           runtime.lastUploadedUrl = coverUrl;
+          setBoundedImageCache(coverUrl, img);
         }
+        return true;
       } catch {
-        if (!cancelled) onCompleteRef.current();
-        return;
+        imageCache.delete(coverUrl);
+        return false;
+      }
+    };
+
+    const startRender = (img: HTMLImageElement): boolean => {
+      if (cancelled || runtime.contextLost || gl.isContextLost()) return true;
+      if (!uploadCoverTexture(img)) {
+        return false;
       }
 
       gl.useProgram(program);
@@ -583,19 +758,17 @@ export function VortexPortalCanvas({
       gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
       gl.disable(gl.BLEND);
 
-      let startTime = 0;
+      let lastNow = performance.now();
+      let phaseElapsedMs = 0;
+      let spinElapsedMs = 0;
+      let holdElapsedMs = 0;
       let landedNotified = false;
       let lockedToRect: RectBox | null | undefined = toRectRef.current;
 
-      const render = (now: number) => {
-        if (cancelled || runtime.contextLost || gl.isContextLost()) return;
-        if (startTime === 0) startTime = now;
-        const progress = Math.min(1, Math.max(0, (now - startTime) / durationMs));
-        if (!landedNotified && progress >= 0.89) {
-          landedNotified = true;
-          onLandedRef.current?.();
-        }
+      const HOLD_PHASE_MS = durationMs * 0.55;
+      const MAX_HOLD_MS = 900;
 
+      const drawFrame = (progress: number, spinProgress: number) => {
         const vw = canvas.clientWidth || window.innerWidth;
         const vh = canvas.clientHeight || window.innerHeight;
         if (vw !== cssW || vh !== cssH) {
@@ -619,6 +792,7 @@ export function VortexPortalCanvas({
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.uniform1i(runtime.uTex, 0);
         gl.uniform1f(runtime.uT, progress);
+        gl.uniform1f(runtime.uSpin, spinProgress);
         gl.uniform1f(runtime.uMode, direction === 'dive' ? 0.0 : 1.0);
         gl.uniform2f(runtime.uRes, vw, vh);
         gl.uniform4f(runtime.uFromRect, fromN[0], fromN[1], fromN[2], fromN[3]);
@@ -638,6 +812,39 @@ export function VortexPortalCanvas({
         );
 
         gl.drawArrays(gl.TRIANGLES, 0, 6);
+      };
+
+      // 首帧同步落画，彻底消除点击瞬间与首个 rAF 之间的黑屏空窗
+      drawFrame(0, 0);
+
+      const render = (now: number) => {
+        if (cancelled || runtime.contextLost || gl.isContextLost()) return;
+        const dt = Math.min(64, Math.max(0, now - lastNow));
+        lastNow = now;
+        spinElapsedMs += dt;
+
+        if (
+          direction === 'dive' &&
+          phaseElapsedMs <= HOLD_PHASE_MS &&
+          phaseElapsedMs + dt >= HOLD_PHASE_MS &&
+          holdElapsedMs < MAX_HOLD_MS &&
+          !isDiveDestinationReady()
+        ) {
+          // 目标单篇页仍在首次挂载或淡入时，保持漩涡居中厚涂旋转而不提前洞开成黑洞
+          phaseElapsedMs = HOLD_PHASE_MS;
+          holdElapsedMs += dt;
+        } else {
+          phaseElapsedMs += dt;
+        }
+
+        const progress = Math.min(1, Math.max(0, phaseElapsedMs / durationMs));
+        const spinProgress = Math.max(0, spinElapsedMs / durationMs);
+        if (!landedNotified && progress >= 0.89) {
+          landedNotified = true;
+          onLandedRef.current?.();
+        }
+
+        drawFrame(progress, spinProgress);
 
         if (progress < 1) {
           rafId = window.requestAnimationFrame(render);
@@ -647,13 +854,23 @@ export function VortexPortalCanvas({
       };
 
       rafId = window.requestAnimationFrame(render);
+      return true;
     };
 
-    loadCoverImage(coverUrl)
-      .then(startRender)
-      .catch(() => {
-        if (!cancelled) onCompleteRef.current();
-      });
+    const readyImg = resolveReadyCoverImage(coverUrl, sourceImageRef.current);
+    if (readyImg && startRender(readyImg)) {
+      // 已同步首帧起绘
+    } else {
+      loadCoverImage(coverUrl)
+        .then((img) => {
+          if (!startRender(img) && !cancelled) {
+            onCompleteRef.current();
+          }
+        })
+        .catch(() => {
+          if (!cancelled) onCompleteRef.current();
+        });
+    }
 
     return () => {
       cancelled = true;

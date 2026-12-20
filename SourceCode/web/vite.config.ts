@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
@@ -12,6 +13,16 @@ interface FontManifest {
     bytes?: number;
     charCount?: number;
   } | null;
+  editorialLatin?: Array<{
+    family: string;
+    weight: string | number;
+    url: string;
+    bytes?: number;
+    unicodeRange?: string;
+    sizeAdjust?: string;
+    ascentOverride?: string;
+    descentOverride?: string;
+  }>;
   mono?: Array<{
     family: string;
     weight: number;
@@ -38,13 +49,36 @@ function readJsonSafe<T>(filePath: string): T | null {
   }
 }
 
-function podcastPreloadAndFontsPlugin(): Plugin {
+function computeFileHash8(filePath: string): string {
+  try {
+    if (!fs.existsSync(filePath)) return '';
+    return createHash('sha256').update(fs.readFileSync(filePath)).digest('hex').slice(0, 8);
+  } catch {
+    return '';
+  }
+}
+
+function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
   const publicDir = path.resolve(__dirname, 'public');
 
   return {
     name: 'podcast-preload-and-fonts',
     transformIndexHtml(html) {
       const tags: HtmlTagDescriptor[] = [];
+
+      const catalogPreloadHref = catalogVersion
+        ? `/data/catalog.json?v=${catalogVersion}`
+        : '/data/catalog.json';
+      tags.push({
+        tag: 'link',
+        attrs: {
+          rel: 'preload',
+          href: catalogPreloadHref,
+          as: 'fetch',
+          crossorigin: 'anonymous',
+        },
+        injectTo: 'head',
+      });
 
       const fontManifest = readJsonSafe<FontManifest>(path.join(publicDir, 'fonts', 'manifest.json'));
       if (fontManifest) {
@@ -53,6 +87,30 @@ function podcastPreloadAndFontsPlugin(): Plugin {
           cssRules.push(
             `@font-face{font-family:"${m.family}";font-style:normal;font-weight:${m.weight};font-display:swap;src:url("${m.url}") format("woff2");}`
           );
+        }
+        for (const [idx, lat] of (fontManifest.editorialLatin || []).entries()) {
+          const extras = [
+            lat.unicodeRange ? `unicode-range:${lat.unicodeRange};` : '',
+            lat.sizeAdjust ? `size-adjust:${lat.sizeAdjust};` : '',
+            lat.ascentOverride ? `ascent-override:${lat.ascentOverride};` : '',
+            lat.descentOverride ? `descent-override:${lat.descentOverride};` : '',
+          ].join('');
+          cssRules.push(
+            `@font-face{font-family:"${lat.family}";font-style:normal;font-weight:${lat.weight};font-display:swap;${extras}src:url("${lat.url}") format("woff2");}`
+          );
+          if (idx === 0) {
+            tags.push({
+              tag: 'link',
+              attrs: {
+                rel: 'preload',
+                href: lat.url,
+                as: 'font',
+                type: 'font/woff2',
+                crossorigin: 'anonymous',
+              },
+              injectTo: 'head',
+            });
+          }
         }
         if (fontManifest.editorial?.url) {
           const weightVal = fontManifest.editorial.weight || '400';
@@ -75,7 +133,7 @@ function podcastPreloadAndFontsPlugin(): Plugin {
           tags.push({
             tag: 'style',
             attrs: {
-              'data-self-hosted-fonts': fontManifest.editorial?.url ? 'full' : 'mono',
+              'data-self-hosted-fonts': fontManifest.editorial?.url ? 'full' : 'partial',
             },
             children: cssRules.join(''),
             injectTo: 'head',
@@ -121,37 +179,50 @@ function podcastPreloadAndFontsPlugin(): Plugin {
           fs.writeFileSync(path.join(targetDir, '404.html'), assetNotFoundHtml, 'utf8');
         }
       }
+      // 剔除仅供构建期读取的字体清单，不对外暴露也不命中 /fonts/* immutable 缓存
+      const distFontManifest = path.join(distDir, 'fonts', 'manifest.json');
+      if (fs.existsSync(distFontManifest)) {
+        fs.rmSync(distFontManifest, { force: true });
+      }
     },
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), podcastPreloadAndFontsPlugin()],
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/react-dom/') ||
-            id.includes('node_modules/react-router') ||
-            id.includes('node_modules/scheduler/')
-          ) {
-            return 'react-vendor';
-          }
-          if (id.includes('node_modules/motion') || id.includes('node_modules/framer-motion')) {
-            return 'motion-vendor';
-          }
+export default defineConfig(() => {
+  const publicDir = path.resolve(__dirname, 'public');
+  const catalogVersion = computeFileHash8(path.join(publicDir, 'data', 'catalog.json'));
+
+  return {
+    define: {
+      __CATALOG_VERSION__: JSON.stringify(catalogVersion),
+    },
+    plugins: [react(), tailwindcss(), podcastPreloadAndFontsPlugin(catalogVersion)],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/react-router') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'react-vendor';
+            }
+            if (id.includes('node_modules/motion') || id.includes('node_modules/framer-motion')) {
+              return 'motion-vendor';
+            }
+          },
         },
       },
     },
-  },
-  server: {
-    port: 24200,
-    strictPort: false,
-  },
-  preview: {
-    port: 24201,
-    strictPort: false,
-  },
+    server: {
+      port: 24200,
+      strictPort: false,
+    },
+    preview: {
+      port: 24201,
+      strictPort: false,
+    },
+  };
 });
