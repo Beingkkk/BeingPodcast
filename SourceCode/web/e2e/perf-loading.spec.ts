@@ -60,7 +60,7 @@ test('mobile gallery and spread loads avoid audio prefetch, oversized covers, ex
   );
   expect(externalFontReqs).toEqual([]);
 
-  const audioReqsBeforePlay = requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u));
+  const audioReqsBeforePlay = requests.filter((u) => /\.(mp3|m4a|mp4|wav)(\?|$)/i.test(u));
   expect(audioReqsBeforePlay).toEqual([]);
 
   const coverReqs = requests.filter((u) => /\/cover(?:-sm)?\.(webp|png|jpe?g|svg)(\?|$)/i.test(u));
@@ -107,11 +107,11 @@ test('mobile gallery and spread loads avoid audio prefetch, oversized covers, ex
   await expect(page.getByRole('textbox', { name: '在正文中检索关键词' })).toHaveCount(0);
   await page.waitForTimeout(350);
 
-  expect(requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\.(mp3|m4a|mp4|wav)(\?|$)/i.test(u))).toEqual([]);
 
   await page.getByRole('button', { name: '播放朗读' }).click();
   await expect(page.getByRole('button', { name: '暂停朗读' })).toBeVisible();
-  expect(requests.some((u) => /\/audio\.(m4a|mp3)(\?|$)/i.test(u))).toBe(true);
+  expect(requests.some((u) => /\/audio\.(mp4|m4a|mp3)(\?|$)/i.test(u))).toBe(true);
 });
 
 test('desktop catalog uses precomputed coverPalette and loads spread without duplicate audio', async ({
@@ -144,7 +144,7 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
   const firstEp = ordered[0];
   await expect(page.getByRole('heading', { level: 1, name: 'Being 的世界' })).toBeVisible();
   await page.waitForTimeout(350);
-  expect(requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\.(mp3|m4a|mp4|wav)(\?|$)/i.test(u))).toEqual([]);
 
   requests.length = 0;
   await page.goto(`/episode/${firstEp.slug}`);
@@ -152,11 +152,11 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
   await expect(page.getByTestId('spread-left-page')).toBeVisible();
   await expect(page.getByTestId('spread-right-page')).toBeVisible();
   await page.waitForTimeout(350);
-  expect(requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\.(mp3|m4a|mp4|wav)(\?|$)/i.test(u))).toEqual([]);
 
   const leftPage = page.getByTestId('spread-left-page');
   await leftPage.getByTestId('console-tab-music').click();
   await leftPage.getByRole('button', { name: '播放原声曲' }).click();
   await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
-  expect(requests.some((u) => /\/theme-song\.(m4a|mp3)(\?|$)/i.test(u))).toBe(true);
+  expect(requests.some((u) => /\/theme-song\.(mp4|m4a|mp3)(\?|$)/i.test(u))).toBe(true);
 });

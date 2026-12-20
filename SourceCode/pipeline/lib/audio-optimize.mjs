@@ -11,8 +11,9 @@ function parseDurationSec(output) {
 
 /**
  * Transcode an audio asset for web delivery:
- * - Default `format: 'aac'` emits fast-start AAC-LC `.m4a` (`-movflags +faststart`),
- *   cutting mobile streaming bandwidth ~40--50% vs 128k/192k MP3 while preserving clarity.
+ * - Default `format: 'aac'` emits fast-start AAC-LC in an audio-only `.mp4` container
+ *   (`-movflags +faststart`), cutting mobile streaming bandwidth ~40--50% vs 128k/192k MP3
+ *   while staying in Cloudflare's default edge-cached extension list (enabling HIT + HTTP 206 Range).
  * - Optional `format: 'mp3'` emits CBR MP3 with Xing seeking header.
  * Keeps source master untouched, degrades cleanly to null on tiny mock fixtures,
  * and emits an explicit warning if ffmpeg is missing or fails on real audio files.
@@ -30,12 +31,13 @@ export function optimizeAudioFile(
 ) {
   if (!srcPath || !fs.existsSync(srcPath)) return null;
   const srcExt = path.extname(srcPath).toLowerCase();
-  if (!['.mp3', '.m4a', '.wav'].includes(srcExt)) return null;
+  if (!['.mp3', '.m4a', '.mp4', '.wav'].includes(srcExt)) return null;
 
   const srcStat = fs.statSync(srcPath);
   if (!srcStat.isFile() || srcStat.size <= 4096) return null;
 
-  const wantAac = format === 'aac' || path.extname(destPath).toLowerCase() === '.m4a';
+  const destExt = path.extname(destPath).toLowerCase();
+  const wantAac = format === 'aac' || destExt === '.mp4' || destExt === '.m4a';
 
   try {
     const probe = spawnSync(ffmpegPath, ['-i', srcPath], { encoding: 'utf8' });
@@ -53,7 +55,7 @@ export function optimizeAudioFile(
 
     const actualKbps = (srcStat.size * 8) / durationSec / 1000;
     const sameFormatAlreadyLean =
-      ((wantAac && srcExt === '.m4a') || (!wantAac && srcExt === '.mp3')) &&
+      ((wantAac && srcExt === destExt) || (!wantAac && srcExt === '.mp3')) &&
       actualKbps <= maxSourceBitrateKbps;
     if (sameFormatAlreadyLean) return null;
 

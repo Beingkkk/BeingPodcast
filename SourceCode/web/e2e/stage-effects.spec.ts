@@ -816,7 +816,7 @@ test('syncs homepage narration audio, watercolor bleed, live transcript caption,
   await page.waitForTimeout(350);
 
   // 1. 静默首屏严格零音频、零文稿 JSON、零高清灯箱图预拉取，且桌面 100dvh 零溢出
-  expect(requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\.(mp3|m4a|mp4|wav)(\?|$)/i.test(u))).toEqual([]);
   expect(requests.filter((u) => /transcript\.json(\?|$)/i.test(u))).toEqual([]);
   expect(requests.filter((u) => /cover-hd\.webp(\?|$)/i.test(u))).toEqual([]);
   const fitsDesktopViewport = await page.evaluate(
@@ -1462,7 +1462,7 @@ test('verifies raking light, Blueprint X-Ray, vinyl inertia, dial detent, coloph
     }
   });
   page.on('request', (req) => {
-    if (/\.(mp3|m4a|wav)(\?|$)/i.test(req.url())) {
+    if (/\.(mp3|m4a|mp4|wav)(\?|$)/i.test(req.url())) {
       audioFileRequests.push(req.url());
     }
   });

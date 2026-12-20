@@ -25,6 +25,10 @@
   ! Cache-Control
   Cache-Control: no-store
 
+/media/*.mp4
+  ! Content-Type
+  Content-Type: audio/mp4
+
 /data/*
   ! Cache-Control
   Cache-Control: public, max-age=0, must-revalidate

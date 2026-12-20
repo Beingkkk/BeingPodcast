@@ -1437,8 +1437,11 @@ test('runDeployPreflight blocks high-bitrate audio, oversized mobile cover, and 
         },
       ],
     };
-    const rss = buildRssXml({ site: catalog.site, episodes: catalog.episodes });
-    assert.ok(rss.includes('type="audio/mp4"'));
+    const rssMp4 = buildRssXml({
+      site: catalog.site,
+      episodes: [{ ...catalog.episodes[0], audioUrl: `/media/ep-01/audio.mp4?v=${h(heavyAudio)}` }],
+    });
+    assert.ok(rssMp4.includes('type="audio/mp4"'));
 
     const catalogStr = JSON.stringify(catalog);
     fs.writeFileSync(path.join(distDir, 'data', 'catalog.json'), catalogStr, 'utf8');
@@ -1471,6 +1474,7 @@ test('runDeployPreflight blocks high-bitrate audio, oversized mobile cover, and 
       checkFontCoverage: false,
     });
     assert.equal(badRes.ok, false);
+    assert.ok(badRes.errors.some((e) => e.includes('使用了 .m4a 后缀')));
     assert.ok(badRes.errors.some((e) => e.includes('朗读音频码率超标')));
     assert.ok(badRes.errors.some((e) => e.includes('移动端小封面超过 110 KB')));
     assert.ok(badRes.errors.some((e) => e.includes('首屏核心中文字体超过 120 KB')));

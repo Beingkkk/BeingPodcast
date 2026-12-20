@@ -218,6 +218,16 @@ review-verdict: pass
 - 门禁与验证：`sync-site.mjs` 完成 7 期三档封面（512 px `cover-sm.webp` `49.0--71.3 KB`）、`+faststart` AAC-LC `.m4a`（朗读 `63.0--66.5 kbps` / 原声 `98.1--98.9 kbps`）与静态双层思源宋体（核心 475 字 `101.3 KB` + 按需扩展 947 字 `174.7 KB`）重建；管线单测 `38/38`、`tsc --noEmit && vite build`、`deploy-preflight.mjs` 全量门禁（`catalog v=afee82d1`）及 Playwright Chrome 全量 `19/19` 全部通过，移动首屏传输量由约 `1,061 KB` 降至 `420.7 KB`（`-60.3%`），桌面体验 100% 无损，并完成桌面与 `390px` 移动端视觉截图验收。
 - 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变，构建前须在含 `fontTools` 与 `ffmpeg` 的本机环境运行 `sync-site.mjs` 生成双层静态字体、三档封面与 AAC `.m4a` 音频；`deploy-preflight.mjs` 已新增音频码率、移动封面与字体预算强门禁。
 
+## Type-C 线上热修留痕（2026-12-20，Cloudflare Pages `.m4a` 边缘缓存与 Range 206 修复）
+
+- **缺陷现象**：首次部署 `proposal-0028` 后线上实测 `audio.m4a` 的 `Range: bytes=0-16383` 请求返回 `cf-cache-status: DYNAMIC` 与 `200 OK` 全量下发（忽略 `Range`），根因为 Cloudflare CDN 官方默认缓存后缀列表包含 `.mp4`/`.mp3` 但不含 `.m4a`，会破坏边缘缓存并导致 iOS Safari 音频起播与拖拽异常。
+- **修复落点**：
+  1. [audio-optimize.mjs](../../SourceCode/pipeline/lib/audio-optimize.mjs) 与 [sync-site.mjs](../../SourceCode/pipeline/sync-site.mjs)：保持完全相同的 `+faststart` AAC-LC 64k/96k 编码参数，将 Web 分发容器后缀由 `.m4a` 切换为音频型 `.mp4`（`audio.mp4` / `theme-song.mp4`），RSS 仍输出 `type="audio/mp4"`。
+  2. [_headers](../../SourceCode/web/public/_headers)：新增 `/media/*.mp4` 规则（`! Content-Type` + `Content-Type: audio/mp4`），剥离默认 `video/mp4` 并声明标准音频 MIME。
+  3. [deploy-preflight.mjs](../../SourceCode/pipeline/lib/deploy-preflight.mjs)、[pipeline.test.mjs](../../SourceCode/pipeline/test/pipeline.test.mjs)、[perf-loading.spec.ts](../../SourceCode/web/e2e/perf-loading.spec.ts)、[stage-effects.spec.ts](../../SourceCode/web/e2e/stage-effects.spec.ts)、[architecture.md](../../Document/architecture.md) 与 [AGENTS.md](../../AGENTS.md)：新增永久阻断 `.m4a` 上线与强制校验 `/media/*.mp4` 头的预检门禁，并同步文档与测试正则。
+- **验证与线上复测**：重跑 `sync-site.mjs`、`pipeline.test.mjs`（38/38 通过）、`tsc --noEmit && vite build`、`deploy-preflight.mjs`（`catalog v=7d7545c0`）与定向 Playwright E2E（5/5 通过）；重新部署 Cloudflare Pages `being-podcast` 后实测 `https://podcast.being.net.ai/media/ep-07-standing-on-the-shore/audio.mp4?v=10b6a537` 首次冷启即返回 `HTTP/1.1 206 Partial Content`、`Content-Type: audio/mp4`、`content-range: bytes 0-16383/3457845`，二次请求立即命中 `cf-cache-status: HIT`。
+- **只读自审**：核对全部 10 个改动文件 diff 与线上响应头，无阻塞问题，未修改机器块与设计基线。
+
 review-verdict: pass
 
 <!-- BEGIN_BWF_STATE -->

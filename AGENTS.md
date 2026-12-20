@@ -42,7 +42,7 @@ pnpm --dir SourceCode/web run test:e2e
 - **缓存分层与 `_headers` 规则**：顶层 `/*` 统一 `public, max-age=0, must-revalidate`；所有后续覆盖 `Cache-Control` 的规则块（含 `/{assets,fonts,media}/404.html` 的 `no-store`）必须先写 `! Cache-Control`（`!` 后严格单空格），严防 Cloudflare Pages 逗号拼接污染；根目录不得有 `404.html`、`dist/fonts/manifest.json` 不得暴露上线；`catalog.json` 与所有媒体 URL 必须带 `?v=<8位SHA256>`。
 - **同源图片零重复下载**：前端 `new Image()` 仅在跨域 CDN 时附加 `crossOrigin = 'anonymous'`，同源路径严禁无条件加 CORS（会分裂浏览器缓存槽导致首屏双倍拉图）。
 - **动画与移动端渲染／音频红线**：柔焦背景与互动光池 Canvas 必须封顶 `dpr <= 1`、桌面背景 `<= 30fps`、移动端背景首帧静态保帧停转连续 `rAF` 且跳过亚麻织纹与 hover 纹理烘焙；实时舞台封顶 `<= 60fps` 桌面 / `<= 30fps` 移动；移动端不挂载指针彩蛋画布、不预热或加载 WebGL 转场分包、固定浮层禁用移动实时 `backdrop-blur-xl`，且 `PlayerContext` 在移动端跳过 `AudioContext.createMediaElementSource` 接管直走系统原生流媒体解码；全屏弹层遮挡或 `document.hidden` 时底层必须暂停 `rAF`；交互型 Canvas（掠射侧光、指针光池、黑胶惯性）静止收敛后必须停转 `rAF` 休眠；严禁在 60fps 循环内反复 `createRadialGradient`、全画布 `fillRect` 或触发 DOM `height` 重排。
-- **静态双层字体、AAC 音频与三档封面**：新增 UI 或正文汉字后必须在含 `fontTools` 与 `ffmpeg` 的本机环境重跑 `sync-site.mjs`（生成去注释静态双层中文字体核心包 `<= 120 KB` + 按需扩展包不预加载、512 px 移动封面 `cover-sm.webp <= 110 KB`、与 `+faststart` AAC `.m4a` 音频朗读 `<= 96 kbps` / 原声 `<= 144 kbps`）并经 `deploy-preflight.mjs` 校验；模块级 `Map` 缓存必须有界（带容量上限与 `ObjectURL` 回收）。
+- **静态双层字体、AAC 音频与三档封面**：新增 UI 或正文汉字后必须在含 `fontTools` 与 `ffmpeg` 的本机环境重跑 `sync-site.mjs`（生成去注释静态双层中文字体核心包 `<= 120 KB` + 按需扩展包不预加载、512 px 移动封面 `cover-sm.webp <= 110 KB`、与 `+faststart` AAC 音频型 `.mp4` -- 禁用不被 Cloudflare 默认边缘缓存的 `.m4a` 后缀 -- 朗读 `<= 96 kbps` / 原声 `<= 144 kbps`）并经 `deploy-preflight.mjs` 校验；模块级 `Map` 缓存必须有界（带容量上限与 `ObjectURL` 回收）。
 - **上线强制门禁**：`deploy.mjs` 内置 `runDeployPreflight()` 拦截，禁止绕过 `deploy-preflight.mjs` 直接上传 `dist/`。
 
 ## 项目红线

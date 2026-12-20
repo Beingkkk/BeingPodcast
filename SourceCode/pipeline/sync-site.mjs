@@ -54,8 +54,8 @@ export function computeEpisodeMediaVersions(
 ) {
   const resolvedAudio =
     audioFile ||
-    (fs.existsSync(path.join(mediaDir, 'audio.m4a'))
-      ? 'audio.m4a'
+    (fs.existsSync(path.join(mediaDir, 'audio.mp4'))
+      ? 'audio.mp4'
       : ep.files?.audio || 'audio.mp3');
   const transcriptName = ep.files?.transcript || 'transcript.json';
   const resolvedCover =
@@ -71,8 +71,8 @@ export function computeEpisodeMediaVersions(
     (fs.existsSync(path.join(mediaDir, 'cover-hd.webp')) ? 'cover-hd.webp' : '');
   const resolvedThemeSong =
     themeSongFile ||
-    (ep.files?.themeSong && fs.existsSync(path.join(mediaDir, 'theme-song.m4a'))
-      ? 'theme-song.m4a'
+    (ep.files?.themeSong && fs.existsSync(path.join(mediaDir, 'theme-song.mp4'))
+      ? 'theme-song.mp4'
       : ep.files?.themeSong || '');
 
   return {
@@ -96,7 +96,8 @@ export function computeEpisodeMediaVersions(
  * Copy only web-facing episode files (audio, transcript, cover, optional themeSong)
  * to public/media/, skipping large local exports such as recorded .mp4 videos.
  * - Raster covers are transcoded to <=512px mobile WebP, <=768px desktop WebP, and <=1024px HD WebP.
- * - Audio files are transcoded to fast-start AAC-LC `.m4a` (64k narration / 96k theme song).
+ * - Audio files are transcoded to fast-start AAC-LC audio-only `.mp4` (64k narration / 96k theme song)
+ *   so Cloudflare Pages edge-caches them with HTTP 206 Range support (`.m4a` is not cached by default).
  */
 export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
   fs.rmSync(destDir, { recursive: true, force: true });
@@ -145,7 +146,7 @@ export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
     }
 
     if (name === audioName) {
-      const aacName = `${path.parse(name).name}.m4a`;
+      const aacName = `${path.parse(name).name}.mp4`;
       const optimizedAudio = optimizeAudioFile(from, path.join(destDir, aacName), {
         format: 'aac',
         targetBitrateKbps: 64,
@@ -160,7 +161,7 @@ export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
     }
 
     if (themeSongName && name === themeSongName) {
-      const aacSongName = `${path.parse(name).name}.m4a`;
+      const aacSongName = `${path.parse(name).name}.mp4`;
       const optimizedSong = optimizeAudioFile(from, path.join(destDir, aacSongName), {
         format: 'aac',
         targetBitrateKbps: 96,
@@ -229,7 +230,7 @@ export function buildRssXml({ site, episodes }) {
     .map((ep) => {
       const link = `${baseUrl}/episode/${ep.slug}`;
       const audioAbs = ep.audioUrl.startsWith('http') ? ep.audioUrl : `${baseUrl}${ep.audioUrl}`;
-      const mime = /\.m4a(\?|$)/i.test(ep.audioUrl)
+      const mime = /\.(mp4|m4a)(\?|$)/i.test(ep.audioUrl)
         ? 'audio/mp4'
         : /\.wav(\?|$)/i.test(ep.audioUrl)
           ? 'audio/wav'
@@ -494,16 +495,16 @@ function main() {
           ? 'cover-hd.webp'
           : undefined;
       const fallbackAudioFile =
-        !prepared && fs.existsSync(path.join(fallbackVersionDir, 'audio.m4a'))
-          ? 'audio.m4a'
+        !prepared && fs.existsSync(path.join(fallbackVersionDir, 'audio.mp4'))
+          ? 'audio.mp4'
           : undefined;
       const fallbackAudioBytes =
         fallbackAudioFile
           ? fs.statSync(path.join(fallbackVersionDir, fallbackAudioFile)).size
           : undefined;
       const fallbackThemeSongFile =
-        !prepared && ep.files?.themeSong && fs.existsSync(path.join(fallbackVersionDir, 'theme-song.m4a'))
-          ? 'theme-song.m4a'
+        !prepared && ep.files?.themeSong && fs.existsSync(path.join(fallbackVersionDir, 'theme-song.mp4'))
+          ? 'theme-song.mp4'
           : undefined;
       const fallbackThemeSongBytes =
         fallbackThemeSongFile

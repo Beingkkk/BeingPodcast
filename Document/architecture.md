@@ -104,7 +104,7 @@
       "chapterCount": 3,
       "feishuUrl": "",
       "isDemo": true,
-      "audioUrl": "/media/ep-01-human-agent-boundary/audio.m4a?v=xxxxxxxx",
+      "audioUrl": "/media/ep-01-human-agent-boundary/audio.mp4?v=xxxxxxxx",
       "coverSmUrl": "/media/ep-01-human-agent-boundary/cover-sm.webp?v=xxxxxxxx",
       "coverUrl": "/media/ep-01-human-agent-boundary/cover.webp?v=xxxxxxxx",
       "coverHdUrl": "/media/ep-01-human-agent-boundary/cover-hd.webp?v=xxxxxxxx",
@@ -112,7 +112,7 @@
       "transcriptUrl": "/media/ep-01-human-agent-boundary/transcript.json?v=xxxxxxxx",
       "themeSong": {
         "title": "同名歌曲名",
-        "audioUrl": "/media/ep-01-human-agent-boundary/theme-song.m4a?v=xxxxxxxx",
+        "audioUrl": "/media/ep-01-human-agent-boundary/theme-song.mp4?v=xxxxxxxx",
         "audioBytes": 3000000,
         "durationSec": 219.88,
         "styleTags": "...",
@@ -137,7 +137,7 @@
 1. 按 `site.json` 的 `slogans` 配置检查 `SourceCode/config/audio/intro.wav`、`outro.wav` 是否存在：第 1 场前依次插入 `introPad`（默认 `2.5s`）→ 片头 Slogan → `sloganGap`（默认 `0.8s`），场间插入 `sceneGap`（默认 `1.2s`），末场后依次保留 `sloganGap` → 片尾 Slogan → `outroPad`（默认 `4.0s`）；`timeline.mjs` 同步将首尾 Slogan 偏移计入 `transcript.json`，而文稿正文保持纯粹不写入 Slogan。
 2. 所有场次 `S*.wav` 与首尾 Slogan 母版重采样到 `48kHz stereo` 拼成语音主干轨 `[voice_raw]`。
 3. 若提供 BGM：探测 BGM 实际时长后，短于全集总长时以独立输入流配合 `acrossfade=d=3:c1=tri:c2=tri` 平滑交叉拼接并裁切至总长（规避 FFmpeg 单输入 `asplit` 接 `acrossfade` 提前截断），应用 `highpass=f=80,lowpass=f=8500` 为人声让出频段，加上片头淡入与片尾淡出，再通过柔和长释放 RMS `sidechaincompress`（`ratio=2.2`、`attack=200ms`、`release=3500ms`）由语音主干轨平滑压低 BGM，避免句间/段间短停顿触发抽吸感，仅在片头与片尾自然浮起。
-4. 语音轨与 ducking 后 BGM 混音并经过 `alimiter=limit=0.95` 防削波，编码为 `audio.mp3`；如存在 `assets/theme-song.{mp3,m4a,wav}` 则复制或转码为 `dist/theme-song.mp3`（`192k`）。`sync-site.mjs` 同步至 Web 静态目录时自动通过 `audio-optimize.mjs` 转码为 `+faststart` 的轻量 AAC-LC `.m4a`（朗读 `64k` / 原声 `96k`），保留单集 `dist/*.mp3` 母版与歌词 SHA-256 时间轴校验不受影响。
+4. 语音轨与 ducking 后 BGM 混音并经过 `alimiter=limit=0.95` 防削波，编码为 `audio.mp3`；如存在 `assets/theme-song.{mp3,m4a,wav}` 则复制或转码为 `dist/theme-song.mp3`（`192k`）。`sync-site.mjs` 同步至 Web 静态目录时自动通过 `audio-optimize.mjs` 转码为 `+faststart` 的轻量 AAC-LC 音频型 `.mp4`（朗读 `64k` / 原声 `96k`，`_headers` 为 `/media/*.mp4` 显式声明 `Content-Type: audio/mp4`；禁用 `.m4a` 以确保命中 Cloudflare 默认边缘缓存与 `HTTP 206` 字节分段），保留单集 `dist/*.mp3` 母版与歌词 SHA-256 时间轴校验不受影响。
 
 ## 4. 媒体托管切换（Cloudflare Pages → R2）
 
@@ -178,10 +178,10 @@
 
 1. 校验 `cfProject` 有效且绝不为保留主站 `being-site`；
 2. 校验无根目录 `dist/404.html`、存在 `dist/{assets,fonts,media}/404.html` 且不存在外泄的 `dist/fonts/manifest.json`；
-3. 解析校验 `dist/_headers` 顶层 `/*`、`/data/*`、`/rss.xml`、子目录 `404.html` 的 `no-store` 与全部 `! Cache-Control` 单空格防拼接语法；
+3. 解析校验 `dist/_headers` 顶层 `/*`、`/data/*`、`/rss.xml`、子目录 `404.html` 的 `no-store`、`/media/*.mp4` 的 `! Content-Type` + `Content-Type: audio/mp4` 与全部 `! Cache-Control` 单空格防拼接语法；
 4. 校验 `dist/index.html` 零外部字体 CDN、无废弃 `IBM Plex Mono` 声明、不预加载正文扩展字体包，且 preload 与入口 JS 中的 `catalog.json?v=` 与实际文件 SHA-256 完全一致；
 5. 校验 `catalog.json` 全部媒体带 8 位内容哈希且与 `dist/` 物理文件逐一匹配、移动端封面 `cover-sm.webp <= 110 KB`、桌面封面 `cover.webp <= 260 KB`；
-6. 校验 Web 音频码率红线（朗读平均码率 `<= 96 kbps`、原声曲平均码率 `<= 144 kbps`），杜绝因缺 `ffmpeg` 静默回退导致高码率音频上线；
+6. 校验 Web 音频容器与码率红线（禁用不命中 Cloudflare 默认边缘缓存的 `.m4a` 后缀；朗读平均码率 `<= 96 kbps`、原声曲平均码率 `<= 144 kbps`），杜绝因缺 `ffmpeg` 静默回退导致高码率或不可缓存音频上线；
 7. 校验自托管中文字体 `charsHash` 与全站实时字符集一致、`stale !== true`，核心包与扩展包物理文件齐全且满足体积红线（核心包 `<= 120 KB`，中文字体总计 `<= 320 KB`）；
 8. 校验 `dist/` 全部文件均低于 Cloudflare Pages `25 MiB` 单文件上限。
 

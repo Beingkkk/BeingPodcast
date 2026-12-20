@@ -127,6 +127,17 @@ export function validateHeadersContent(headersText) {
     }
   }
 
+  const mediaMp4Idx = findBlockIndex('/media/*.mp4');
+  if (mediaMp4Idx < 0) {
+    errors.push('_headers 缺少 /media/*.mp4 规则（须以 `! Content-Type` + `Content-Type: audio/mp4` 声明音频型 MP4）');
+  } else {
+    const mp4Block = blocks[mediaMp4Idx];
+    const ctVals = mp4Block.headers.filter((h) => h.name === 'content-type').map((h) => h.value);
+    if (!mp4Block.detached.includes('content-type') || !ctVals.some((v) => /^audio\/mp4\b/i.test(v))) {
+      errors.push('_headers 中 /media/*.mp4 必须同时包含 `! Content-Type` 与 `Content-Type: audio/mp4`');
+    }
+  }
+
   return { ok: errors.length === 0, errors };
 }
 
@@ -319,6 +330,11 @@ export function runDeployPreflight({
                 `单集 ${ep.slug} 移动端小封面超过 110 KB 红线（实测 ${Math.round(bytes / 1024)} KB）`
               );
             }
+            if ((label === 'audioUrl' || label === 'themeSong.audioUrl') && /\.m4a$/i.test(pathOnly)) {
+              errors.push(
+                `单集 ${ep.slug} 的 ${label} 使用了 .m4a 后缀（${pathOnly}）；Cloudflare CDN 默认不缓存 .m4a 会导致 DYNAMIC 且忽略 Range 206，必须改用音频型 .mp4（audio/mp4）或 .mp3`
+              );
+            }
             if (label === 'audioUrl' && bytes > 8192 && ep.durationSec > 0) {
               const avgKbps = (bytes * 8) / ep.durationSec / 1000;
               if (avgKbps > NARRATION_MAX_KBPS) {
@@ -377,10 +393,11 @@ export function runDeployPreflight({
         } else {
           totalEditorialFontBytes += fs.statSync(extraFile).size;
         }
+        const escapedExtraUrl = fm.editorialExtra.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const linkTags = distIndexHtml ? distIndexHtml.match(/<link\b[^>]*>/gi) || [] : [];
         if (
-          distIndexHtml &&
-          new RegExp(`<link[^>]+rel=["']preload["'][^>]+${fm.editorialExtra.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(
-            distIndexHtml
+          linkTags.some(
+            (tag) => /\brel=["']preload["']/i.test(tag) && new RegExp(escapedExtraUrl, 'i').test(tag)
           )
         ) {
           errors.push(`dist/index.html 不得预加载按需正文扩展字体包：${fm.editorialExtra.url}`);
