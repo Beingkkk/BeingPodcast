@@ -10,53 +10,99 @@ function parseDurationSec(output) {
 }
 
 /**
- * Transcode an MP3 asset to a leaner constant bitrate with Xing seeking header
- * when source bitrate exceeds threshold. Keeps source master untouched and
- * degrades cleanly to null for tiny mock files or missing ffmpeg.
+ * Transcode an audio asset for web delivery:
+ * - Default `format: 'aac'` emits fast-start AAC-LC `.m4a` (`-movflags +faststart`),
+ *   cutting mobile streaming bandwidth ~40--50% vs 128k/192k MP3 while preserving clarity.
+ * - Optional `format: 'mp3'` emits CBR MP3 with Xing seeking header.
+ * Keeps source master untouched, degrades cleanly to null on tiny mock fixtures,
+ * and emits an explicit warning if ffmpeg is missing or fails on real audio files.
  */
 export function optimizeAudioFile(
   srcPath,
   destPath,
-  { targetBitrateKbps = 80, maxSourceBitrateKbps = 92, ffmpegPath = resolveFfmpeg() } = {}
+  {
+    format = 'aac',
+    targetBitrateKbps = format === 'aac' ? 64 : 80,
+    maxSourceBitrateKbps = format === 'aac' ? 72 : 92,
+    ffmpegPath = resolveFfmpeg(),
+    warn = console.warn,
+  } = {}
 ) {
   if (!srcPath || !fs.existsSync(srcPath)) return null;
-  if (path.extname(srcPath).toLowerCase() !== '.mp3') return null;
+  const srcExt = path.extname(srcPath).toLowerCase();
+  if (!['.mp3', '.m4a', '.wav'].includes(srcExt)) return null;
 
   const srcStat = fs.statSync(srcPath);
   if (!srcStat.isFile() || srcStat.size <= 4096) return null;
 
+  const wantAac = format === 'aac' || path.extname(destPath).toLowerCase() === '.m4a';
+
   try {
     const probe = spawnSync(ffmpegPath, ['-i', srcPath], { encoding: 'utf8' });
+    if (probe.error) {
+      warn(
+        `警告：无法调用 ffmpeg（${ffmpegPath}），已跳过音频优化（${path.basename(srcPath)}，${Math.round(srcStat.size / 1024)} KB）：${probe.error.message}`
+      );
+      return null;
+    }
     const durationSec = parseDurationSec(`${probe.stderr || ''}\n${probe.stdout || ''}`);
-    if (!durationSec || durationSec <= 0) return null;
+    if (!durationSec || durationSec <= 0) {
+      warn(`警告：ffmpeg 无法解析音频时长，已跳过音频优化（${path.basename(srcPath)}）`);
+      return null;
+    }
 
     const actualKbps = (srcStat.size * 8) / durationSec / 1000;
-    if (actualKbps <= maxSourceBitrateKbps) return null;
+    const sameFormatAlreadyLean =
+      ((wantAac && srcExt === '.m4a') || (!wantAac && srcExt === '.mp3')) &&
+      actualKbps <= maxSourceBitrateKbps;
+    if (sameFormatAlreadyLean) return null;
 
     fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    const transcode = spawnSync(
-      ffmpegPath,
-      [
-        '-y',
-        '-i',
-        srcPath,
-        '-vn',
-        '-c:a',
-        'libmp3lame',
-        '-b:a',
-        `${targetBitrateKbps}k`,
-        '-ar',
-        '44100',
-        '-write_xing',
-        '1',
-        '-map_metadata',
-        '-1',
-        destPath,
-      ],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-    );
+    const ffArgs = wantAac
+      ? [
+          '-y',
+          '-i',
+          srcPath,
+          '-vn',
+          '-c:a',
+          'aac',
+          '-b:a',
+          `${targetBitrateKbps}k`,
+          '-ar',
+          '44100',
+          '-movflags',
+          '+faststart',
+          '-map_metadata',
+          '-1',
+          destPath,
+        ]
+      : [
+          '-y',
+          '-i',
+          srcPath,
+          '-vn',
+          '-c:a',
+          'libmp3lame',
+          '-b:a',
+          `${targetBitrateKbps}k`,
+          '-ar',
+          '44100',
+          '-write_xing',
+          '1',
+          '-map_metadata',
+          '-1',
+          destPath,
+        ];
+
+    const transcode = spawnSync(ffmpegPath, ffArgs, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     if (transcode.status !== 0 || !fs.existsSync(destPath)) {
       fs.rmSync(destPath, { force: true });
+      warn(
+        `警告：ffmpeg 转码失败（${path.basename(srcPath)} -> ${path.basename(destPath)}）：${(transcode.stderr || '').split(/\r?\n/).slice(-3).join(' ')}`
+      );
       return null;
     }
 
@@ -67,11 +113,14 @@ export function optimizeAudioFile(
     }
 
     return {
+      fileName: path.basename(destPath),
       bytes: destBytes,
       bitrateKbps: targetBitrateKbps,
+      format: wantAac ? 'aac' : 'mp3',
     };
-  } catch {
+  } catch (err) {
     fs.rmSync(destPath, { force: true });
+    warn(`警告：音频优化异常（${path.basename(srcPath)}）：${err?.message || err}`);
     return null;
   }
 }

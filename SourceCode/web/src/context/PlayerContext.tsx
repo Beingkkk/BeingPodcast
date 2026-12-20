@@ -14,6 +14,7 @@ import {
   type AudioRhythmFrame,
 } from '../lib/audioRhythm';
 import { resolveMediaUrl } from '../lib/media';
+import { isCompactViewportOrTouch } from '../lib/perfProfile';
 import type { EpisodeItem } from '../types/podcast';
 
 export const PLAYBACK_RATES = [0.8, 1, 1.25, 1.5, 2] as const;
@@ -189,6 +190,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (!audio || typeof window === 'undefined') return;
 
+    // 移动端（iOS Safari / 微信 WebView / 触控窄屏）不挂载 Web Audio 管线接管 <audio>，
+    // 保留系统原生硬件流媒体解码与锁屏续播稳定性，声画律动自动走时间轴包络。
+    if (isCompactViewportOrTouch()) return;
+
     if (audioCtxRef.current) {
       if (audioCtxRef.current.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {});
@@ -269,7 +274,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           audio.src = resolved;
           audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
           audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
-          audio.load();
           ensureAudioAnalyser(resolved);
         } else {
           setIsLoadingAudio(false);
@@ -321,7 +325,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Initialize hidden <audio> element once
   useEffect(() => {
     const audio = new Audio();
-    audio.crossOrigin = 'anonymous';
+    // 仅在桌面且跨域托管时按需附加 CORS；同源或移动端免设 crossOrigin 以保持原生流式缓存与弱网稳定性
     audio.preload = 'none';
     audio.volume = volume;
     audioRef.current = audio;

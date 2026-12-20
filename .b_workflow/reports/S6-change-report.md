@@ -212,6 +212,12 @@ review-verdict: pass
 - 门禁与验证：`sync-site.mjs` 完成 7 期与全站 `1683` 字自托管思源宋体子集重建（停止打包废弃 `IBM Plex Mono`）；管线单测 `35/35`、`tsc --noEmit && vite build`、`deploy-preflight.mjs` 9 项架构门禁、`git diff --check` 及 Playwright Chrome 全量 `19/19`（含同源封面零重复下载与 `catalog.json?v=` 强版本断言）全部通过，完成 6 张桌面与 `390px` 移动端真机截图视觉验收。
 - 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变，`deploy.mjs` 已强制前置 `runDeployPreflight()` 拦截缓存、字体、404 与单文件 25 MiB 回归；未擅自删除既有死资源，本地 Git 提交与线上部署等待 Being 单独确认。
 
+## 移动端加载、渲染与弱网缓冲第一梯队深度优化归档（2026-12-20）
+
+- [proposal-0028](../../Document/archive/proposal-0028-20261220-merged.md)（`Type-D`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，架构契约已合并至 [architecture.md](../../Document/architecture.md)（`v1.0.8`，旧快照 [architecture-v1.0.7.md](../../Document/archive/architecture-v1.0.7.md)），并已同步更新 [AGENTS.md](../../AGENTS.md) 与归档索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：`sync-site.mjs` 完成 7 期三档封面（512 px `cover-sm.webp` `49.0--71.3 KB`）、`+faststart` AAC-LC `.m4a`（朗读 `63.0--66.5 kbps` / 原声 `98.1--98.9 kbps`）与静态双层思源宋体（核心 475 字 `101.3 KB` + 按需扩展 947 字 `174.7 KB`）重建；管线单测 `38/38`、`tsc --noEmit && vite build`、`deploy-preflight.mjs` 全量门禁（`catalog v=afee82d1`）及 Playwright Chrome 全量 `19/19` 全部通过，移动首屏传输量由约 `1,061 KB` 降至 `420.7 KB`（`-60.3%`），桌面体验 100% 无损，并完成桌面与 `390px` 移动端视觉截图验收。
+- 打包备忘：前端静态构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变，构建前须在含 `fontTools` 与 `ffmpeg` 的本机环境运行 `sync-site.mjs` 生成双层静态字体、三档封面与 AAC `.m4a` 音频；`deploy-preflight.mjs` 已新增音频码率、移动封面与字体预算强门禁。
+
 review-verdict: pass
 
 <!-- BEGIN_BWF_STATE -->

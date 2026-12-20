@@ -9,9 +9,11 @@ import {
   formatEpisodeDateTimeTooltip,
   formatPadNumber,
   getSignatureLyricLine,
+  resolveEpisodeCoverUrl,
   resolveMediaUrl,
 } from '../lib/media';
 import { getOrbitCoord } from '../lib/orbitMeta';
+import { useIsMobileViewport } from '../lib/perfProfile';
 import type { EpisodeItem } from '../types/podcast';
 import { ArtworkCornerSignature } from './ArtistSignature';
 import { RakingLightCanvas } from './RakingLightCanvas';
@@ -87,7 +89,8 @@ export function ArtworkLightbox({
   }, [isOpen]);
 
   const palette = episode?.coverPalette || DEFAULT_STUDY_PALETTE;
-  const coverUrl = episode?.coverUrl ? resolveMediaUrl(episode.coverUrl) : undefined;
+  const isMobileViewport = useIsMobileViewport();
+  const coverUrl = resolveEpisodeCoverUrl(episode, isMobileViewport);
   const coverHdUrl = episode?.coverHdUrl ? resolveMediaUrl(episode.coverHdUrl) : undefined;
   const [hdLoadedUrl, setHdLoadedUrl] = useState<string | null>(null);
   const caption = episode ? getSignatureLyricLine(episode) : '';

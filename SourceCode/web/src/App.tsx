@@ -5,7 +5,7 @@ import { PlayerProvider } from './context/PlayerContext';
 import { SpatialTransitionProvider } from './context/SpatialTransitionContext';
 import { BLUEPRINT_TOGGLE_EVENT } from './lib/blueprintTrigger';
 import { isDynamicChunkError, recoverFromStaleChunkError } from './lib/chunkRecovery';
-import { useIsDesktopLg } from './lib/perfProfile';
+import { isCompactViewportOrTouch, shouldSaveData, useIsDesktopLg } from './lib/perfProfile';
 import {
   preloadSpreadReaderPage,
   preloadWorldsGalleryPage,
@@ -213,9 +213,9 @@ function AnimatedRoutes() {
     };
   }, [blueprintOpen, isDesktopLg]);
 
-  // 首屏稳定后在空闲时段预拉取并固化次页组件引用，彻底消除首次切换的 React.lazy Suspense 滞顿
+  // 仅在桌面宽屏且非省流模式下于首屏空闲期预拉取次页分包；移动端优先把带宽让给首屏封面与音频缓冲
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || isCompactViewportOrTouch() || shouldSaveData()) return;
     const prefetchSecondaryRoutes = () => {
       void preloadSpreadReaderPage();
       void preloadWorldsGalleryPage();

@@ -104,15 +104,16 @@
       "chapterCount": 3,
       "feishuUrl": "",
       "isDemo": true,
-      "audioUrl": "/media/ep-01-human-agent-boundary/audio.wav",
-      "coverUrl": "/media/ep-01-human-agent-boundary/cover.svg",
-      "coverHdUrl": "/media/ep-01-human-agent-boundary/cover-hd.webp",
+      "audioUrl": "/media/ep-01-human-agent-boundary/audio.m4a?v=xxxxxxxx",
+      "coverSmUrl": "/media/ep-01-human-agent-boundary/cover-sm.webp?v=xxxxxxxx",
+      "coverUrl": "/media/ep-01-human-agent-boundary/cover.webp?v=xxxxxxxx",
+      "coverHdUrl": "/media/ep-01-human-agent-boundary/cover-hd.webp?v=xxxxxxxx",
       "coverSignatureCorner": "bottom-left",
-      "transcriptUrl": "/media/ep-01-human-agent-boundary/transcript.json",
+      "transcriptUrl": "/media/ep-01-human-agent-boundary/transcript.json?v=xxxxxxxx",
       "themeSong": {
         "title": "同名歌曲名",
-        "audioUrl": "/media/ep-01-human-agent-boundary/theme-song.mp3",
-        "audioBytes": 3500000,
+        "audioUrl": "/media/ep-01-human-agent-boundary/theme-song.m4a?v=xxxxxxxx",
+        "audioBytes": 3000000,
         "durationSec": 219.88,
         "styleTags": "...",
         "lyrics": "...",
@@ -136,7 +137,7 @@
 1. 按 `site.json` 的 `slogans` 配置检查 `SourceCode/config/audio/intro.wav`、`outro.wav` 是否存在：第 1 场前依次插入 `introPad`（默认 `2.5s`）→ 片头 Slogan → `sloganGap`（默认 `0.8s`），场间插入 `sceneGap`（默认 `1.2s`），末场后依次保留 `sloganGap` → 片尾 Slogan → `outroPad`（默认 `4.0s`）；`timeline.mjs` 同步将首尾 Slogan 偏移计入 `transcript.json`，而文稿正文保持纯粹不写入 Slogan。
 2. 所有场次 `S*.wav` 与首尾 Slogan 母版重采样到 `48kHz stereo` 拼成语音主干轨 `[voice_raw]`。
 3. 若提供 BGM：探测 BGM 实际时长后，短于全集总长时以独立输入流配合 `acrossfade=d=3:c1=tri:c2=tri` 平滑交叉拼接并裁切至总长（规避 FFmpeg 单输入 `asplit` 接 `acrossfade` 提前截断），应用 `highpass=f=80,lowpass=f=8500` 为人声让出频段，加上片头淡入与片尾淡出，再通过柔和长释放 RMS `sidechaincompress`（`ratio=2.2`、`attack=200ms`、`release=3500ms`）由语音主干轨平滑压低 BGM，避免句间/段间短停顿触发抽吸感，仅在片头与片尾自然浮起。
-4. 语音轨与 ducking 后 BGM 混音并经过 `alimiter=limit=0.95` 防削波，编码为 `audio.mp3`；如存在 `assets/theme-song.{mp3,m4a,wav}` 则复制或转码为 `dist/theme-song.mp3`（`192k`）。
+4. 语音轨与 ducking 后 BGM 混音并经过 `alimiter=limit=0.95` 防削波，编码为 `audio.mp3`；如存在 `assets/theme-song.{mp3,m4a,wav}` 则复制或转码为 `dist/theme-song.mp3`（`192k`）。`sync-site.mjs` 同步至 Web 静态目录时自动通过 `audio-optimize.mjs` 转码为 `+faststart` 的轻量 AAC-LC `.m4a`（朗读 `64k` / 原声 `96k`），保留单集 `dist/*.mp3` 母版与歌词 SHA-256 时间轴校验不受影响。
 
 ## 4. 媒体托管切换（Cloudflare Pages → R2）
 
@@ -164,11 +165,12 @@
 
 1. **同源图片零重复下载**：离屏像素采样与烘焙（`blurBackdrop.ts`、`coverPalette.ts`、`VortexPortalCanvas.tsx`、`RakingLightCanvas.tsx`、`quotePostcard.ts`）仅在跨域 URL 时附加 `crossOrigin = 'anonymous'`，同源路径严禁设置 CORS 属性，防止浏览器缓存槽分裂导致封面双倍下载。
 2. **后台与交互 Canvas 帧率 / DPR / 休眠铁律**：
-   - `ApertureBackdrop` 全屏柔焦背景 Canvas 封顶 `dpr <= 1`、帧率封顶桌面 `<= 30fps` / 移动 `<= 20fps`，移动端斜窗光柱静态保帧，全屏弹层（灯箱 / 熄灯听画 / 黑胶 B 面 / 关于 / 硬币）打开或 `document.hidden` 时立即停帧；
+   - `ApertureBackdrop` 全屏柔焦背景 Canvas 封顶 `dpr <= 1`、桌面帧率封顶 `<= 30fps`，移动端绘制首帧静态光影与浮尘后自动停止连续 `rAF` 重绘并跳过亚麻织纹像素循环，避免底层刷新触发上层 `backdrop-blur` 高斯模糊重算；全屏弹层（灯箱 / 熄灯听画 / 黑胶 B 面 / 关于 / 硬币）打开或 `document.hidden` 时立即停帧；
    - `RhythmLightStage` 封顶 `dpr <= 1.5`（移动 `<= 1`）、桌面 `<= 60fps` / 移动 `<= 30fps`，宽幅光海与光环使用预烘焙离屏 Sprite，禁止每帧创建大量渐变与全画布 `fillRect`；
-   - `RakingLightCanvas`（灯箱掠射侧光）、`CinemaPointerPlayground`、`CraftVinylDisc` 在指针静止收敛、空闲或 `document.hidden` 时必须自动停止 `rAF` 休眠，零后台空转；
+   - `RakingLightCanvas`（灯箱掠射侧光）、`CinemaPointerPlayground`、`CraftVinylDisc` 在指针静止收敛、空闲或 `document.hidden` 时必须自动停止 `rAF` 休眠，零后台空转；移动端不挂载桌面指针彩蛋画布、不烘焙 hover 专属纹理、不预热或加载 WebGL 转场分包，并禁用固定浮层的移动实时 `backdrop-blur-xl`；
+   - `PlayerContext` 在移动端跳过 `AudioContext.createMediaElementSource` 接管与同源 `crossOrigin`，直走系统原生硬件流媒体管线（律动自动走时间轴包络降级）；
    - 交互高频反馈（如 `ApertureDialRail` 刻度波峰）必须使用纯 GPU `transform: scaleY` + `rAF` / ref，严禁在 `pointermove` 内触发 React 全组件重渲染或 CSS `height` 布局回流；封面切换严禁动画化非合成 `filter`。
-3. **字体完整与有界内存**：`font-optimize.mjs` 写入 `charsHash` 与 `stale` 状态并停止打包已弃用的 `IBM Plex Mono`；模块级缓存 `Map` 统一设有界容量上限（离屏烘焙优先 `toBlob` + `URL.createObjectURL` 并在 LRU 淘汰时 `revokeObjectURL`）。
+3. **字体静态双层子集与有界内存**：`font-optimize.mjs` 剥离源码注释字符，使用 `fontTools.varLib.instancer` 将可变字体固化为静态单字重轮廓并拆分为「首屏核心字集 `editorial`（仅 preload 此包）」与「正文扩展字集 `editorialExtra`（按 `unicode-range` 懒加载，不 preload）」，同时写入完整全站 `charsHash` 与 `stale` 状态；模块级缓存 `Map` 统一设有界容量上限（离屏烘焙优先 `toBlob` + `URL.createObjectURL` 并在 LRU 淘汰时 `revokeObjectURL`）。
 
 ### 5.3 发布前自动架构门禁（`deploy-preflight.mjs`）
 
@@ -177,15 +179,16 @@
 1. 校验 `cfProject` 有效且绝不为保留主站 `being-site`；
 2. 校验无根目录 `dist/404.html`、存在 `dist/{assets,fonts,media}/404.html` 且不存在外泄的 `dist/fonts/manifest.json`；
 3. 解析校验 `dist/_headers` 顶层 `/*`、`/data/*`、`/rss.xml`、子目录 `404.html` 的 `no-store` 与全部 `! Cache-Control` 单空格防拼接语法；
-4. 校验 `dist/index.html` 零外部字体 CDN、无废弃 `IBM Plex Mono` 声明，且 preload 与入口 JS 中的 `catalog.json?v=` 与实际文件 SHA-256 完全一致；
-5. 校验 `catalog.json` 全部媒体带 8 位内容哈希且与 `dist/` 物理文件逐一匹配、首屏封面 `cover.webp <= 260 KB`；
-6. 校验自托管中文字体 `charsHash` 与全站实时字符集一致且 `stale !== true`；
-7. 校验 `dist/` 全部文件均低于 Cloudflare Pages `25 MiB` 单文件上限。
+4. 校验 `dist/index.html` 零外部字体 CDN、无废弃 `IBM Plex Mono` 声明、不预加载正文扩展字体包，且 preload 与入口 JS 中的 `catalog.json?v=` 与实际文件 SHA-256 完全一致；
+5. 校验 `catalog.json` 全部媒体带 8 位内容哈希且与 `dist/` 物理文件逐一匹配、移动端封面 `cover-sm.webp <= 110 KB`、桌面封面 `cover.webp <= 260 KB`；
+6. 校验 Web 音频码率红线（朗读平均码率 `<= 96 kbps`、原声曲平均码率 `<= 144 kbps`），杜绝因缺 `ffmpeg` 静默回退导致高码率音频上线；
+7. 校验自托管中文字体 `charsHash` 与全站实时字符集一致、`stale !== true`，核心包与扩展包物理文件齐全且满足体积红线（核心包 `<= 120 KB`，中文字体总计 `<= 320 KB`）；
+8. 校验 `dist/` 全部文件均低于 Cloudflare Pages `25 MiB` 单文件上限。
 
 <!-- BEGIN_BWF_DESIGN_STATE -->
 
 ```yaml
-version: 1.0.7
+version: 1.0.8
 changelog:
   - date: "2026-11-30"
     proposal: "0007"
@@ -215,6 +218,10 @@ changelog:
     proposal: "0027"
     type: Type-D
     summary: 归档合并 proposal-0027
+  - date: "2026-12-20"
+    proposal: "0028"
+    type: Type-D
+    summary: 归档合并 proposal-0028
 ```
 
 <!-- END_BWF_DESIGN_STATE -->

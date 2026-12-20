@@ -45,10 +45,11 @@ import {
   formatEpisodeDateTimeTooltip,
   formatPadNumber,
   formatTime,
+  resolveEpisodeCoverUrl,
   resolveMediaUrl,
   sortEpisodesChronological,
 } from '../lib/media';
-import { useIsDesktopLg } from '../lib/perfProfile';
+import { useIsDesktopLg, useIsMobileViewport } from '../lib/perfProfile';
 import type { EpisodeItem, TranscriptData } from '../types/podcast';
 
 const AboutModal = lazy(() =>
@@ -109,7 +110,7 @@ const MobileMiniPlayer = memo(function MobileMiniPlayer({
   return (
     <div
       data-testid="mobile-mini-player"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-white/12 bg-[#101218]/94 px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.85)] backdrop-blur-xl lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-white/12 bg-[#101218]/96 px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.85)] lg:hidden"
     >
       <div className="mb-1.5 h-[2px] w-full overflow-hidden bg-white/12">
         <div
@@ -159,6 +160,7 @@ export function SpreadReaderPage() {
   const navigate = useNavigate();
   const reduced = useReducedMotion();
   const isDesktopLg = useIsDesktopLg();
+  const isMobileViewport = useIsMobileViewport();
   const { launchArtworkFlight } = useSpatialTransition();
 
   const { catalog, loading: catalogLoading, error: catalogError } = useCatalog();
@@ -705,7 +707,7 @@ export function SpreadReaderPage() {
     ]
   );
 
-  const coverUrl = activeEpisode?.coverUrl ? resolveMediaUrl(activeEpisode.coverUrl) : undefined;
+  const coverUrl = resolveEpisodeCoverUrl(activeEpisode, isMobileViewport);
   const coverHdUrl = activeEpisode?.coverHdUrl ? resolveMediaUrl(activeEpisode.coverHdUrl) : undefined;
   const writtenDate = formatEpisodeDate(activeEpisode);
   const writtenDateTooltip = formatEpisodeDateTimeTooltip(activeEpisode);
@@ -795,7 +797,7 @@ export function SpreadReaderPage() {
       />
 
       {/* 暗房通透书眉顶栏 */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0A0C]/82 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0A0C]/94 lg:bg-[#0B0A0C]/82 lg:backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-10">
           <div className="flex shrink-0 items-center gap-2">
             <Link

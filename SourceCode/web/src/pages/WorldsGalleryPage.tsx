@@ -15,7 +15,8 @@ import { usePlayer } from '../context/PlayerContext';
 import { isRectVisibleInViewport, useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
-import { formatPadNumber, resolveMediaUrl, sortEpisodesChronological } from '../lib/media';
+import { formatPadNumber, resolveEpisodeCoverUrl, sortEpisodesChronological } from '../lib/media';
+import { useIsMobileViewport } from '../lib/perfProfile';
 import type { EpisodeItem } from '../types/podcast';
 
 /**
@@ -27,6 +28,7 @@ export function WorldsGalleryPage() {
   const { columnId: paramColumnId } = useParams<{ columnId?: string }>();
   const navigate = useNavigate();
   const reduced = useReducedMotion();
+  const isMobileViewport = useIsMobileViewport();
 
   const { catalog, loading: catalogLoading, error: catalogError } = useCatalog();
   const { launchArtworkFlight, getElementRect } = useSpatialTransition();
@@ -131,13 +133,12 @@ export function WorldsGalleryPage() {
     currentEpisode && (isFloatingSession || isAlbumSession || isPlaying)
   );
   const activeAmbientEpisode = currentEpisode || displayedEpisodes[0] || null;
-  const ambientCoverUrl = activeAmbientEpisode?.coverUrl
-    ? resolveMediaUrl(activeAmbientEpisode.coverUrl)
-    : undefined;
+  const ambientCoverUrl = resolveEpisodeCoverUrl(activeAmbientEpisode, isMobileViewport);
 
   const handleReturnToCinema = useCallback(() => {
     const anchorEp = activeAmbientEpisode;
-    if (!anchorEp?.coverUrl) return;
+    const anchorCoverUrl = resolveEpisodeCoverUrl(anchorEp, isMobileViewport);
+    if (!anchorEp || !anchorCoverUrl) return;
     const cardEl = document.querySelector(
       `[data-testid="album-card-${anchorEp.slug}"] a`
     ) as HTMLElement | null;
@@ -146,12 +147,12 @@ export function WorldsGalleryPage() {
     launchArtworkFlight({
       slug: anchorEp.slug,
       targetKey: `cinema:${anchorEp.slug}`,
-      coverUrl: resolveMediaUrl(anchorEp.coverUrl),
+      coverUrl: anchorCoverUrl,
       palette: anchorEp.coverPalette || DEFAULT_STUDY_PALETTE,
       fromRect,
       kind: 'pull-in-cinema',
     });
-  }, [activeAmbientEpisode, getElementRect, launchArtworkFlight]);
+  }, [activeAmbientEpisode, isMobileViewport, getElementRect, launchArtworkFlight]);
 
   return (
     <div
@@ -169,7 +170,7 @@ export function WorldsGalleryPage() {
       />
 
       {/* 暗房陈列顶栏 */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0A0C]/82 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0A0C]/94 lg:bg-[#0B0A0C]/82 lg:backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-5 sm:px-8 lg:px-10">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <Link

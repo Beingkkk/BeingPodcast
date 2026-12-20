@@ -5,6 +5,7 @@ interface CatalogEpisode {
   episodeNumber: number;
   title: string;
   coverUrl: string;
+  coverSmUrl?: string;
   transcriptUrl: string;
   coverPalette?: {
     primary: [number, number, number];
@@ -24,7 +25,7 @@ function sortBookOrder(episodes: CatalogEpisode[]): CatalogEpisode[] {
   return episodes.slice().sort((a, b) => a.episodeNumber - b.episodeNumber);
 }
 
-test('mobile gallery and spread loads avoid audio prefetch and external font CDNs', async ({
+test('mobile gallery and spread loads avoid audio prefetch, oversized covers, extra fonts, and external CDNs', async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -35,7 +36,7 @@ test('mobile gallery and spread loads avoid audio prefetch and external font CDN
   });
   page.on('response', async (res) => {
     const url = res.url();
-    if (/\/cover\.(webp|png|jpe?g)(\?|$)/i.test(url)) {
+    if (/\/cover(?:-sm)?\.(webp|png|jpe?g)(\?|$)/i.test(url)) {
       try {
         const body = await res.body();
         coverSizes.push(body.length);
@@ -49,7 +50,7 @@ test('mobile gallery and spread loads avoid audio prefetch and external font CDN
   await page.goto('/');
 
   await expect(page.getByRole('heading', { level: 1, name: 'Being 的世界' })).toBeVisible();
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(450);
 
   const externalFontReqs = requests.filter(
     (u) =>
@@ -59,22 +60,26 @@ test('mobile gallery and spread loads avoid audio prefetch and external font CDN
   );
   expect(externalFontReqs).toEqual([]);
 
-  const audioReqsBeforePlay = requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u));
+  const audioReqsBeforePlay = requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u));
   expect(audioReqsBeforePlay).toEqual([]);
 
-  const coverReqs = requests.filter((u) => /\/cover\.(webp|png|jpe?g|svg)(\?|$)/i.test(u));
+  const coverReqs = requests.filter((u) => /\/cover(?:-sm)?\.(webp|png|jpe?g|svg)(\?|$)/i.test(u));
   expect(coverReqs.length).toBeGreaterThan(0);
-  // 防复发断言：同源封面绝不因离屏烘焙 crossOrigin 分裂缓存槽而被重复下载两次
+  // 防复发断言：手机端精准加载 512px cover-sm.webp 且零重复下载（不额外拉 768px cover.webp）
   const uniqueCoverUrls = new Set(coverReqs);
   expect(coverReqs.length).toBe(uniqueCoverUrls.size);
   for (const url of coverReqs) {
     if (!/\.svg(\?|$)/i.test(url)) {
-      expect(url).toMatch(/\.webp\?v=[0-9a-f]{8}$/i);
+      expect(url).toMatch(/\/cover-sm\.webp\?v=[0-9a-f]{8}$/i);
     }
   }
   for (const size of coverSizes) {
-    expect(size).toBeLessThan(260 * 1024);
+    expect(size).toBeLessThan(110 * 1024);
   }
+
+  // 防复发断言：手机首页不提前拉取正文扩展中文字体包，且不触发桌面指针画布/WebGL 预热
+  expect(requests.filter((u) => /noto-serif-sc-extra\./i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /VortexPortalCanvas|CinemaPointerPlayground/i.test(u))).toEqual([]);
 
   // 防复发断言：catalog.json 必须带构建期 8 位内容指纹且页面无废弃 IBM Plex Mono 声明
   const catalogReqs = requests.filter((u) => /\/data\/catalog\.json(\?|$)/i.test(u));
@@ -102,11 +107,11 @@ test('mobile gallery and spread loads avoid audio prefetch and external font CDN
   await expect(page.getByRole('textbox', { name: '在正文中检索关键词' })).toHaveCount(0);
   await page.waitForTimeout(350);
 
-  expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u))).toEqual([]);
 
   await page.getByRole('button', { name: '播放朗读' }).click();
   await expect(page.getByRole('button', { name: '暂停朗读' })).toBeVisible();
-  expect(requests.some((u) => /\/audio\.mp3(\?|$)/i.test(u))).toBe(true);
+  expect(requests.some((u) => /\/audio\.(m4a|mp3)(\?|$)/i.test(u))).toBe(true);
 });
 
 test('desktop catalog uses precomputed coverPalette and loads spread without duplicate audio', async ({
@@ -129,6 +134,7 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
     expect(ep.transcriptUrl).toMatch(/\/transcript\.json\?v=[0-9a-f]{8}$/);
     if (ep.coverUrl && !/\.svg(\?|$)/i.test(ep.coverUrl)) {
       expect(ep.coverUrl).toMatch(/\.webp(\?|$)/i);
+      expect(ep.coverSmUrl).toMatch(/cover-sm\.webp\?v=[0-9a-f]{8}$/i);
       expect(ep.coverPalette?.primary).toHaveLength(3);
       expect(ep.coverPalette?.secondary).toHaveLength(3);
     }
@@ -138,7 +144,7 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
   const firstEp = ordered[0];
   await expect(page.getByRole('heading', { level: 1, name: 'Being 的世界' })).toBeVisible();
   await page.waitForTimeout(350);
-  expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u))).toEqual([]);
 
   requests.length = 0;
   await page.goto(`/episode/${firstEp.slug}`);
@@ -146,11 +152,11 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
   await expect(page.getByTestId('spread-left-page')).toBeVisible();
   await expect(page.getByTestId('spread-right-page')).toBeVisible();
   await page.waitForTimeout(350);
-  expect(requests.filter((u) => /\.(mp3|wav)(\?|$)/i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\.(mp3|m4a|wav)(\?|$)/i.test(u))).toEqual([]);
 
   const leftPage = page.getByTestId('spread-left-page');
   await leftPage.getByTestId('console-tab-music').click();
   await leftPage.getByRole('button', { name: '播放原声曲' }).click();
   await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
-  expect(requests.some((u) => /\/theme-song\.mp3(\?|$)/i.test(u))).toBe(true);
+  expect(requests.some((u) => /\/theme-song\.(m4a|mp3)(\?|$)/i.test(u))).toBe(true);
 });

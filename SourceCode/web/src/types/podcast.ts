@@ -52,6 +52,7 @@ export interface EpisodeItem {
   audioBytes?: number;
   audioUrl: string;
   coverUrl: string;
+  coverSmUrl?: string;
   coverHdUrl?: string;
   coverSignatureCorner?: CoverSignatureCorner;
   coverPalette?: {

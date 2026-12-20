@@ -10,9 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { VortexPortalCanvas, warmUpVortexPortal } from '../components/VortexPortalCanvas';
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
+import { isCompactViewportOrTouch } from '../lib/perfProfile';
 
 export type SpatialFlightKind =
   | 'dive-into-painting'
@@ -50,6 +50,26 @@ interface SpatialTransitionContextValue {
   getElementRect: (el: HTMLElement | null) => RectBox | null;
 }
 
+type VortexModule = typeof import('../components/VortexPortalCanvas');
+let loadedVortexModule: VortexModule | null = null;
+let loadingVortexPromise: Promise<VortexModule> | null = null;
+
+function loadVortexPortalModule(): Promise<VortexModule> {
+  if (loadedVortexModule) return Promise.resolve(loadedVortexModule);
+  if (!loadingVortexPromise) {
+    loadingVortexPromise = import('../components/VortexPortalCanvas')
+      .then((mod) => {
+        loadedVortexModule = mod;
+        return mod;
+      })
+      .catch((err) => {
+        loadingVortexPromise = null;
+        throw err;
+      });
+  }
+  return loadingVortexPromise;
+}
+
 const SpatialTransitionContext = createContext<SpatialTransitionContextValue | null>(null);
 
 function rgbStr(c: [number, number, number], a: number): string {
@@ -71,10 +91,9 @@ export function isRectVisibleInViewport(r: RectBox): boolean {
 
 /**
  * 沉浸式「WebGL 旋转扭曲漩涡吸入画中 / 从画中解旋退出」空间转场引擎：
- * 1. dive-into-painting（进入单篇）：调用 60fps WebGL 极坐标旋转扭曲着色器，
- *    将当前满幅水彩卷成液态星云漩涡并急速吞没全屏，随即漩涡眼洞开落身画中书页；
- * 2. emerge-from-painting（退出单篇）：反向旋转漩涡先收拢裹住阅读页，
- *    紧接着一路解旋回缩并严丝合缝嵌回首页或展墙方寸画框；
+ * 1. 桌面端：按需懒加载 `VortexPortalCanvas` 分包并在首屏空闲期热预热唯一 WebGL 上下文与着色器，
+ *    保持首点 `< 350ms` 零冷启滞顿；
+ * 2. 移动端：零 WebGL 分包下载、零片元着色器编译与零显存常驻，路由切换走极轻纯 GPU 暗房淡入淡出；
  * 3. pull-out-worlds / pull-in-cinema（首页 ↔ 展墙）：共享画幅平滑滑移落位；
  * 4. prefers-reduced-motion 下自动静音降级，零浮层残留。
  */
@@ -82,6 +101,9 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
   const reduced = Boolean(useReducedMotion());
   const targetsRef = useRef<Map<string, HTMLElement>>(new Map());
   const [flight, setFlight] = useState<ActiveFlight | null>(null);
+  const [VortexComponent, setVortexComponent] = useState<
+    VortexModule['VortexPortalCanvas'] | null
+  >(() => loadedVortexModule?.VortexPortalCanvas ?? null);
   const flightIdRef = useRef(0);
   const cleanupTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -99,22 +121,35 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  // 首屏空闲期异步预热唯一 WebGL 星盘上下文与着色器，彻底消除首次进出单篇的冷编译停顿
+  // 仅在桌面宽屏空闲期懒加载并预热唯一 WebGL 星盘分包；移动端彻底跳过 WebGL 编译与下载
   useEffect(() => {
-    if (reduced || typeof window === 'undefined') return;
+    if (reduced || typeof window === 'undefined' || isCompactViewportOrTouch()) return;
+    let cancelled = false;
     const warmUp = () => {
-      warmUpVortexPortal();
+      void loadVortexPortalModule()
+        .then((mod) => {
+          if (cancelled) return;
+          setVortexComponent(() => mod.VortexPortalCanvas);
+          mod.warmUpVortexPortal();
+        })
+        .catch(() => {});
     };
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(warmUp, { timeout: 1000 });
-      return () => win.cancelIdleCallback?.(idleId);
+      const idleId = win.requestIdleCallback(warmUp, { timeout: 600 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
     }
-    const timerId = window.setTimeout(warmUp, 500);
-    return () => window.clearTimeout(timerId);
+    const timerId = window.setTimeout(warmUp, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
   }, [reduced]);
 
   const registerArtworkTarget = useCallback((key: string, el: HTMLElement | null) => {
@@ -128,13 +163,26 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
   const launchArtworkFlight = useCallback(
     (req: ArtworkFlightRequest) => {
       if (reduced || !req.coverUrl) return;
+      const isVortex =
+        req.kind === 'dive-into-painting' || req.kind === 'emerge-from-painting';
+      // 移动端跳过 WebGL 旋涡，交由纯 GPU 暗房路由溶入呈现，彻底消除首点编译卡顿与显存开销
+      if (isVortex && isCompactViewportOrTouch()) return;
+
       clearTimers();
       const id = ++flightIdRef.current;
+      if (isVortex && !loadedVortexModule) {
+        void loadVortexPortalModule()
+          .then((mod) => {
+            setVortexComponent(() => mod.VortexPortalCanvas);
+          })
+          .catch(() => {
+            setFlight((prev) => (prev?.id === id ? null : prev));
+          });
+      }
       setFlight({ ...req, id, toRect: null });
 
       // 硬安全熔断：无论快速连续点多少次跳转或弱网冷启等待，绝不滞留浮层
-      const safetyMs =
-        req.kind === 'dive-into-painting' || req.kind === 'emerge-from-painting' ? 2300 : 960;
+      const safetyMs = isVortex ? 2300 : 960;
       cleanupTimerRef.current = window.setTimeout(() => {
         setFlight((prev) => (prev?.id === id ? null : prev));
       }, safetyMs);
@@ -192,7 +240,6 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
     setFlight((prev) => (prev?.id === id ? null : prev));
   }, []);
 
-  // 退回方寸画框期间短暂隐藏目标静态图，在 t=0.90 落位瞬间先亮起静态图再淡出画布，零闪烁零透底
   const activeTargetKey =
     flight && !flight.landed && flight.kind !== 'dive-into-painting' && flight.targetKey
       ? flight.targetKey
@@ -212,20 +259,21 @@ export function SpatialTransitionProvider({ children }: { children: React.ReactN
     flight && (flight.kind === 'dive-into-painting' || flight.kind === 'emerge-from-painting')
   );
   const pal = flight?.palette || DEFAULT_STUDY_PALETTE;
+  const ActiveVortex = VortexComponent || loadedVortexModule?.VortexPortalCanvas || null;
 
   return (
     <SpatialTransitionContext.Provider value={contextValue}>
       {children}
 
-      {/* A. GPU WebGL 旋转扭曲漩涡传送门（静态直连零首帧 Suspense + 热复用池化） */}
-      {flight && isVortexFlight && (
+      {/* A. 桌面端 GPU WebGL 旋转扭曲漩涡传送门（独立懒分包 + 热复用池化） */}
+      {flight && isVortexFlight && ActiveVortex && (
         <div
           key={`vortex-flight-${flight.id}`}
           data-testid="spatial-artwork-flight"
           data-flight-kind={flight.kind}
           className="pointer-events-none fixed inset-0 z-50"
         >
-          <VortexPortalCanvas
+          <ActiveVortex
             coverUrl={flight.coverUrl}
             sourceImage={flight.sourceImage}
             direction={flight.kind === 'dive-into-painting' ? 'dive' : 'emerge'}

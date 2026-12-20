@@ -267,7 +267,7 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
       aria-label="统一双轨播放控台"
       data-testid="unified-track-console"
       data-console-track={selectedTrack}
-      className={`rounded-2xl border bg-[#101218]/68 backdrop-blur-xl transition-colors duration-300 shadow-[0_24px_58px_-24px_rgba(0,0,0,0.88)] ${
+      className={`rounded-2xl border bg-[#101218]/92 transition-colors duration-300 shadow-[0_24px_58px_-24px_rgba(0,0,0,0.88)] lg:bg-[#101218]/68 lg:backdrop-blur-xl ${
         isSelectedTrackPlaying ? 'border-[#D4AF6A]/38' : 'border-white/[0.11]'
       } ${compact ? 'p-3.5' : 'p-4 sm:p-[18px]'}`}
     >

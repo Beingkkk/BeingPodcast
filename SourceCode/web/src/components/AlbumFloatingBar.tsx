@@ -16,7 +16,8 @@ import { Link } from 'react-router-dom';
 import { usePlayer, usePlayerTime } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
-import { formatPadNumber, formatTime, resolveMediaUrl } from '../lib/media';
+import { formatPadNumber, formatTime, resolveEpisodeCoverUrl } from '../lib/media';
+import { useIsMobileViewport } from '../lib/perfProfile';
 import { VinylSleeveArt } from './VinylSleeveArt';
 
 interface AlbumFloatingBarProps {
@@ -143,6 +144,7 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
 
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const miniArtWrapRef = useRef<HTMLDivElement | null>(null);
+  const isMobileViewport = useIsMobileViewport();
   const { launchArtworkFlight, getElementRect } = useSpatialTransition();
 
   if (!currentEpisode || (!isFloatingSession && !isAlbumSession && !isPlaying)) {
@@ -165,7 +167,7 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
   const hasNarrationTrack = Boolean(currentEpisode.audioUrl);
   const hasMusicTrack = Boolean(currentEpisode.themeSong?.audioUrl);
   const canSwitchTrack = hasNarrationTrack && hasMusicTrack;
-  const coverUrl = currentEpisode.coverUrl ? resolveMediaUrl(currentEpisode.coverUrl) : undefined;
+  const coverUrl = resolveEpisodeCoverUrl(currentEpisode, isMobileViewport);
   const trackSubtitle = isMusic
     ? trackIdx >= 0 && albumQueue.length > 0
       ? `${formatPadNumber(trackIdx + 1)} / ${formatPadNumber(albumQueue.length)} · 原声 EP`
@@ -181,9 +183,9 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
       className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4"
     >
       <div
-        className={`relative mx-auto max-w-4xl overflow-hidden rounded-2xl border backdrop-blur-xl ${
+        className={`relative mx-auto max-w-4xl overflow-hidden rounded-2xl border lg:backdrop-blur-xl ${
           isDark
-            ? 'border-white/14 bg-[#12141A]/92 text-[#F5F2EB] shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)]'
+            ? 'border-white/14 bg-[#12141A]/96 text-[#F5F2EB] shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] lg:bg-[#12141A]/92'
             : 'border-[#E4E4E0] bg-white/96 text-[#141414] shadow-[0_18px_48px_-24px_rgba(20,20,20,0.22)]'
         }`}
       >
@@ -407,10 +409,10 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
             <Link
               to={`/episode/${currentEpisode.slug}`}
               onClick={() => {
-                if (!currentEpisode.coverUrl) return;
+                if (!coverUrl) return;
                 launchArtworkFlight({
                   slug: currentEpisode.slug,
-                  coverUrl: resolveMediaUrl(currentEpisode.coverUrl),
+                  coverUrl,
                   palette: currentEpisode.coverPalette || DEFAULT_STUDY_PALETTE,
                   fromRect: getElementRect(miniArtWrapRef.current),
                   kind: 'dive-into-painting',

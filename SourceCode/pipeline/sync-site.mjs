@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { optimizeAudioFile } from './lib/audio-optimize.mjs';
 import { optimizeCoverImage } from './lib/cover-optimize.mjs';
-import { buildWebFonts, collectSiteCharacters } from './lib/font-optimize.mjs';
+import { buildWebFonts, collectCoreSiteCharacters, collectSiteCharacters } from './lib/font-optimize.mjs';
 import { CONFIG_DIR, EPISODES_DIR, WEB_PUBLIC_DIR, readJson, writeJson } from './lib/paths.mjs';
 
 function parseArgs(argv) {
@@ -36,11 +36,6 @@ function formatDurationClock(sec) {
     : `${m}:${String(r).padStart(2, '0')}`;
 }
 
-/**
- * Copy only web-facing episode files (audio, transcript, cover, optional themeSong)
- * to public/media/, skipping large local exports such as recorded .mp4 videos.
- * Raster covers are transcoded to <=768px WebP with precomputed palette metadata.
- */
 function shortFileHash(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return '';
   return createHash('sha256').update(fs.readFileSync(filePath)).digest('hex').slice(0, 8);
@@ -52,35 +47,57 @@ function appendVersion(url, version) {
   return `${url}${sep}v=${version}`;
 }
 
-export function computeEpisodeMediaVersions(ep, mediaDir, { coverFile, coverHdFile } = {}) {
-  const audioName = ep.files?.audio || 'audio.mp3';
+export function computeEpisodeMediaVersions(
+  ep,
+  mediaDir,
+  { coverFile, coverSmFile, coverHdFile, audioFile, themeSongFile } = {}
+) {
+  const resolvedAudio =
+    audioFile ||
+    (fs.existsSync(path.join(mediaDir, 'audio.m4a'))
+      ? 'audio.m4a'
+      : ep.files?.audio || 'audio.mp3');
   const transcriptName = ep.files?.transcript || 'transcript.json';
   const resolvedCover =
     coverFile ||
     (fs.existsSync(path.join(mediaDir, 'cover.webp'))
       ? 'cover.webp'
       : ep.files?.cover || 'cover.svg');
+  const resolvedCoverSm =
+    coverSmFile ||
+    (fs.existsSync(path.join(mediaDir, 'cover-sm.webp')) ? 'cover-sm.webp' : '');
   const resolvedCoverHd =
     coverHdFile ||
     (fs.existsSync(path.join(mediaDir, 'cover-hd.webp')) ? 'cover-hd.webp' : '');
-  const themeSongName = ep.files?.themeSong;
+  const resolvedThemeSong =
+    themeSongFile ||
+    (ep.files?.themeSong && fs.existsSync(path.join(mediaDir, 'theme-song.m4a'))
+      ? 'theme-song.m4a'
+      : ep.files?.themeSong || '');
 
   return {
     cover: resolvedCover ? shortFileHash(path.join(mediaDir, resolvedCover)) : '',
+    coverSm: resolvedCoverSm ? shortFileHash(path.join(mediaDir, resolvedCoverSm)) : '',
     coverHd: resolvedCoverHd ? shortFileHash(path.join(mediaDir, resolvedCoverHd)) : '',
-    audio: fs.existsSync(path.join(mediaDir, audioName))
-      ? shortFileHash(path.join(mediaDir, audioName))
+    audio: fs.existsSync(path.join(mediaDir, resolvedAudio))
+      ? shortFileHash(path.join(mediaDir, resolvedAudio))
       : '',
     transcript: fs.existsSync(path.join(mediaDir, transcriptName))
       ? shortFileHash(path.join(mediaDir, transcriptName))
       : '',
     themeSong:
-      themeSongName && fs.existsSync(path.join(mediaDir, themeSongName))
-        ? shortFileHash(path.join(mediaDir, themeSongName))
+      resolvedThemeSong && fs.existsSync(path.join(mediaDir, resolvedThemeSong))
+        ? shortFileHash(path.join(mediaDir, resolvedThemeSong))
         : '',
   };
 }
 
+/**
+ * Copy only web-facing episode files (audio, transcript, cover, optional themeSong)
+ * to public/media/, skipping large local exports such as recorded .mp4 videos.
+ * - Raster covers are transcoded to <=512px mobile WebP, <=768px desktop WebP, and <=1024px HD WebP.
+ * - Audio files are transcoded to fast-start AAC-LC `.m4a` (64k narration / 96k theme song).
+ */
 export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
   fs.rmSync(destDir, { recursive: true, force: true });
   fs.mkdirSync(destDir, { recursive: true });
@@ -97,9 +114,12 @@ export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
 
   const copied = [];
   let coverFile = null;
+  let coverSmFile = null;
   let coverHdFile = null;
   let coverPalette = null;
+  let audioFile = null;
   let audioBytes = null;
+  let themeSongFile = null;
   let themeSongBytes = null;
 
   for (const name of new Set(fileNames)) {
@@ -111,6 +131,10 @@ export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
       if (optimized) {
         copied.push(optimized.coverFile);
         coverFile = optimized.coverFile;
+        if (optimized.coverSmFile) {
+          copied.push(optimized.coverSmFile);
+          coverSmFile = optimized.coverSmFile;
+        }
         if (optimized.coverHdFile) {
           copied.push(optimized.coverHdFile);
           coverHdFile = optimized.coverHdFile;
@@ -120,31 +144,37 @@ export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
       }
     }
 
-    const destPath = path.join(destDir, name);
     if (name === audioName) {
-      const optimizedAudio = optimizeAudioFile(from, destPath, {
-        targetBitrateKbps: 80,
-        maxSourceBitrateKbps: 92,
+      const aacName = `${path.parse(name).name}.m4a`;
+      const optimizedAudio = optimizeAudioFile(from, path.join(destDir, aacName), {
+        format: 'aac',
+        targetBitrateKbps: 64,
+        maxSourceBitrateKbps: 72,
       });
       if (optimizedAudio) {
-        copied.push(name);
+        copied.push(optimizedAudio.fileName);
+        audioFile = optimizedAudio.fileName;
         audioBytes = optimizedAudio.bytes;
         continue;
       }
     }
 
     if (themeSongName && name === themeSongName) {
-      const optimizedSong = optimizeAudioFile(from, destPath, {
-        targetBitrateKbps: 128,
-        maxSourceBitrateKbps: 140,
+      const aacSongName = `${path.parse(name).name}.m4a`;
+      const optimizedSong = optimizeAudioFile(from, path.join(destDir, aacSongName), {
+        format: 'aac',
+        targetBitrateKbps: 96,
+        maxSourceBitrateKbps: 108,
       });
       if (optimizedSong) {
-        copied.push(name);
+        copied.push(optimizedSong.fileName);
+        themeSongFile = optimizedSong.fileName;
         themeSongBytes = optimizedSong.bytes;
         continue;
       }
     }
 
+    const destPath = path.join(destDir, name);
     if (name === transcriptName) {
       try {
         const parsed = JSON.parse(fs.readFileSync(from, 'utf8'));
@@ -160,12 +190,33 @@ export function prepareEpisodeWebFiles(ep, srcDir, destDir) {
     copied.push(name);
     if (name === coverName) {
       coverFile = name;
+    } else if (name === audioName) {
+      audioFile = name;
+    } else if (themeSongName && name === themeSongName) {
+      themeSongFile = name;
     }
   }
 
-  const mediaVersions = computeEpisodeMediaVersions(ep, destDir, { coverFile, coverHdFile });
+  const mediaVersions = computeEpisodeMediaVersions(ep, destDir, {
+    coverFile,
+    coverSmFile,
+    coverHdFile,
+    audioFile,
+    themeSongFile,
+  });
 
-  return { copied, coverFile, coverHdFile, coverPalette, audioBytes, themeSongBytes, mediaVersions };
+  return {
+    copied,
+    coverFile,
+    coverSmFile,
+    coverHdFile,
+    coverPalette,
+    audioFile,
+    audioBytes,
+    themeSongFile,
+    themeSongBytes,
+    mediaVersions,
+  };
 }
 
 export function copyEpisodeWebFiles(ep, srcDir, destDir) {
@@ -178,7 +229,11 @@ export function buildRssXml({ site, episodes }) {
     .map((ep) => {
       const link = `${baseUrl}/episode/${ep.slug}`;
       const audioAbs = ep.audioUrl.startsWith('http') ? ep.audioUrl : `${baseUrl}${ep.audioUrl}`;
-      const mime = /\.wav(\?|$)/i.test(ep.audioUrl) ? 'audio/wav' : 'audio/mpeg';
+      const mime = /\.m4a(\?|$)/i.test(ep.audioUrl)
+        ? 'audio/mp4'
+        : /\.wav(\?|$)/i.test(ep.audioUrl)
+          ? 'audio/wav'
+          : 'audio/mpeg';
       const rawDate = ep.createdAt || (ep.publishedAt ? `${ep.publishedAt}T08:00:00+08:00` : '');
       const parsedDate = rawDate ? new Date(rawDate) : new Date(0);
       const pubDate = Number.isNaN(parsedDate.getTime()) ? new Date(0).toUTCString() : parsedDate.toUTCString();
@@ -235,18 +290,22 @@ export function buildCatalogEpisode(ep, {
   mediaPrefix = '',
   lyricTimelinePath,
   coverFileOverride,
+  coverSmFileOverride,
   coverHdFileOverride,
   coverPalette,
+  audioFileOverride,
   audioBytesOverride,
+  themeSongFileOverride,
   themeSongBytesOverride,
   mediaVersions,
   warn = console.warn,
 }) {
-  const audioFile = ep.files?.audio || 'audio.mp3';
+  const masterAudioFile = ep.files?.audio || 'audio.mp3';
+  const webAudioFile = audioFileOverride || masterAudioFile;
   const transcriptFile = ep.files?.transcript || 'transcript.json';
   const coverFile = coverFileOverride || ep.files?.cover || 'cover.svg';
 
-  const audioPath = path.join(distDir, audioFile);
+  const audioPath = path.join(distDir, masterAudioFile);
   const transcriptPath = path.join(distDir, transcriptFile);
   const coverPath = path.join(distDir, coverFile);
 
@@ -279,10 +338,16 @@ export function buildCatalogEpisode(ep, {
     feishuUrl: ep.feishuUrl || '',
     isDemo: Boolean(ep.isDemo),
     audioBytes,
-    audioUrl: appendVersion(`${mediaPrefix}${relBase}/${audioFile}`, mediaVersions?.audio),
+    audioUrl: appendVersion(`${mediaPrefix}${relBase}/${webAudioFile}`, mediaVersions?.audio),
     coverUrl: hasCover
       ? appendVersion(`${mediaPrefix}${relBase}/${coverFile}`, mediaVersions?.cover)
       : '',
+    ...(coverSmFileOverride && {
+      coverSmUrl: appendVersion(
+        `${mediaPrefix}${relBase}/${coverSmFileOverride}`,
+        mediaVersions?.coverSm
+      ),
+    }),
     ...(coverHdFileOverride && {
       coverHdUrl: appendVersion(
         `${mediaPrefix}${relBase}/${coverHdFileOverride}`,
@@ -294,8 +359,9 @@ export function buildCatalogEpisode(ep, {
     transcriptUrl: appendVersion(`${mediaPrefix}${relBase}/${transcriptFile}`, mediaVersions?.transcript),
   };
 
-  const themeSongFile = ep.files?.themeSong;
-  const themeSongPath = themeSongFile ? path.join(distDir, themeSongFile) : null;
+  const masterThemeSongFile = ep.files?.themeSong;
+  const webThemeSongFile = themeSongFileOverride || masterThemeSongFile;
+  const themeSongPath = masterThemeSongFile ? path.join(distDir, masterThemeSongFile) : null;
   if (themeSongPath && fs.existsSync(themeSongPath)) {
     const durationSec = ep.themeSong?.durationSec || 0;
     const timeline = readLyricTimeline(lyricTimelinePath, themeSongPath, durationSec, warn);
@@ -305,7 +371,7 @@ export function buildCatalogEpisode(ep, {
         : fs.statSync(themeSongPath).size;
     entry.themeSong = {
       title: ep.themeSong?.title || ep.title,
-      audioUrl: appendVersion(`${mediaPrefix}${relBase}/${themeSongFile}`, mediaVersions?.themeSong),
+      audioUrl: appendVersion(`${mediaPrefix}${relBase}/${webThemeSongFile}`, mediaVersions?.themeSong),
       audioBytes: songBytes,
       durationSec,
       styleTags: ep.themeSong?.styleTags || '',
@@ -372,6 +438,18 @@ function main() {
   const dataOutDir = path.join(WEB_PUBLIC_DIR, 'data');
   const mediaOutDir = path.join(WEB_PUBLIC_DIR, 'media');
   fs.mkdirSync(dataOutDir, { recursive: true });
+  const existingCatalogPath = path.join(dataOutDir, 'catalog.json');
+  const existingEpisodeMap = new Map();
+  if (args.skipCopy && fs.existsSync(existingCatalogPath)) {
+    try {
+      const prevCatalog = readJson(existingCatalogPath);
+      for (const prevEp of prevCatalog?.episodes || []) {
+        if (prevEp?.slug) existingEpisodeMap.set(prevEp.slug, prevEp);
+      }
+    } catch {
+      // Ignore malformed previous catalog
+    }
+  }
   if (!args.skipCopy) {
     fs.rmSync(mediaOutDir, { recursive: true, force: true });
     fs.mkdirSync(mediaOutDir, { recursive: true });
@@ -407,15 +485,39 @@ function main() {
         !prepared && fs.existsSync(path.join(fallbackVersionDir, 'cover.webp'))
           ? 'cover.webp'
           : undefined;
+      const fallbackCoverSmFile =
+        !prepared && fs.existsSync(path.join(fallbackVersionDir, 'cover-sm.webp'))
+          ? 'cover-sm.webp'
+          : undefined;
       const fallbackCoverHdFile =
         !prepared && fs.existsSync(path.join(fallbackVersionDir, 'cover-hd.webp'))
           ? 'cover-hd.webp'
           : undefined;
+      const fallbackAudioFile =
+        !prepared && fs.existsSync(path.join(fallbackVersionDir, 'audio.m4a'))
+          ? 'audio.m4a'
+          : undefined;
+      const fallbackAudioBytes =
+        fallbackAudioFile
+          ? fs.statSync(path.join(fallbackVersionDir, fallbackAudioFile)).size
+          : undefined;
+      const fallbackThemeSongFile =
+        !prepared && ep.files?.themeSong && fs.existsSync(path.join(fallbackVersionDir, 'theme-song.m4a'))
+          ? 'theme-song.m4a'
+          : undefined;
+      const fallbackThemeSongBytes =
+        fallbackThemeSongFile
+          ? fs.statSync(path.join(fallbackVersionDir, fallbackThemeSongFile)).size
+          : undefined;
+
       const mediaVersions =
         prepared?.mediaVersions ||
         computeEpisodeMediaVersions(ep, fallbackVersionDir, {
           coverFile: fallbackCoverFile,
+          coverSmFile: fallbackCoverSmFile,
           coverHdFile: fallbackCoverHdFile,
+          audioFile: fallbackAudioFile,
+          themeSongFile: fallbackThemeSongFile,
         });
 
       const catalogItem = buildCatalogEpisode(ep, {
@@ -423,10 +525,14 @@ function main() {
         mediaPrefix,
         lyricTimelinePath: path.join(epRoot, 'assets', 'theme-song-timeline.json'),
         coverFileOverride: prepared?.coverFile || fallbackCoverFile,
+        coverSmFileOverride: prepared?.coverSmFile || fallbackCoverSmFile,
         coverHdFileOverride: prepared?.coverHdFile || fallbackCoverHdFile,
-        coverPalette: prepared?.coverPalette || undefined,
-        audioBytesOverride: prepared?.audioBytes ?? undefined,
-        themeSongBytesOverride: prepared?.themeSongBytes ?? undefined,
+        coverPalette:
+          prepared?.coverPalette || existingEpisodeMap.get(ep.slug)?.coverPalette || undefined,
+        audioFileOverride: prepared?.audioFile || fallbackAudioFile,
+        audioBytesOverride: prepared?.audioBytes ?? fallbackAudioBytes,
+        themeSongFileOverride: prepared?.themeSongFile || fallbackThemeSongFile,
+        themeSongBytesOverride: prepared?.themeSongBytes ?? fallbackThemeSongBytes,
         mediaVersions,
       });
       if (!catalogItem) continue;
@@ -457,12 +563,16 @@ function main() {
   fs.writeFileSync(path.join(WEB_PUBLIC_DIR, 'rss.xml'), buildRssXml({ site, episodes }), 'utf8');
 
   const fontChars = collectSiteCharacters({ catalog, transcriptPaths });
+  const coreFontChars = collectCoreSiteCharacters({ catalog });
   const fontManifest = buildWebFonts({
     outFontsDir: path.join(WEB_PUBLIC_DIR, 'fonts'),
     chars: fontChars,
+    coreChars: coreFontChars,
   });
   const fontSummary = fontManifest.editorial
-    ? `，自托管字体子集 ${fontManifest.editorial.charCount} 字（${Math.round(fontManifest.editorial.bytes / 1024)} KB）`
+    ? fontManifest.editorialExtra
+      ? `，自托管静态中文字体核心 ${fontManifest.editorial.charCount} 字（${Math.round(fontManifest.editorial.bytes / 1024)} KB）+ 按需扩展 ${fontManifest.editorialExtra.charCount} 字（${Math.round(fontManifest.editorialExtra.bytes / 1024)} KB）`
+      : `，自托管静态中文字体 ${fontManifest.editorial.charCount} 字（${Math.round(fontManifest.editorial.bytes / 1024)} KB）`
     : '';
   console.log(`已同步 ${episodes.length} 期节目到 ${WEB_PUBLIC_DIR}${fontSummary}`);
 }

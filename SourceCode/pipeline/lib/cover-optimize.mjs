@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveTtsPython } from './paths.mjs';
 
 const RASTER_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
@@ -153,6 +154,9 @@ def main():
     hd_out_path = sys.argv[5] if len(sys.argv) > 5 else ""
     hd_max_size = int(sys.argv[6]) if len(sys.argv) > 6 else 0
     hd_quality = int(sys.argv[7]) if len(sys.argv) > 7 else quality
+    sm_out_path = sys.argv[8] if len(sys.argv) > 8 else ""
+    sm_max_size = int(sys.argv[9]) if len(sys.argv) > 9 else 0
+    sm_quality = int(sys.argv[10]) if len(sys.argv) > 10 else 78
 
     with Image.open(src_path) as img:
         palette = compute_palette(img)
@@ -161,9 +165,17 @@ def main():
             alpha_extrema = img.getchannel("A").getextrema()
             has_alpha = alpha_extrema[0] < 255
         base = img.convert("RGBA" if has_alpha else "RGB")
+
         thumb = base.copy()
         thumb.thumbnail((max_size, max_size), Image.LANCZOS)
         thumb.save(out_path, format="WEBP", quality=quality, method=6)
+
+        sm_created = False
+        if sm_out_path and sm_max_size > 0 and sm_max_size < max_size:
+            sm = base.copy()
+            sm.thumbnail((sm_max_size, sm_max_size), Image.LANCZOS)
+            sm.save(sm_out_path, format="WEBP", quality=sm_quality, method=6)
+            sm_created = True
 
         hd_created = False
         if hd_out_path and hd_max_size > max_size and max(base.width, base.height) > max_size:
@@ -172,7 +184,7 @@ def main():
             hd.save(hd_out_path, format="WEBP", quality=hd_quality, method=6)
             hd_created = True
 
-    print(json.dumps({"coverPalette": palette, "hdCreated": hd_created}))
+    print(json.dumps({"coverPalette": palette, "smCreated": sm_created, "hdCreated": hd_created}))
 
 
 if __name__ == "__main__":
@@ -180,18 +192,22 @@ if __name__ == "__main__":
 `;
 
 /**
- * Resize a raster episode cover image to <=768px WebP, optionally emit a <=1024px HD
- * lightbox WebP when source resolution exceeds maxSize, and precompute coverPalette.
- * Returns null gracefully for vector formats, invalid/mock files, or missing Pillow.
+ * Resize a raster episode cover image to <=512px mobile WebP (`cover-sm.webp`),
+ * <=768px desktop WebP (`cover.webp`), and optional <=1024px HD lightbox WebP (`cover-hd.webp`),
+ * while precomputing coverPalette.
  */
 export function optimizeCoverImage(srcCoverPath, destDir, options = {}) {
   const {
     maxSize = 768,
     quality = 86,
     outputName = 'cover.webp',
+    smMaxSize = 512,
+    smQuality = 78,
+    smOutputName = 'cover-sm.webp',
     hdMaxSize = 1024,
     hdQuality = 84,
     hdOutputName = 'cover-hd.webp',
+    pythonPath = resolveTtsPython().python,
   } = options;
 
   if (!srcCoverPath || !fs.existsSync(srcCoverPath)) return null;
@@ -199,46 +215,65 @@ export function optimizeCoverImage(srcCoverPath, destDir, options = {}) {
   if (!RASTER_EXTS.has(ext)) return null;
 
   const outWebpPath = path.join(destDir, outputName);
+  const outSmWebpPath = smOutputName && smMaxSize > 0 && smMaxSize < maxSize ? path.join(destDir, smOutputName) : '';
   const outHdWebpPath = hdOutputName && hdMaxSize > maxSize ? path.join(destDir, hdOutputName) : '';
-  try {
-    fs.mkdirSync(destDir, { recursive: true });
-    const stdout = execFileSync(
-      'python',
-      [
-        '-c',
-        PYTHON_COVER_OPTIMIZE,
-        srcCoverPath,
-        outWebpPath,
-        String(maxSize),
-        String(quality),
-        outHdWebpPath,
-        String(hdMaxSize || 0),
-        String(hdQuality),
-      ],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-    );
-    const parsed = JSON.parse(stdout.trim());
-    if (!fs.existsSync(outWebpPath) || fs.statSync(outWebpPath).size === 0) {
-      fs.rmSync(outWebpPath, { force: true });
-      if (outHdWebpPath) fs.rmSync(outHdWebpPath, { force: true });
-      return null;
+
+  const pyCandidates = Array.from(new Set(['python', pythonPath].filter(Boolean)));
+
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const py of pyCandidates) {
+    try {
+      const stdout = execFileSync(
+        py,
+        [
+          '-c',
+          PYTHON_COVER_OPTIMIZE,
+          srcCoverPath,
+          outWebpPath,
+          String(maxSize),
+          String(quality),
+          outHdWebpPath,
+          String(hdMaxSize || 0),
+          String(hdQuality),
+          outSmWebpPath,
+          String(smMaxSize || 0),
+          String(smQuality),
+        ],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+      const parsed = JSON.parse(stdout.trim());
+      if (!fs.existsSync(outWebpPath) || fs.statSync(outWebpPath).size === 0) {
+        continue;
+      }
+      const hasSm =
+        Boolean(parsed.smCreated) &&
+        Boolean(outSmWebpPath) &&
+        fs.existsSync(outSmWebpPath) &&
+        fs.statSync(outSmWebpPath).size > 0;
+      if (!hasSm && outSmWebpPath) {
+        fs.rmSync(outSmWebpPath, { force: true });
+      }
+      const hasHd =
+        Boolean(parsed.hdCreated) &&
+        Boolean(outHdWebpPath) &&
+        fs.existsSync(outHdWebpPath) &&
+        fs.statSync(outHdWebpPath).size > 0;
+      if (!hasHd && outHdWebpPath) {
+        fs.rmSync(outHdWebpPath, { force: true });
+      }
+      return {
+        coverFile: outputName,
+        coverSmFile: hasSm ? smOutputName : null,
+        coverHdFile: hasHd ? hdOutputName : null,
+        coverPalette: parsed.coverPalette,
+      };
+    } catch {
+      // Try next Python candidate
     }
-    const hasHd =
-      Boolean(parsed.hdCreated) &&
-      Boolean(outHdWebpPath) &&
-      fs.existsSync(outHdWebpPath) &&
-      fs.statSync(outHdWebpPath).size > 0;
-    if (!hasHd && outHdWebpPath) {
-      fs.rmSync(outHdWebpPath, { force: true });
-    }
-    return {
-      coverFile: outputName,
-      coverHdFile: hasHd ? hdOutputName : null,
-      coverPalette: parsed.coverPalette,
-    };
-  } catch {
-    fs.rmSync(outWebpPath, { force: true });
-    if (outHdWebpPath) fs.rmSync(outHdWebpPath, { force: true });
-    return null;
   }
+
+  fs.rmSync(outWebpPath, { force: true });
+  if (outSmWebpPath) fs.rmSync(outSmWebpPath, { force: true });
+  if (outHdWebpPath) fs.rmSync(outHdWebpPath, { force: true });
+  return null;
 }

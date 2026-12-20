@@ -16,15 +16,18 @@ import { ApertureDialRail } from '../components/ApertureDialRail';
 import { BeingWorldWordmark } from '../components/BeingWorldWordmark';
 import { BrandLogoButton } from '../components/BrandLogoButton';
 import { BrushStrokeRule } from '../components/BrushStrokeAccent';
-import {
-  CinemaPointerPlayground,
-  type CanvasStreakNoteEvent,
-} from '../components/CinemaPointerPlayground';
+import type { CanvasStreakNoteEvent } from '../components/CinemaPointerPlayground';
 import type { CoinOriginRect } from '../components/CoinOracleOverlay';
 import { CraftVinylDisc } from '../components/CraftVinylDisc';
 import { MagneticSurface } from '../components/MagneticSurface';
 import { RhythmLightStage, type RhythmLightMode } from '../components/RhythmLightStage';
 import { usePlayer, usePlayerTimeSelector } from '../context/PlayerContext';
+
+const CinemaPointerPlayground = lazy(() =>
+  import('../components/CinemaPointerPlayground').then((m) => ({
+    default: m.CinemaPointerPlayground,
+  }))
+);
 
 const AboutModal = lazy(() =>
   import('../components/AboutModal').then((m) => ({ default: m.AboutModal }))
@@ -58,10 +61,12 @@ import {
   formatPadNumber,
   getActiveLyricLine,
   getSignatureLyricLine,
+  resolveEpisodeCoverUrl,
   resolveMediaUrl,
   sortEpisodesChronological,
 } from '../lib/media';
 import { getOrbitCoord } from '../lib/orbitMeta';
+import { useIsDesktopLg, useIsMobileViewport } from '../lib/perfProfile';
 import { preloadSpreadReaderPage, preloadWorldsGalleryPage } from '../lib/routePreload';
 import type { EpisodeItem, TranscriptData } from '../types/podcast';
 
@@ -205,6 +210,8 @@ const CinemaLiveCaption = memo(function CinemaLiveCaption({
  */
 export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntrancePageProps) {
   const reduced = useReducedMotion();
+  const isDesktopLg = useIsDesktopLg();
+  const isMobileViewport = useIsMobileViewport();
   const location = useLocation();
   const { activeTargetKey, launchArtworkFlight, registerArtworkTarget, getElementRect } =
     useSpatialTransition();
@@ -422,7 +429,11 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     [sheenX, sheenY],
     ([x, y]) => `radial-gradient(220px circle at ${x} ${y}, rgba(0, 0, 0, 0.92), transparent 72%)`
   );
-  const impastoSheenUrl = useMemo(() => getImpastoSheenTexture(), []);
+  // 鼠标掠射笔触高光纹理仅桌面悬停可见，移动端跳过 256×256 同步纹理烘焙
+  const impastoSheenUrl = useMemo(
+    () => (isDesktopLg ? getImpastoSheenTexture() : null),
+    [isDesktopLg]
+  );
 
   const handleFrameMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -542,7 +553,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   }, []);
 
   const palette = focusedEpisode?.coverPalette || DEFAULT_STUDY_PALETTE;
-  const coverUrl = focusedEpisode?.coverUrl ? resolveMediaUrl(focusedEpisode.coverUrl) : undefined;
+  const coverUrl = resolveEpisodeCoverUrl(focusedEpisode, isMobileViewport);
   const cinemaTargetKey = focusedEpisode ? `cinema:${focusedEpisode.slug}` : '';
   const isArtworkLandingHere = Boolean(cinemaTargetKey && activeTargetKey === cinemaTargetKey);
 
@@ -807,12 +818,16 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
         />
       )}
 
-      {/* 首页专属暗房点击 × 移动光学彩蛋画布（柔焦显影光池、微尘轻漾、散焦光波、5 连击光潮、长按曝光井） */}
-      <CinemaPointerPlayground
-        palette={palette}
-        disabled={aboutOpen || lightboxOpen || coinOpen || sideBOpen}
-        onStreakTrigger={handleStreakTrigger}
-      />
+      {/* 首页专属暗房点击 × 移动光学彩蛋画布（仅桌面端懒挂载，移动端零画布与监听开销） */}
+      {isDesktopLg && (
+        <Suspense fallback={null}>
+          <CinemaPointerPlayground
+            palette={palette}
+            disabled={aboutOpen || lightboxOpen || coinOpen || sideBOpen}
+            onStreakTrigger={handleStreakTrigger}
+          />
+        </Suspense>
+      )}
 
       {/* 空白区 5 连击隐秘暗房手记签 */}
       <AnimatePresence>
@@ -944,7 +959,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
             onPointerEnter={handleWarmWorldsRoute}
             onFocus={handleWarmWorldsRoute}
             data-testid="open-all-worlds-link"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/18 bg-white/[0.06] px-3.5 text-xs font-medium tracking-[0.04em] text-[#F5F2EB] backdrop-blur-md transition-all hover:border-[#F5F2EB]/55 hover:bg-white/[0.12] sm:px-4"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/18 bg-[#14161D]/88 px-3.5 text-xs font-medium tracking-[0.04em] text-[#F5F2EB] transition-all hover:border-[#F5F2EB]/55 hover:bg-white/[0.12] sm:px-4 lg:bg-white/[0.06] lg:backdrop-blur-md"
           >
             <SquaresFour size={13} weight="regular" className="shrink-0 text-[#D4AF6A]" />
             <span>全部小世界</span>
@@ -958,7 +973,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
           <button
             type="button"
             onClick={() => setAboutOpen(true)}
-            className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-white/14 bg-white/[0.03] px-3.5 text-xs font-medium text-[#F5F2EB]/76 backdrop-blur-sm transition-all hover:border-white/40 hover:bg-white/[0.08] hover:text-[#F5F2EB]"
+            className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-white/14 bg-[#12141B]/84 px-3.5 text-xs font-medium text-[#F5F2EB]/76 transition-all hover:border-white/40 hover:bg-white/[0.08] hover:text-[#F5F2EB] lg:bg-white/[0.03] lg:backdrop-blur-sm"
           >
             关于
           </button>
@@ -1378,7 +1393,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                               data-testid="stage-play-focused-btn"
                               className={`group/play inline-flex items-center gap-2 rounded-full pl-1.5 text-[13px] font-medium transition-all active:scale-[0.98] ${
                                 narrationButtonPrimary
-                                  ? 'h-10 border border-white/16 bg-white/[0.03] pr-4 text-[#F5F2EB]/84 backdrop-blur-md hover:border-[#F5F2EB]/48 hover:bg-white/[0.09] hover:text-[#F5F2EB]'
+                                  ? 'h-10 border border-white/16 bg-[#13151C]/86 pr-4 text-[#F5F2EB]/84 hover:border-[#F5F2EB]/48 hover:bg-white/[0.09] hover:text-[#F5F2EB] lg:bg-white/[0.03] lg:backdrop-blur-md'
                                   : 'h-11 bg-[#F5F2EB] pr-4.5 text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
                               }`}
                             >
@@ -1414,7 +1429,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                               className={`group/voice inline-flex items-center gap-2 rounded-full pl-1.5 text-[13px] font-medium transition-all active:scale-[0.98] ${
                                 narrationButtonPrimary
                                   ? 'h-11 bg-[#F5F2EB] pr-4.5 text-[#0E0F12] shadow-[0_12px_32px_-10px_rgba(245,242,235,0.34)] hover:bg-white hover:shadow-[0_14px_36px_-10px_rgba(245,242,235,0.48)]'
-                                  : 'h-10 border border-white/16 bg-white/[0.03] pr-4 text-[#F5F2EB]/84 backdrop-blur-md hover:border-[#F5F2EB]/48 hover:bg-white/[0.09] hover:text-[#F5F2EB]'
+                                  : 'h-10 border border-white/16 bg-[#13151C]/86 pr-4 text-[#F5F2EB]/84 hover:border-[#F5F2EB]/48 hover:bg-white/[0.09] hover:text-[#F5F2EB] lg:bg-white/[0.03] lg:backdrop-blur-md'
                               }`}
                             >
                               <span
@@ -1442,7 +1457,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                             onPointerEnter={handleWarmSpreadRoute}
                             onFocus={handleWarmSpreadRoute}
                             data-testid="open-focused-chapter-link"
-                            className="group/read inline-flex h-10 items-center gap-2 rounded-full border border-white/16 bg-white/[0.03] pl-4 pr-1.5 text-[13px] font-medium text-[#F5F2EB]/86 backdrop-blur-md transition-all hover:border-[#D4AF6A]/60 hover:bg-white/[0.09] hover:text-[#F5F2EB] active:scale-[0.98]"
+                            className="group/read inline-flex h-10 items-center gap-2 rounded-full border border-white/16 bg-[#13151C]/86 pl-4 pr-1.5 text-[13px] font-medium text-[#F5F2EB]/86 transition-all hover:border-[#D4AF6A]/60 hover:bg-white/[0.09] hover:text-[#F5F2EB] active:scale-[0.98] lg:bg-white/[0.03] lg:backdrop-blur-md"
                           >
                             <span>翻开这一篇</span>
                             <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/14 bg-white/[0.05] text-[#F5F2EB] transition-all duration-300 group-hover/read:border-[#D4AF6A]/60 group-hover/read:bg-white/[0.12]">

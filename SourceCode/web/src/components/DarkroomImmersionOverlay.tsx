@@ -18,8 +18,10 @@ import {
   formatTime,
   getActiveLyricLine,
   getSignatureLyricLine,
+  resolveEpisodeCoverUrl,
   resolveMediaUrl,
 } from '../lib/media';
+import { useIsDesktopLg, useIsMobileViewport } from '../lib/perfProfile';
 import type { EpisodeItem, TranscriptData } from '../types/podcast';
 import { ArtworkCornerSignature } from './ArtistSignature';
 import { BrushStrokeRule } from './BrushStrokeAccent';
@@ -159,9 +161,14 @@ export const DarkroomImmersionOverlay = memo(function DarkroomImmersionOverlay({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const coverUrl = episode?.coverUrl ? resolveMediaUrl(episode.coverUrl) : undefined;
+  const isDesktopLg = useIsDesktopLg();
+  const isMobileViewport = useIsMobileViewport();
+  const coverUrl = resolveEpisodeCoverUrl(episode, isMobileViewport);
   const coverHdUrl = episode?.coverHdUrl ? resolveMediaUrl(episode.coverHdUrl) : undefined;
-  const linenTextureUrl = useMemo(() => getLinenCanvasTexture(), []);
+  const linenTextureUrl = useMemo(
+    () => (isDesktopLg ? getLinenCanvasTexture() : null),
+    [isDesktopLg]
+  );
 
   const [hdLoadedUrl, setHdLoadedUrl] = useState<string | null>(null);
   const [edgeColors, setEdgeColors] = useState<CoverEdgeColors>(() =>

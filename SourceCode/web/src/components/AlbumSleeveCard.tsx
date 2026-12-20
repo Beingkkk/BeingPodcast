@@ -8,8 +8,9 @@ import {
   formatEpisodeDateTimeTooltip,
   formatEpisodeNumber,
   formatPadNumber,
-  resolveMediaUrl,
+  resolveEpisodeCoverUrl,
 } from '../lib/media';
+import { useIsMobileViewport } from '../lib/perfProfile';
 import { preloadSpreadReaderPage } from '../lib/routePreload';
 import type { EpisodeItem } from '../types/podcast';
 import { VinylSleeveArt } from './VinylSleeveArt';
@@ -37,7 +38,8 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
   const song = episode.themeSong;
   const hasPlayableSong = Boolean(song?.audioUrl);
   const palette = episode.coverPalette || DEFAULT_STUDY_PALETTE;
-  const coverUrl = episode.coverUrl ? resolveMediaUrl(episode.coverUrl) : undefined;
+  const isMobileViewport = useIsMobileViewport();
+  const coverUrl = resolveEpisodeCoverUrl(episode, isMobileViewport);
   const writtenDate = formatEpisodeDate(episode);
   const writtenDateTooltip = formatEpisodeDateTimeTooltip(episode);
   const isDark = tone === 'dark';

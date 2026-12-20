@@ -11,6 +11,19 @@ export function resolveMediaUrl(assetPath: string): string {
   return `${base}${normalized}`;
 }
 
+/**
+ * Resolve episode cover URL aligned with index.html media-matched preloads:
+ * compact mobile (< 768px) uses <=512px `cover-sm.webp` when available; desktop uses 768px `cover.webp`.
+ */
+export function resolveEpisodeCoverUrl(
+  episode: Pick<EpisodeItem, 'coverUrl' | 'coverSmUrl'> | null | undefined,
+  preferCompact = false
+): string | undefined {
+  if (!episode) return undefined;
+  const chosen = preferCompact && episode.coverSmUrl ? episode.coverSmUrl : episode.coverUrl;
+  return chosen ? resolveMediaUrl(chosen) : undefined;
+}
+
 export function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
   const total = Math.floor(seconds);

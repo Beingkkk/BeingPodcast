@@ -21,6 +21,7 @@ import {
   getTargetCanvasDpr,
   isCompactViewportOrTouch,
   isIgnorableMobileAddressBarResize,
+  useIsDesktopLg,
 } from '../lib/perfProfile';
 
 interface ApertureBackdropProps {
@@ -95,12 +96,16 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
   const reduced = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdropRootRef = useRef<HTMLDivElement | null>(null);
-  const compactViewport = isCompactViewportOrTouch();
+  const isDesktopLg = useIsDesktopLg();
+  const compactViewport = !isDesktopLg || isCompactViewportOrTouch();
   const variant = ((Math.max(1, Math.floor(episodeNumber || 1)) - 1) % 6) + 1;
   const isCinema = mode === 'cinema';
   const isGallery = mode === 'gallery';
   const isReader = mode === 'reader';
-  const linenTextureUrl = useMemo(() => getLinenCanvasTexture(), []);
+  const linenTextureUrl = useMemo(
+    () => (compactViewport ? null : getLinenCanvasTexture()),
+    [compactViewport]
+  );
   const fallbackProgress = useMotionValue(0);
   const activeThoughtProgress = thoughtProgress || fallbackProgress;
   const smoothThought = useSpring(activeThoughtProgress, { stiffness: 65, damping: 24, mass: 0.8 });
@@ -196,6 +201,7 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
   };
 
   const wakeBackdropLoopRef = useRef<() => void>(() => {});
+  const redrawStaticBackdropRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -457,13 +463,36 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
       ctx.globalAlpha = 1;
     };
 
-    if (stateRef.current.reduced) {
+    if (stateRef.current.reduced || compactMode) {
+      // 减弱动效与移动端：首帧绘制完整印象派色光暗流与斜光浮尘后停止连续 rAF，
+      // 彻底避免全屏 Canvas 持续刷新引发上层合成重算与手机发烫掉帧。
       renderFrame(false, 1);
       wakeBackdropLoopRef.current = () => {};
+      redrawStaticBackdropRef.current = () => {
+        if (width > 0 && height > 0) {
+          renderFrame(false, 1);
+        }
+      };
+      const onStaticResize = () => {
+        resize();
+        if (width > 0 && height > 0) {
+          renderFrame(false, 1);
+        }
+      };
+      window.removeEventListener('resize', resize);
+      window.addEventListener('resize', onStaticResize, { passive: true });
+      return () => {
+        wakeBackdropLoopRef.current = () => {};
+        redrawStaticBackdropRef.current = () => {};
+        window.removeEventListener('resize', onStaticResize);
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerleave', onPointerLeave);
+      };
     } else {
-      // 首帧静态绘制确保进入即有光影层次，随后按 30fps（桌面）/ 20fps（移动）低功耗平稳推进；
+      // 桌面端：首帧静态绘制确保进入即有光影层次，随后按 30fps 低功耗平稳推进；
       // 页面隐藏或被全屏弹层完全遮盖时立即停转 rAF，零后台空转。
       renderFrame(false, 1);
+      redrawStaticBackdropRef.current = () => {};
 
       const loop = (nowMs: number) => {
         if (document.hidden || stateRef.current.paused) {
@@ -471,7 +500,7 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
           lastDrawMs = 0;
           return;
         }
-        const minInterval = compactMode ? 48 : 32;
+        const minInterval = 32;
         if (lastDrawMs === 0 || nowMs - lastDrawMs >= minInterval) {
           const dtMs = lastDrawMs > 0 ? Math.min(96, Math.max(16, nowMs - lastDrawMs)) : 33.33;
           lastDrawMs = nowMs;
@@ -506,6 +535,7 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
 
       return () => {
         wakeBackdropLoopRef.current = () => {};
+        redrawStaticBackdropRef.current = () => {};
         document.removeEventListener('visibilitychange', onVisibilityChange);
         if (rafId) window.cancelAnimationFrame(rafId);
         window.removeEventListener('resize', resize);
@@ -513,21 +543,17 @@ export const ApertureBackdrop = memo(function ApertureBackdrop({
         window.removeEventListener('pointerleave', onPointerLeave);
       };
     }
-
-    return () => {
-      wakeBackdropLoopRef.current = () => {};
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerleave', onPointerLeave);
-    };
-  }, [mouseX, mouseY]);
+  }, [mouseX, mouseY, compactViewport]);
 
   useEffect(() => {
     if (!paused && !reduced) {
       wakeBackdropLoopRef.current();
     }
   }, [paused, reduced]);
+
+  useEffect(() => {
+    redrawStaticBackdropRef.current();
+  }, [palette, isPlaying, isReader, isGallery]);
 
   const primary = palette.primary;
   const secondary = palette.secondary;

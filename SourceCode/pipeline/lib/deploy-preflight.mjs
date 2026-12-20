@@ -7,6 +7,11 @@ import { CONFIG_DIR, EPISODES_DIR, WEB_DIR, WEB_PUBLIC_DIR, readJson } from './p
 
 const CF_PAGES_MAX_FILE_BYTES = 25 * 1024 * 1024;
 const COVER_MAX_BYTES = 260 * 1024;
+const COVER_SM_MAX_BYTES = 110 * 1024;
+const CORE_FONT_MAX_BYTES = 120 * 1024;
+const TOTAL_EDITORIAL_FONT_MAX_BYTES = 320 * 1024;
+const NARRATION_MAX_KBPS = 96;
+const THEME_SONG_MAX_KBPS = 144;
 const RESERVED_CF_PROJECT = 'being-site';
 
 function shortFileHash8(filePath) {
@@ -153,7 +158,8 @@ function parseVersionedPath(rawUrl) {
 /**
  * Run all pre-deploy architecture gates against the built `dist/` and `public/` outputs.
  * Fails fast on any regression that could reintroduce stale caches, black-screen 404s,
- * missing font glyphs, oversized Pages uploads, or deploys to the reserved main site.
+ * oversized audio bitrates, bloated/incomplete fonts, oversized Pages uploads, or deploys
+ * to the reserved main site.
  */
 export function runDeployPreflight({
   distDir = path.join(WEB_DIR, 'dist'),
@@ -221,25 +227,25 @@ export function runDeployPreflight({
 
   // 6. index.html 零外域字体 CDN + 带版本号 catalog 预加载 + 同步校验
   const distIndexPath = path.join(distDir, 'index.html');
+  let distIndexHtml = '';
   if (!fs.existsSync(distIndexPath)) {
     errors.push('构建产物缺少 dist/index.html');
   } else {
-    const html = fs.readFileSync(distIndexPath, 'utf8');
-    if (/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net/i.test(html)) {
+    distIndexHtml = fs.readFileSync(distIndexPath, 'utf8');
+    if (/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net/i.test(distIndexHtml)) {
       errors.push('dist/index.html 包含外域字体 CDN 引用，违反零外链基线');
     }
-    if (!html.includes('data-self-hosted-fonts="full"')) {
+    if (!distIndexHtml.includes('data-self-hosted-fonts="full"')) {
       errors.push('dist/index.html 缺少完整自托管字体声明 data-self-hosted-fonts="full"');
     }
-    if (/IBM Plex Mono/i.test(html)) {
+    if (/IBM Plex Mono/i.test(distIndexHtml)) {
       errors.push('dist/index.html 仍包含已废弃的 IBM Plex Mono 冗余 @font-face');
     }
     if (catalogHash) {
       const expectedPreload = `/data/catalog.json?v=${catalogHash}`;
-      if (!html.includes(expectedPreload)) {
+      if (!distIndexHtml.includes(expectedPreload)) {
         errors.push(`dist/index.html 缺少与当前 catalog.json 匹配的预加载指纹：${expectedPreload}`);
       }
-      // 校验入口 JS 中编译入的 __CATALOG_VERSION__ 与 index.html 完全一致
       const distAssetsDir = path.join(distDir, 'assets');
       const entryJsFiles = fs.existsSync(distAssetsDir)
         ? fs.readdirSync(distAssetsDir).filter((f) => /^index-.*\.js$/.test(f))
@@ -262,6 +268,7 @@ export function runDeployPreflight({
     for (const ep of episodes) {
       const mediaFields = [
         ['audioUrl', ep.audioUrl, true],
+        ['coverSmUrl', ep.coverSmUrl, false],
         ['coverUrl', ep.coverUrl, false],
         ['coverHdUrl', ep.coverHdUrl, false],
         ['transcriptUrl', ep.transcriptUrl, true],
@@ -290,11 +297,41 @@ export function runDeployPreflight({
                 );
               }
             }
+            const bytes = fs.statSync(localAssetPath).size;
             if (label === 'coverUrl' && /\.webp$/i.test(pathOnly)) {
-              const bytes = fs.statSync(localAssetPath).size;
               if (bytes > COVER_MAX_BYTES) {
                 errors.push(
-                  `单集 ${ep.slug} 首屏封面超过 260 KB 红线（实测 ${Math.round(bytes / 1024)} KB）`
+                  `单集 ${ep.slug} 桌面封面超过 260 KB 红线（实测 ${Math.round(bytes / 1024)} KB）`
+                );
+              }
+              if (
+                bytes > 256 &&
+                (!Array.isArray(ep.coverPalette?.primary) ||
+                  ep.coverPalette.primary.length !== 3 ||
+                  !Array.isArray(ep.coverPalette?.secondary) ||
+                  ep.coverPalette.secondary.length !== 3)
+              ) {
+                errors.push(`单集 ${ep.slug} 缺少预计算 coverPalette（请执行完整 sync-site.mjs）`);
+              }
+            }
+            if (label === 'coverSmUrl' && /\.webp$/i.test(pathOnly) && bytes > COVER_SM_MAX_BYTES) {
+              errors.push(
+                `单集 ${ep.slug} 移动端小封面超过 110 KB 红线（实测 ${Math.round(bytes / 1024)} KB）`
+              );
+            }
+            if (label === 'audioUrl' && bytes > 8192 && ep.durationSec > 0) {
+              const avgKbps = (bytes * 8) / ep.durationSec / 1000;
+              if (avgKbps > NARRATION_MAX_KBPS) {
+                errors.push(
+                  `单集 ${ep.slug} 朗读音频码率超标（实测 ${avgKbps.toFixed(1)} kbps，红线 <= ${NARRATION_MAX_KBPS} kbps），请确认 ffmpeg 可用并重跑 sync-site.mjs`
+                );
+              }
+            }
+            if (label === 'themeSong.audioUrl' && bytes > 8192 && ep.themeSong?.durationSec > 0) {
+              const avgKbps = (bytes * 8) / ep.themeSong.durationSec / 1000;
+              if (avgKbps > THEME_SONG_MAX_KBPS) {
+                errors.push(
+                  `单集 ${ep.slug} 原声曲音频码率超标（实测 ${avgKbps.toFixed(1)} kbps，红线 <= ${THEME_SONG_MAX_KBPS} kbps），请确认 ffmpeg 可用并重跑 sync-site.mjs`
                 );
               }
             }
@@ -304,7 +341,7 @@ export function runDeployPreflight({
     }
   }
 
-  // 7. 字体子集完整性校验（防缺字版本悄悄上线）
+  // 7. 字体子集完整性、体积预算与禁止预加载正文扩展包校验
   const publicFontManifestPath = path.join(publicDir, 'fonts', 'manifest.json');
   if (!fs.existsSync(publicFontManifestPath)) {
     errors.push(`缺少字体构建清单：${publicFontManifestPath}`);
@@ -313,16 +350,46 @@ export function runDeployPreflight({
       const fm = JSON.parse(fs.readFileSync(publicFontManifestPath, 'utf8'));
       if (fm.stale) {
         errors.push(
-          `自托管字体子集已标记过期（manifest charCount=${fm.editorial?.charCount ?? 0}，期望=${fm.expectedCharCount ?? 0}），请在含 fontTools 环境下重跑 sync-site.mjs`
+          `自托管字体子集已标记过期（manifest charCount=${fm.editorial?.totalCharCount ?? fm.editorial?.charCount ?? 0}，期望=${fm.expectedCharCount ?? 0}），请在含 fontTools 环境下重跑 sync-site.mjs`
         );
       }
+      let totalEditorialFontBytes = 0;
       if (!fm.editorial?.url) {
         errors.push('字体清单缺少自托管中文字体 editorial 项');
       } else {
         const woffFile = path.join(distDir, fm.editorial.url.replace(/^\/+/, ''));
         if (!fs.existsSync(woffFile)) {
           errors.push(`构建产物缺少中文字体文件：${fm.editorial.url}`);
+        } else {
+          const coreBytes = fs.statSync(woffFile).size;
+          totalEditorialFontBytes += coreBytes;
+          if (fm.editorialExtra?.url && coreBytes > CORE_FONT_MAX_BYTES) {
+            errors.push(
+              `首屏核心中文字体超过 120 KB 红线（实测 ${Math.round(coreBytes / 1024)} KB），请检查核心字符集是否掺入正文或注释`
+            );
+          }
         }
+      }
+      if (fm.editorialExtra?.url) {
+        const extraFile = path.join(distDir, fm.editorialExtra.url.replace(/^\/+/, ''));
+        if (!fs.existsSync(extraFile)) {
+          errors.push(`构建产物缺少按需扩展中文字体文件：${fm.editorialExtra.url}`);
+        } else {
+          totalEditorialFontBytes += fs.statSync(extraFile).size;
+        }
+        if (
+          distIndexHtml &&
+          new RegExp(`<link[^>]+rel=["']preload["'][^>]+${fm.editorialExtra.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(
+            distIndexHtml
+          )
+        ) {
+          errors.push(`dist/index.html 不得预加载按需正文扩展字体包：${fm.editorialExtra.url}`);
+        }
+      }
+      if (totalEditorialFontBytes > TOTAL_EDITORIAL_FONT_MAX_BYTES) {
+        errors.push(
+          `自托管中文字体总体积超过 320 KB 红线（实测 ${Math.round(totalEditorialFontBytes / 1024)} KB），请确认已静态固化字重而非打包完整可变字体`
+        );
       }
       if (Array.isArray(fm.mono) && fm.mono.length > 0) {
         errors.push('字体清单仍包含已停用的 IBM Plex Mono 项，请重新运行 sync-site.mjs');
@@ -334,9 +401,11 @@ export function runDeployPreflight({
         const liveChars = collectSiteCharacters({ catalog, transcriptPaths, webSrcDir });
         const liveHash = computeCharsHash(liveChars);
         const liveCount = Array.from(liveChars).length;
-        if (fm.editorial.charsHash !== liveHash || fm.editorial.charCount !== liveCount) {
+        const manifestHash = fm.editorial.totalCharsHash || fm.charsHash || fm.editorial.charsHash;
+        const manifestCount = fm.editorial.totalCharCount ?? fm.expectedCharCount ?? fm.editorial.charCount;
+        if (manifestHash !== liveHash || manifestCount !== liveCount) {
           errors.push(
-            `中文字体子集落后于当前全站字符（已打包 ${fm.editorial.charCount ?? 0} 字 / hash=${fm.editorial.charsHash || '无'}，当前需 ${liveCount} 字 / hash=${liveHash}），请重跑 sync-site.mjs 并重建`
+            `中文字体子集落后于当前全站字符（已打包 ${manifestCount ?? 0} 字 / hash=${manifestHash || '无'}，当前需 ${liveCount} 字 / hash=${liveHash}），请重跑 sync-site.mjs 并重建`
           );
         }
       }

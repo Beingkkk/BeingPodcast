@@ -23,7 +23,14 @@ import {
 import { buildSloganScriptMarkdown } from '../build-slogans.mjs';
 import { optimizeAudioFile } from '../lib/audio-optimize.mjs';
 import { runDeployPreflight, validateHeadersContent } from '../lib/deploy-preflight.mjs';
-import { buildWebFonts, collectSiteCharacters, computeCharsHash } from '../lib/font-optimize.mjs';
+import {
+  buildUnicodeRangeCss,
+  buildWebFonts,
+  collectCoreSiteCharacters,
+  collectSiteCharacters,
+  computeCharsHash,
+  stripSourceComments,
+} from '../lib/font-optimize.mjs';
 import { resolveEpisodeColumn, resolvePodcastTtsConfig } from '../lib/paths.mjs';
 import {
   buildBgmLoopFilter,
@@ -770,21 +777,29 @@ Image.frombytes('RGB', (w, h), bytes(buf)).save(r'''${srcCover}''', format='PNG'
 
     const prepared = prepareEpisodeWebFiles(ep, srcDir, destDir);
     assert.equal(prepared.coverFile, 'cover.webp');
+    assert.equal(prepared.coverSmFile, 'cover-sm.webp');
     assert.equal(prepared.coverHdFile, 'cover-hd.webp');
     assert.ok(prepared.copied.includes('cover.webp'));
+    assert.ok(prepared.copied.includes('cover-sm.webp'));
     assert.ok(prepared.copied.includes('cover-hd.webp'));
     assert.ok(!fs.existsSync(path.join(destDir, 'cover.png')));
 
     const webpPath = path.join(destDir, 'cover.webp');
+    const smWebpPath = path.join(destDir, 'cover-sm.webp');
     const hdWebpPath = path.join(destDir, 'cover-hd.webp');
     assert.ok(fs.existsSync(webpPath));
+    assert.ok(fs.existsSync(smWebpPath));
     assert.ok(fs.existsSync(hdWebpPath));
     const webpBuf = fs.readFileSync(webpPath);
+    const smWebpBuf = fs.readFileSync(smWebpPath);
     const hdWebpBuf = fs.readFileSync(hdWebpPath);
     assert.equal(webpBuf.subarray(0, 4).toString('ascii'), 'RIFF');
     assert.equal(webpBuf.subarray(8, 12).toString('ascii'), 'WEBP');
+    assert.equal(smWebpBuf.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.equal(smWebpBuf.subarray(8, 12).toString('ascii'), 'WEBP');
     assert.equal(hdWebpBuf.subarray(0, 4).toString('ascii'), 'RIFF');
     assert.equal(hdWebpBuf.subarray(8, 12).toString('ascii'), 'WEBP');
+    assert.ok(smWebpBuf.length < webpBuf.length);
     assert.ok(webpBuf.length < fs.statSync(srcCover).size);
 
     assert.ok(prepared.coverPalette);
@@ -794,11 +809,13 @@ Image.frombytes('RGB', (w, h), bytes(buf)).save(r'''${srcCover}''', format='PNG'
     const catalogItem = buildCatalogEpisode(ep, {
       distDir: srcDir,
       coverFileOverride: prepared.coverFile,
+      coverSmFileOverride: prepared.coverSmFile,
       coverHdFileOverride: prepared.coverHdFile,
       coverPalette: prepared.coverPalette,
       warn: () => {},
     });
     assert.equal(catalogItem.coverUrl, '/media/ep-webp-test/cover.webp');
+    assert.equal(catalogItem.coverSmUrl, '/media/ep-webp-test/cover-sm.webp');
     assert.equal(catalogItem.coverHdUrl, '/media/ep-webp-test/cover-hd.webp');
     assert.deepEqual(catalogItem.coverPalette, prepared.coverPalette);
   } finally {
@@ -1337,6 +1354,127 @@ test('runDeployPreflight passes clean dist and blocks cache/font/404/project reg
     assert.ok(badRes.errors.some((e) => e.includes('根目录不得存在 404.html')));
     assert.ok(badRes.errors.some((e) => e.includes('manifest.json 不应发布')));
     assert.ok(badRes.errors.some((e) => e.includes('字体子集已标记过期')));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('stripSourceComments, buildUnicodeRangeCss, and collectCoreSiteCharacters isolate core glyphs cleanly', () => {
+  const sampleTs = `
+    // 伦勃朗斜窗注释不应进入字体
+    const url = "https://podcast.being.net.ai/test"; /* 猪鬃干刷块注释 */
+    export const label = '暗房入口';
+  `;
+  const stripped = stripSourceComments(sampleTs);
+  assert.ok(stripped.includes('https://podcast.being.net.ai/test'));
+  assert.ok(stripped.includes('暗房入口'));
+  assert.ok(!stripped.includes('伦勃朗'));
+  assert.ok(!stripped.includes('猪鬃'));
+
+  assert.equal(buildUnicodeRangeCss('ABCZ'), 'U+0041-0043, U+005A');
+
+  const core = collectCoreSiteCharacters({
+    catalog: {
+      site: { title: 'Being 的世界' },
+      columns: [],
+      episodes: [
+        {
+          title: '站在岸边',
+          summary: '仅在单篇页显示的导语稀缺字：饕餮',
+          themeSong: {
+            title: '未来小孩',
+            lyrics: '[Verse 1]\n独行主歌字：貔貅\n[Chorus]\n站在岸边看浪花',
+          },
+        },
+      ],
+    },
+    webSrcDir: path.join(os.tmpdir(), 'nonexistent-web-src'),
+  });
+  assert.ok(core.includes('站') && core.includes('浪') && core.includes('孩'));
+  assert.ok(!core.includes('饕') && !core.includes('貔'));
+});
+
+test('runDeployPreflight blocks high-bitrate audio, oversized mobile cover, and preloaded extra font', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-podcast-mobile-gates-'));
+  try {
+    const distDir = path.join(tmpDir, 'dist');
+    const publicDir = path.join(tmpDir, 'public');
+    fs.mkdirSync(path.join(distDir, 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(distDir, 'fonts'), { recursive: true });
+    fs.mkdirSync(path.join(distDir, 'media', 'ep-01'), { recursive: true });
+    fs.mkdirSync(path.join(distDir, 'data'), { recursive: true });
+    fs.mkdirSync(path.join(publicDir, 'fonts'), { recursive: true });
+
+    const realHeadersPath = path.resolve(import.meta.dirname, '../../web/public/_headers');
+    fs.copyFileSync(realHeadersPath, path.join(distDir, '_headers'));
+    for (const sub of ['assets', 'fonts', 'media']) {
+      fs.writeFileSync(path.join(distDir, sub, '404.html'), '404\n', 'utf8');
+    }
+
+    // 20 KB for 1 second -> 160 kbps narration (exceeds 96 kbps gate)
+    const heavyAudio = Buffer.alloc(20 * 1024, 1);
+    const heavyCoverSm = Buffer.alloc(120 * 1024, 2);
+    const trBuf = Buffer.from('{"chapters":[]}');
+    const h = (b) => createHash('sha256').update(b).digest('hex').slice(0, 8);
+    fs.writeFileSync(path.join(distDir, 'media', 'ep-01', 'audio.m4a'), heavyAudio);
+    fs.writeFileSync(path.join(distDir, 'media', 'ep-01', 'cover-sm.webp'), heavyCoverSm);
+    fs.writeFileSync(path.join(distDir, 'media', 'ep-01', 'cover.webp'), Buffer.from('webp'));
+    fs.writeFileSync(path.join(distDir, 'media', 'ep-01', 'transcript.json'), trBuf);
+
+    const catalog = {
+      site: { title: 'Being 的世界', cfProject: 'being-podcast', siteUrl: 'https://podcast.being.net.ai', description: 'd', author: 'Being' },
+      columns: [],
+      episodes: [
+        {
+          slug: 'ep-01',
+          episodeNumber: 1,
+          title: '测试篇',
+          durationSec: 1,
+          audioUrl: `/media/ep-01/audio.m4a?v=${h(heavyAudio)}`,
+          coverSmUrl: `/media/ep-01/cover-sm.webp?v=${h(heavyCoverSm)}`,
+          coverUrl: `/media/ep-01/cover.webp?v=${h(Buffer.from('webp'))}`,
+          transcriptUrl: `/media/ep-01/transcript.json?v=${h(trBuf)}`,
+        },
+      ],
+    };
+    const rss = buildRssXml({ site: catalog.site, episodes: catalog.episodes });
+    assert.ok(rss.includes('type="audio/mp4"'));
+
+    const catalogStr = JSON.stringify(catalog);
+    fs.writeFileSync(path.join(distDir, 'data', 'catalog.json'), catalogStr, 'utf8');
+    const catHash = h(Buffer.from(catalogStr, 'utf8'));
+
+    fs.writeFileSync(path.join(distDir, 'fonts', 'noto-serif-sc-core.11111111.woff2'), Buffer.alloc(130 * 1024));
+    fs.writeFileSync(path.join(distDir, 'fonts', 'noto-serif-sc-extra.22222222.woff2'), Buffer.alloc(10 * 1024));
+    fs.writeFileSync(
+      path.join(distDir, 'index.html'),
+      `<!doctype html><head><link rel="preload" href="/data/catalog.json?v=${catHash}" as="fetch"><link rel="preload" href="/fonts/noto-serif-sc-extra.22222222.woff2" as="font"><style data-self-hosted-fonts="full"></style></head>`,
+      'utf8'
+    );
+    fs.writeFileSync(path.join(distDir, 'assets', 'index-abc12345.js'), `const v="${catHash}";`, 'utf8');
+    fs.writeFileSync(
+      path.join(publicDir, 'fonts', 'manifest.json'),
+      JSON.stringify({
+        stale: false,
+        editorial: { url: '/fonts/noto-serif-sc-core.11111111.woff2', charCount: 400, charsHash: '11111111' },
+        editorialExtra: { url: '/fonts/noto-serif-sc-extra.22222222.woff2', charCount: 800, charsHash: '22222222' },
+        editorialLatin: [],
+        mono: [],
+      }),
+      'utf8'
+    );
+
+    const badRes = runDeployPreflight({
+      distDir,
+      publicDir,
+      site: { cfProject: 'being-podcast' },
+      checkFontCoverage: false,
+    });
+    assert.equal(badRes.ok, false);
+    assert.ok(badRes.errors.some((e) => e.includes('朗读音频码率超标')));
+    assert.ok(badRes.errors.some((e) => e.includes('移动端小封面超过 110 KB')));
+    assert.ok(badRes.errors.some((e) => e.includes('首屏核心中文字体超过 120 KB')));
+    assert.ok(badRes.errors.some((e) => e.includes('不得预加载按需正文扩展字体包')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

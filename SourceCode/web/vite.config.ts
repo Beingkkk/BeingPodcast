@@ -5,14 +5,18 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 
+interface EditorialFontChunk {
+  family: string;
+  weight?: string | number;
+  url: string;
+  bytes?: number;
+  charCount?: number;
+  unicodeRange?: string;
+}
+
 interface FontManifest {
-  editorial?: {
-    family: string;
-    weight?: string | number;
-    url: string;
-    bytes?: number;
-    charCount?: number;
-  } | null;
+  editorial?: EditorialFontChunk | null;
+  editorialExtra?: EditorialFontChunk | null;
   editorialLatin?: Array<{
     family: string;
     weight: string | number;
@@ -36,6 +40,7 @@ interface CatalogBootstrap {
     episodeNumber?: number;
     publishedAt?: string;
     coverUrl?: string;
+    coverSmUrl?: string;
     transcriptUrl?: string;
   }>;
 }
@@ -114,9 +119,13 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
         }
         if (fontManifest.editorial?.url) {
           const weightVal = fontManifest.editorial.weight || '400';
+          const rangeCss = fontManifest.editorial.unicodeRange
+            ? `unicode-range:${fontManifest.editorial.unicodeRange};`
+            : '';
           cssRules.push(
-            `@font-face{font-family:"${fontManifest.editorial.family}";font-style:normal;font-weight:${weightVal};font-display:swap;src:url("${fontManifest.editorial.url}") format("woff2");}`
+            `@font-face{font-family:"${fontManifest.editorial.family}";font-style:normal;font-weight:${weightVal};font-display:swap;${rangeCss}src:url("${fontManifest.editorial.url}") format("woff2");}`
           );
+          // 仅预加载极轻的首屏核心子集，正文扩展包由浏览器按 unicode-range 惰性拉取
           tags.push({
             tag: 'link',
             attrs: {
@@ -128,6 +137,15 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
             },
             injectTo: 'head',
           });
+        }
+        if (fontManifest.editorialExtra?.url) {
+          const weightVal = fontManifest.editorialExtra.weight || '400';
+          const rangeCss = fontManifest.editorialExtra.unicodeRange
+            ? `unicode-range:${fontManifest.editorialExtra.unicodeRange};`
+            : '';
+          cssRules.push(
+            `@font-face{font-family:"${fontManifest.editorialExtra.family}";font-style:normal;font-weight:${weightVal};font-display:swap;${rangeCss}src:url("${fontManifest.editorialExtra.url}") format("woff2");}`
+          );
         }
         if (cssRules.length > 0) {
           tags.push({
@@ -149,9 +167,36 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
           if (numDiff !== 0) return numDiff;
           return (a.publishedAt || '').localeCompare(b.publishedAt || '');
         });
-      // 首页默认首屏聚焦最新一期（正序末篇），精准预加载当前展示封面而非第 01 篇
-      const initialFocusCover = orderedEpisodes[orderedEpisodes.length - 1]?.coverUrl;
-      if (initialFocusCover) {
+      // 首页默认首屏聚焦最新一期（正序末篇），移动端仅预加载 512px cover-sm.webp，桌面端预加载 768px cover.webp
+      const latestEpisode = orderedEpisodes[orderedEpisodes.length - 1];
+      const initialFocusCover = latestEpisode?.coverUrl;
+      const initialFocusCoverSm = latestEpisode?.coverSmUrl;
+      if (initialFocusCover && initialFocusCoverSm) {
+        tags.push({
+          tag: 'link',
+          attrs: {
+            rel: 'preload',
+            href: initialFocusCoverSm,
+            as: 'image',
+            media: '(max-width: 767px)',
+            ...(/\.webp(\?|$)/i.test(initialFocusCoverSm) ? { type: 'image/webp' } : {}),
+            fetchpriority: 'high',
+          },
+          injectTo: 'head',
+        });
+        tags.push({
+          tag: 'link',
+          attrs: {
+            rel: 'preload',
+            href: initialFocusCover,
+            as: 'image',
+            media: '(min-width: 768px)',
+            ...(/\.webp(\?|$)/i.test(initialFocusCover) ? { type: 'image/webp' } : {}),
+            fetchpriority: 'high',
+          },
+          injectTo: 'head',
+        });
+      } else if (initialFocusCover) {
         const isWebp = /\.webp(\?|$)/i.test(initialFocusCover);
         tags.push({
           tag: 'link',
@@ -169,8 +214,6 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
       return { html, tags };
     },
     closeBundle() {
-      // 在静态资源子目录写入最小 404.html：保留根目录 Cloudflare Pages 原生 SPA 路由，
-      // 同时确保缺失的旧哈希 JS/CSS/字体/媒体返回真正 404 而非 200 text/html 污染 immutable 缓存。
       const distDir = path.resolve(__dirname, 'dist');
       const assetNotFoundHtml = '<!doctype html><meta charset="utf-8"><title>404 Not Found</title>Not Found\n';
       for (const subDir of ['assets', 'fonts', 'media']) {
@@ -179,7 +222,6 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
           fs.writeFileSync(path.join(targetDir, '404.html'), assetNotFoundHtml, 'utf8');
         }
       }
-      // 剔除仅供构建期读取的字体清单，不对外暴露也不命中 /fonts/* immutable 缓存
       const distFontManifest = path.join(distDir, 'fonts', 'manifest.json');
       if (fs.existsSync(distFontManifest)) {
         fs.rmSync(distFontManifest, { force: true });
