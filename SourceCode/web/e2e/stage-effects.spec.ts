@@ -1907,3 +1907,157 @@ test('verifies folded transcript search, self-hosted editorial Latin serif, atel
   expect(externalFontReqs).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('supports three-mode music loop with automatic wrap from latest episode to 01 and circular track stepping', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByTestId('cinema-stage')).toBeVisible();
+
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const playable = catalog.episodes
+    .slice()
+    .sort((a, b) => a.episodeNumber - b.episodeNumber)
+    .filter((ep) => Boolean(ep.themeSong?.audioUrl));
+  expect(playable.length).toBeGreaterThanOrEqual(2);
+
+  const firstEp = playable[0];
+  const secondEp = playable[1];
+  const lastEp = playable[playable.length - 1];
+  const totalPad = String(playable.length).padStart(2, '0');
+
+  // 1. 首页默认聚焦最后一篇，点播主按钮试听原声；默认进入「列表循环 (list)」
+  await expect(page.getByTestId('cinema-entrance')).toHaveAttribute('data-focused-slug', lastEp.slug);
+  await page.getByTestId('stage-play-focused-btn').click();
+
+  const floatingBar = page.getByTestId('album-floating-bar');
+  await expect(floatingBar).toBeVisible();
+  await expect(floatingBar).toHaveAttribute('data-floating-track', 'music');
+  await expect(floatingBar).toContainText(`《${lastEp.themeSong?.title}》`);
+  await expect(floatingBar).toContainText(`${totalPad} / ${totalPad}`);
+
+  const floatingLoopBtn = floatingBar.getByTestId('floating-loop-btn');
+  await expect(floatingLoopBtn).toBeVisible();
+  await expect(floatingLoopBtn).toHaveAttribute('data-loop-mode', 'list');
+  await expect(floatingLoopBtn).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: testInfo.outputPath('desktop-floating-loop-list.png') });
+
+  // 将最后一首真实进度拖至片尾前 0.35s，等待原生 ended 事件自然触发回绕至 01
+  const floatingRange = floatingBar.locator('input[aria-label="拖动全辑播放进度"]');
+  await expect
+    .poll(async () => Number(await floatingRange.getAttribute('max')), { timeout: 5000 })
+    .toBeGreaterThan(20);
+  const lastMax = Number(await floatingRange.getAttribute('max'));
+  await floatingRange.fill(String(Math.max(0, lastMax - 0.35).toFixed(2)));
+  await floatingRange.dispatchEvent('change');
+
+  await expect(floatingBar).toContainText(`《${firstEp.themeSong?.title}》`, { timeout: 6000 });
+  await expect(floatingBar).toContainText(`01 / ${totalPad}`);
+  await expect(page.getByTestId('cinema-entrance')).toHaveAttribute('data-focused-slug', firstEp.slug);
+  await expect(floatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  // 2. 列表循环态下首尾手动切曲回绕：01 点上一首 -> 最后一首，最后一首点下一首 -> 01
+  await floatingBar.getByRole('button', { name: '上一首原声曲' }).click();
+  await expect(floatingBar).toContainText(`《${lastEp.themeSong?.title}》`);
+  await expect(floatingBar).toContainText(`${totalPad} / ${totalPad}`);
+  await floatingBar.getByRole('button', { name: '下一首原声曲' }).click();
+  await expect(floatingBar).toContainText(`《${firstEp.themeSong?.title}》`);
+  await expect(floatingBar).toContainText(`01 / ${totalPad}`);
+
+  // 3. 切换至单曲循环 (one)：01 播到片尾自动从头重播仍留在 01，手动上一首仍可回绕至末尾并保留单曲循环态
+  await floatingLoopBtn.click();
+  await expect(floatingLoopBtn).toHaveAttribute('data-loop-mode', 'one');
+  await expect(floatingLoopBtn).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: testInfo.outputPath('desktop-floating-loop-one.png') });
+
+  const firstMax = Number(await floatingRange.getAttribute('max'));
+  await floatingRange.fill(String(Math.max(0, firstMax - 0.35).toFixed(2)));
+  await floatingRange.dispatchEvent('change');
+  await expect
+    .poll(async () => Number(await floatingRange.inputValue()), { timeout: 6000 })
+    .toBeLessThan(8);
+  await expect(floatingBar).toContainText(`《${firstEp.themeSong?.title}》`);
+  await expect(floatingBar.getByRole('button', { name: '暂停播放' })).toBeVisible();
+
+  await floatingBar.getByRole('button', { name: '上一首原声曲' }).click();
+  await expect(floatingBar).toContainText(`《${lastEp.themeSong?.title}》`);
+  await expect(floatingLoopBtn).toHaveAttribute('data-loop-mode', 'one');
+
+  // 4. 切换至顺序播放 (off)：位于最后一首时「下一首」置灰，播到片尾自然停止不回绕
+  await floatingLoopBtn.click();
+  await expect(floatingLoopBtn).toHaveAttribute('data-loop-mode', 'off');
+  await expect(floatingLoopBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(floatingBar.getByRole('button', { name: '下一首原声曲' })).toBeDisabled();
+
+  const lastMaxOff = Number(await floatingRange.getAttribute('max'));
+  await floatingRange.fill(String(Math.max(0, lastMaxOff - 0.35).toFixed(2)));
+  await floatingRange.dispatchEvent('change');
+  await expect(floatingBar.getByRole('button', { name: '继续播放' })).toBeVisible({ timeout: 6000 });
+  await expect(floatingBar).toContainText(`《${lastEp.themeSong?.title}》`);
+
+  // 切回列表循环 (list)
+  await floatingLoopBtn.click();
+  await expect(floatingLoopBtn).toHaveAttribute('data-loop-mode', 'list');
+  await expect(floatingBar.getByRole('button', { name: '下一首原声曲' })).toBeEnabled();
+
+  // 5. 单篇页验证：正停留在最后一篇听歌时，曲终自动回绕并跳转至 01 歌词页；手动首尾切曲同步回绕
+  await page.goto(`/episode/${lastEp.slug}`);
+  const leftPage = page.getByTestId('spread-left-page');
+  await expect(leftPage).toBeVisible();
+  await leftPage.getByTestId('console-tab-music').click();
+  const consoleLoopBtn = leftPage.getByTestId('console-loop-btn');
+  await expect(consoleLoopBtn).toHaveAttribute('data-loop-mode', 'list');
+  await expect(leftPage.getByRole('button', { name: '下一首原声曲' })).toBeEnabled();
+  await leftPage.getByRole('button', { name: '播放原声曲' }).click();
+  await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('desktop-spread-console-loop-list.png') });
+
+  const consoleRange = leftPage.locator('input[aria-label="拖动原声曲进度"]');
+  await expect
+    .poll(async () => Number(await consoleRange.getAttribute('max')), { timeout: 5000 })
+    .toBeGreaterThan(20);
+  const spreadLastMax = Number(await consoleRange.getAttribute('max'));
+  await consoleRange.fill(String(Math.max(0, spreadLastMax - 0.35).toFixed(2)));
+  await consoleRange.dispatchEvent('change');
+
+  await expect(page).toHaveURL(new RegExp(`/episode/${firstEp.slug}$`), { timeout: 6000 });
+  await expect(page.getByRole('heading', { level: 1, name: firstEp.title })).toBeVisible();
+  await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+
+  // 在 01 单篇点上一首回绕至最后一篇
+  await leftPage.getByRole('button', { name: '上一首原声曲' }).click();
+  await expect(page).toHaveURL(new RegExp(`/episode/${lastEp.slug}$`));
+  await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+
+  // 6. 异篇伴听不抢跳：后台播最后一首时跳转去读第 02 篇，曲终回绕至 01 仅更新底部浮条，页面仍留在第 02 篇
+  await page.getByRole('link', { name: /全部小世界/ }).first().click();
+  await expect(page).toHaveURL(/\/worlds$/);
+  await page.getByTestId(`album-card-${secondEp.slug}`).locator('a').first().click();
+  await expect(page).toHaveURL(new RegExp(`/episode/${secondEp.slug}$`));
+  const spreadFloating = page.getByTestId('album-floating-bar');
+  await expect(spreadFloating).toBeVisible();
+  await expect(spreadFloating).toContainText(`《${lastEp.themeSong?.title}》`);
+
+  const bgRange = spreadFloating.locator('input[aria-label="拖动全辑播放进度"]');
+  const bgMax = Number(await bgRange.getAttribute('max'));
+  await bgRange.fill(String(Math.max(0, bgMax - 0.35).toFixed(2)));
+  await bgRange.dispatchEvent('change');
+
+  await expect(spreadFloating).toContainText(`《${firstEp.themeSong?.title}》`, { timeout: 6000 });
+  await expect(page).toHaveURL(new RegExp(`/episode/${secondEp.slug}$`));
+  await expect(page.getByRole('heading', { level: 1, name: secondEp.title })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   Repeat,
+  RepeatOnce,
   Rewind,
   SkipBack,
   SkipForward,
@@ -13,7 +14,7 @@ import {
 } from '@phosphor-icons/react';
 import { memo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { usePlayer, usePlayerTime } from '../context/PlayerContext';
+import { MUSIC_LOOP_META, usePlayer, usePlayerTime } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 import { formatPadNumber, formatTime, resolveEpisodeCoverUrl } from '../lib/media';
@@ -123,7 +124,7 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
     currentEpisode,
     trackMode,
     isPlaying,
-    isMusicLoop,
+    musicLoopMode,
     duration,
     playbackRate,
     albumQueue,
@@ -132,7 +133,7 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
     hasPrevAlbumTrack,
     hasNextAlbumTrack,
     togglePlay,
-    toggleMusicLoop,
+    cycleMusicLoopMode,
     playPrevAlbumTrack,
     playNextAlbumTrack,
     switchTrackMode,
@@ -153,6 +154,7 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
 
   const isDark = tone === 'dark';
   const isMusic = trackMode === 'music';
+  const loopMeta = MUSIC_LOOP_META[musicLoopMode];
   const trackTitle = isMusic
     ? `《${currentEpisode.themeSong?.title || currentEpisode.title}》`
     : currentEpisode.title;
@@ -344,21 +346,31 @@ export const AlbumFloatingBar = memo(function AlbumFloatingBar({
             {isMusic ? (
               <button
                 type="button"
-                onClick={toggleMusicLoop}
-                aria-pressed={isMusicLoop}
-                aria-label={isMusicLoop ? '关闭单曲循环' : '开启单曲循环'}
-                title={isMusicLoop ? '单曲循环已开启' : '单曲循环'}
-                className={`hidden h-8 w-8 items-center justify-center rounded-[3px] transition-colors sm:flex ${
-                  isMusicLoop
+                onClick={cycleMusicLoopMode}
+                data-testid="floating-loop-btn"
+                data-loop-mode={musicLoopMode}
+                aria-pressed={musicLoopMode !== 'off'}
+                aria-label={loopMeta.ariaLabel}
+                title={loopMeta.title}
+                className={`flex h-7 w-7 items-center justify-center rounded-full border transition-colors sm:h-8 sm:w-8 ${
+                  musicLoopMode === 'one'
                     ? isDark
-                      ? 'bg-[#F5F2EB] text-[#0E0F12]'
-                      : 'bg-[#141414] text-white'
-                    : isDark
-                      ? 'text-[#F5F2EB]/65 hover:bg-white/10 hover:text-[#F5F2EB]'
-                      : 'text-[#6E6E6A] hover:bg-[#F7F7F5] hover:text-[#141414]'
+                      ? 'border-[#F5F2EB] bg-[#F5F2EB] text-[#0E0F12]'
+                      : 'border-[#141414] bg-[#141414] text-white'
+                    : musicLoopMode === 'list'
+                      ? isDark
+                        ? 'border-[#D4AF6A]/45 bg-[#D4AF6A]/12 text-[#F3D89E] hover:border-[#D4AF6A]/75 hover:bg-[#D4AF6A]/20'
+                        : 'border-[#141414]/25 bg-[#141414]/[0.07] text-[#141414]'
+                      : isDark
+                        ? 'border-transparent text-[#F5F2EB]/45 hover:bg-white/10 hover:text-[#F5F2EB]'
+                        : 'border-transparent text-[#9B9B96] hover:bg-[#F7F7F5] hover:text-[#141414]'
                 }`}
               >
-                <Repeat size={14} weight={isMusicLoop ? 'bold' : 'regular'} />
+                {musicLoopMode === 'one' ? (
+                  <RepeatOnce size={14} weight="bold" />
+                ) : (
+                  <Repeat size={14} weight={musicLoopMode === 'list' ? 'bold' : 'regular'} />
+                )}
               </button>
             ) : (
               <button

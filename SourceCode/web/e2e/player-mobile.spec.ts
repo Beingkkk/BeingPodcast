@@ -60,9 +60,22 @@ for (const width of [320, 390]) {
     await page.getByTestId('play-full-ep-btn').click();
     const floatingBar = page.getByTestId('album-floating-bar');
     await expect(floatingBar).toBeVisible();
+    const mobileLoopBtn = floatingBar.getByTestId('floating-loop-btn');
+    await expect(mobileLoopBtn).toBeVisible();
+    await expect(mobileLoopBtn).toHaveAttribute('data-loop-mode', 'list');
+    await mobileLoopBtn.click();
+    await expect(mobileLoopBtn).toHaveAttribute('data-loop-mode', 'one');
+    await mobileLoopBtn.click();
+    await expect(mobileLoopBtn).toHaveAttribute('data-loop-mode', 'off');
+    await mobileLoopBtn.click();
+    await expect(mobileLoopBtn).toHaveAttribute('data-loop-mode', 'list');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
       true
     );
+    if (width === 320 || width === 390) {
+      await page.waitForTimeout(220);
+      await page.screenshot({ path: testInfo.outputPath(`mobile-${width}-floating-loop.png`) });
+    }
 
     // Navigate to second-page worlds gallery and verify zero overflow
     await page.getByTestId('open-all-worlds-link').click();

@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   Repeat,
+  RepeatOnce,
   Rewind,
   SkipBack,
   SkipForward,
@@ -13,7 +14,13 @@ import {
   Waveform,
 } from '@phosphor-icons/react';
 import { memo, useRef, useState } from 'react';
-import { PLAYBACK_RATES, usePlayer, usePlayerTime, type TrackMode } from '../context/PlayerContext';
+import {
+  MUSIC_LOOP_META,
+  PLAYBACK_RATES,
+  usePlayer,
+  usePlayerTime,
+  type TrackMode,
+} from '../context/PlayerContext';
 import { formatPadNumber, formatTime } from '../lib/media';
 import type { EpisodeItem } from '../types/podcast';
 
@@ -128,7 +135,7 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
     currentEpisode,
     trackMode,
     isPlaying,
-    isMusicLoop,
+    musicLoopMode,
     isLoadingAudio,
     audioError,
     hasPlaybackProgress,
@@ -143,7 +150,7 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
     playPrevAlbumTrack,
     playNextAlbumTrack,
     switchTrackMode,
-    toggleMusicLoop,
+    cycleMusicLoopMode,
     togglePlay,
     seek,
     seekDelta,
@@ -177,10 +184,18 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
   const effectiveVolume = isMuted ? 0 : volume;
   const volumePct = Math.min(100, Math.max(0, effectiveVolume * 100));
   const queueIndex = albumQueue.findIndex((item) => item.slug === episode.slug);
-  const canStepPrev = onStepMusicTrack ? queueIndex > 0 : hasPrevAlbumTrack && isMusicActive;
+  const canWrapQueue = musicLoopMode !== 'off' && albumQueue.length > 1;
+  const canStepPrev = onStepMusicTrack
+    ? canWrapQueue
+      ? queueIndex >= 0
+      : queueIndex > 0
+    : hasPrevAlbumTrack && isMusicActive;
   const canStepNext = onStepMusicTrack
-    ? queueIndex >= 0 && queueIndex < albumQueue.length - 1
+    ? canWrapQueue
+      ? queueIndex >= 0
+      : queueIndex >= 0 && queueIndex < albumQueue.length - 1
     : hasNextAlbumTrack && isMusicActive;
+  const loopMeta = MUSIC_LOOP_META[musicLoopMode];
 
   const playAriaLabel = isMusicTab
     ? isMusicPlaying
@@ -516,17 +531,25 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
             <button
               type="button"
               disabled={!hasPlayableSong}
-              onClick={toggleMusicLoop}
-              aria-pressed={isMusicLoop}
-              aria-label={isMusicLoop ? '关闭单曲循环' : '开启单曲循环'}
-              title={isMusicLoop ? '单曲循环已开启' : '单曲循环'}
+              onClick={cycleMusicLoopMode}
+              data-testid="console-loop-btn"
+              data-loop-mode={musicLoopMode}
+              aria-pressed={musicLoopMode !== 'off'}
+              aria-label={loopMeta.ariaLabel}
+              title={loopMeta.title}
               className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
-                isMusicLoop && hasPlayableSong
+                hasPlayableSong && musicLoopMode === 'one'
                   ? 'border-[#F5F2EB] bg-[#F5F2EB] text-[#0E0F12]'
-                  : 'border-white/14 bg-white/[0.04] text-[#F5F2EB]/68 hover:border-white/40 hover:text-[#F5F2EB]'
+                  : hasPlayableSong && musicLoopMode === 'list'
+                    ? 'border-[#D4AF6A]/48 bg-[#D4AF6A]/12 text-[#F3D89E] hover:border-[#D4AF6A]/80 hover:bg-[#D4AF6A]/20'
+                    : 'border-white/14 bg-white/[0.04] text-[#F5F2EB]/45 hover:border-white/40 hover:text-[#F5F2EB]'
               }`}
             >
-              <Repeat size={13} weight={isMusicLoop ? 'bold' : 'regular'} />
+              {musicLoopMode === 'one' ? (
+                <RepeatOnce size={13} weight="bold" />
+              ) : (
+                <Repeat size={13} weight={musicLoopMode === 'list' ? 'bold' : 'regular'} />
+              )}
             </button>
           )}
         </div>

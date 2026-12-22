@@ -167,6 +167,7 @@ export function SpreadReaderPage() {
   const {
     currentEpisode,
     trackMode,
+    musicLoopMode,
     isPlaying,
     isAlbumSession,
     isFloatingSession,
@@ -602,10 +603,13 @@ export function SpreadReaderPage() {
     (step: -1 | 1) => {
       if (!activeEpisode || playableSongs.length === 0) return;
       const curIdx = playableSongs.findIndex((item) => item.slug === activeEpisode.slug);
+      const shouldWrap = musicLoopMode !== 'off' && playableSongs.length > 1;
       const nextIdx =
         curIdx === -1
           ? 0
-          : Math.max(0, Math.min(playableSongs.length - 1, curIdx + step));
+          : shouldWrap
+            ? (curIdx + step + playableSongs.length) % playableSongs.length
+            : Math.max(0, Math.min(playableSongs.length - 1, curIdx + step));
       const target = playableSongs[nextIdx];
       if (!target || target.slug === activeEpisode.slug) return;
       syncedRouteSlugRef.current = target.slug;
@@ -614,7 +618,7 @@ export function SpreadReaderPage() {
       playAlbumTrack(target, { queue: playableSongs, resetPosition: true });
       navigate(`/episode/${target.slug}`);
     },
-    [activeEpisode, playableSongs, playAlbumTrack, navigate]
+    [activeEpisode, playableSongs, musicLoopMode, playAlbumTrack, navigate]
   );
 
   const handlePlaySongFromFooter = useCallback(() => {

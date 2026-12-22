@@ -20,6 +20,30 @@ import type { EpisodeItem } from '../types/podcast';
 export const PLAYBACK_RATES = [0.8, 1, 1.25, 1.5, 2] as const;
 export const ENABLE_COMPANION_MUSIC: boolean = true;
 export type TrackMode = 'narration' | 'music';
+export type MusicLoopMode = 'list' | 'one' | 'off';
+
+const MUSIC_LOOP_CYCLE: readonly MusicLoopMode[] = ['list', 'one', 'off'];
+
+export const MUSIC_LOOP_META: Record<
+  MusicLoopMode,
+  { label: string; title: string; ariaLabel: string }
+> = {
+  list: {
+    label: '列表循环',
+    title: '列表循环（播完自动回到 01，点击切换单曲循环）',
+    ariaLabel: '当前：列表循环，点击切换为单曲循环',
+  },
+  one: {
+    label: '单曲循环',
+    title: '单曲循环（点击切换顺序播放）',
+    ariaLabel: '当前：单曲循环，点击切换为顺序播放',
+  },
+  off: {
+    label: '顺序播放',
+    title: '顺序播放（播完最后一首停止，点击切换列表循环）',
+    ariaLabel: '当前：顺序播放，点击切换为列表循环',
+  },
+};
 
 interface SavedTrackPositions {
   narration: number;
@@ -42,6 +66,7 @@ interface PlayAlbumOptions {
 interface PlayerContextValue {
   currentEpisode: EpisodeItem | null;
   trackMode: TrackMode;
+  musicLoopMode: MusicLoopMode;
   isMusicLoop: boolean;
   isPlaying: boolean;
   isLoadingAudio: boolean;
@@ -68,6 +93,8 @@ interface PlayerContextValue {
   playPrevAlbumTrack: () => void;
   setAlbumQueue: (queue: EpisodeItem[]) => void;
   dismissAlbumSession: () => void;
+  setMusicLoopMode: (mode: MusicLoopMode) => void;
+  cycleMusicLoopMode: () => void;
   toggleMusicLoop: () => void;
   togglePlay: () => void;
   pause: () => void;
@@ -105,7 +132,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const [currentEpisode, setCurrentEpisode] = useState<EpisodeItem | null>(null);
   const [trackMode, setTrackModeState] = useState<TrackMode>('narration');
-  const [isMusicLoop, setIsMusicLoop] = useState(false);
+  const [musicLoopMode, setMusicLoopModeState] = useState<MusicLoopMode>('list');
+  const isMusicLoop = musicLoopMode === 'one';
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
@@ -122,7 +150,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const trackModeRef = useRef<TrackMode>('narration');
   const isPlayingRef = useRef(false);
   const playbackRateRef = useRef(1);
-  const isMusicLoopRef = useRef(false);
+  const musicLoopModeRef = useRef<MusicLoopMode>('list');
   const albumQueueRef = useRef<EpisodeItem[]>([]);
   const isAlbumSessionRef = useRef(false);
   const isFloatingSessionRef = useRef(false);
@@ -273,7 +301,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           audio.preload = 'auto';
           audio.src = resolved;
           audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
-          audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
+          audio.loop = mode === 'music' ? musicLoopModeRef.current === 'one' : false;
           ensureAudioAnalyser(resolved);
         } else {
           setIsLoadingAudio(false);
@@ -284,12 +312,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           }
           audio.preload = 'none';
           audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
-          audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
+          audio.loop = mode === 'music' ? musicLoopModeRef.current === 'one' : false;
         }
         syncMediaSession(episode, mode);
       } else {
         audio.playbackRate = mode === 'music' ? 1 : playbackRateRef.current;
-        audio.loop = mode === 'music' ? isMusicLoopRef.current : false;
+        audio.loop = mode === 'music' ? musicLoopModeRef.current === 'one' : false;
         if (typeof seekTo === 'number') {
           const limit =
             Number.isFinite(audio.duration) && audio.duration > 0
@@ -311,6 +339,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         ensureAudioAnalyser(resolveMediaUrl(rawUrl));
         audio.preload = 'auto';
         audio.play().catch(() => {
+          isPlayingRef.current = false;
           setIsPlaying(false);
         });
       }
@@ -333,7 +362,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const applyAudioModeSettings = () => {
       const isMusic = trackModeRef.current === 'music';
       audio.playbackRate = isMusic ? 1 : playbackRateRef.current;
-      audio.loop = isMusic ? isMusicLoopRef.current : false;
+      audio.loop = isMusic ? musicLoopModeRef.current === 'one' : false;
     };
 
     const flushPendingSeek = () => {
@@ -379,20 +408,30 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         saveTrackPos(finishedEp.slug, trackModeRef.current, 0);
       }
 
-      // 全辑 EP 连播态下，未开单曲循环时自动顺延播放下一首原声曲
+      // 全辑 EP 原声播放结束：单曲循环由原生 audio.loop 兜底；列表循环在末尾自动回绕至 01；顺序播放播完末尾停止
+      const loopMode = musicLoopModeRef.current;
       if (
         trackModeRef.current === 'music' &&
-        !isMusicLoopRef.current &&
+        loopMode !== 'one' &&
         isAlbumSessionRef.current &&
         finishedEp
       ) {
         const playable = filterPlayableSongs(albumQueueRef.current);
         const curIdx = playable.findIndex((item) => item.slug === finishedEp.slug);
-        if (curIdx >= 0 && curIdx < playable.length - 1) {
-          const nextEp = playable[curIdx + 1];
-          saveTrackPos(nextEp.slug, 'music', 0);
-          loadTrackSourceRef.current(nextEp, 'music', true, 0);
-          return;
+        if (curIdx >= 0 && playable.length > 0) {
+          const hasSequentialNext = curIdx < playable.length - 1;
+          const nextEp = hasSequentialNext
+            ? playable[curIdx + 1]
+            : loopMode === 'list'
+              ? playable[0]
+              : null;
+          if (nextEp) {
+            saveTrackPos(nextEp.slug, 'music', 0);
+            isPlayingRef.current = true;
+            setIsPlaying(true);
+            loadTrackSourceRef.current(nextEp, 'music', true, 0);
+            return;
+          }
         }
       }
 
@@ -542,8 +581,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         audio.pause();
         audio.loop = false;
       }
-      isMusicLoopRef.current = false;
-      setIsMusicLoop(false);
       isAlbumSessionRef.current = false;
       setIsAlbumSession(false);
       isFloatingSessionRef.current = false;
@@ -571,7 +608,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (!rawUrl) return;
     audio.preload = 'metadata';
     audio.playbackRate = trackModeRef.current === 'music' ? 1 : playbackRateRef.current;
-    audio.loop = trackModeRef.current === 'music' ? isMusicLoopRef.current : false;
+    audio.loop = trackModeRef.current === 'music' ? musicLoopModeRef.current === 'one' : false;
     audio.src = resolveMediaUrl(rawUrl);
   }, []);
 
@@ -729,10 +766,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (playable.length === 0) return;
       const current = currentEpisodeRef.current;
       const curIdx = current ? playable.findIndex((item) => item.slug === current.slug) : -1;
+      const shouldWrap = musicLoopModeRef.current !== 'off' && playable.length > 1;
       const nextIdx =
         curIdx === -1
           ? 0
-          : Math.max(0, Math.min(playable.length - 1, curIdx + step));
+          : shouldWrap
+            ? (curIdx + step + playable.length) % playable.length
+            : Math.max(0, Math.min(playable.length - 1, curIdx + step));
       const target = playable[nextIdx];
       if (!target || (current?.slug === target.slug && trackModeRef.current === 'music')) return;
       if (current && audioRef.current?.getAttribute('src')) {
@@ -760,14 +800,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setIsPlaying(false);
   }, []);
 
-  const toggleMusicLoop = useCallback(() => {
-    const next = !isMusicLoopRef.current;
-    isMusicLoopRef.current = next;
-    setIsMusicLoop(next);
+  const setMusicLoopMode = useCallback((mode: MusicLoopMode) => {
+    musicLoopModeRef.current = mode;
+    setMusicLoopModeState(mode);
     if (audioRef.current && trackModeRef.current === 'music') {
-      audioRef.current.loop = next;
+      audioRef.current.loop = mode === 'one';
     }
   }, []);
+
+  const cycleMusicLoopMode = useCallback(() => {
+    const curIdx = MUSIC_LOOP_CYCLE.indexOf(musicLoopModeRef.current);
+    const next = MUSIC_LOOP_CYCLE[(curIdx + 1) % MUSIC_LOOP_CYCLE.length];
+    setMusicLoopMode(next);
+  }, [setMusicLoopMode]);
+
+  const toggleMusicLoop = cycleMusicLoopMode;
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
@@ -880,8 +927,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return albumQueue.findIndex((item) => item.slug === currentEpisode.slug);
   }, [albumQueue, currentEpisode]);
 
-  const hasPrevAlbumTrack = albumTrackIndex > 0;
-  const hasNextAlbumTrack = albumTrackIndex >= 0 && albumTrackIndex < albumQueue.length - 1;
+  const canWrapAlbumQueue = musicLoopMode !== 'off' && albumQueue.length > 1;
+  const hasPrevAlbumTrack = canWrapAlbumQueue ? albumTrackIndex >= 0 : albumTrackIndex > 0;
+  const hasNextAlbumTrack = canWrapAlbumQueue
+    ? albumTrackIndex >= 0
+    : albumTrackIndex >= 0 && albumTrackIndex < albumQueue.length - 1;
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -909,6 +959,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     () => ({
       currentEpisode,
       trackMode,
+      musicLoopMode,
       isMusicLoop,
       isPlaying,
       isLoadingAudio,
@@ -935,6 +986,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playPrevAlbumTrack,
       setAlbumQueue,
       dismissAlbumSession,
+      setMusicLoopMode,
+      cycleMusicLoopMode,
       toggleMusicLoop,
       togglePlay,
       pause,
@@ -949,6 +1002,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [
       currentEpisode,
       trackMode,
+      musicLoopMode,
       isMusicLoop,
       isPlaying,
       isLoadingAudio,
@@ -975,6 +1029,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playPrevAlbumTrack,
       setAlbumQueue,
       dismissAlbumSession,
+      setMusicLoopMode,
+      cycleMusicLoopMode,
       toggleMusicLoop,
       togglePlay,
       pause,
