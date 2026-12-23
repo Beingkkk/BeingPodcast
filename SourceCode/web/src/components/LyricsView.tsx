@@ -3,6 +3,7 @@ import type React from 'react';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { usePlayerTimeSelector } from '../context/PlayerContext';
 import type { RgbTuple } from '../lib/coverPalette';
+import { resolveLyricTimingState } from '../lib/media';
 import type { ThemeSongInfo } from '../types/podcast';
 import { BrushStrokeBar } from './BrushStrokeAccent';
 
@@ -105,12 +106,12 @@ export const LyricsView = memo(function LyricsView({
   );
   const hasTimeline =
     hasAudio && Boolean(lyricTimings?.length) && lyricTimings?.length === totalLines;
-  const firstStart = hasTimeline ? lyricTimings?.[0]?.[0] : undefined;
-
   const lyricStateKey = usePlayerTimeSelector((t) => {
     if (!hasTimeline || !isMusicActive || !lyricTimings) return '-1:0';
-    const idx = lyricTimings.findIndex(([start, end]) => t >= start && t < end);
-    const before = typeof firstStart === 'number' && t < firstStart ? 1 : 0;
+    const state = resolveLyricTimingState(lyricTimings, t);
+    if (!state) return '-1:0';
+    const idx = state.lineIndex;
+    const before = state.phase === 'intro' ? 1 : 0;
     return `${idx}:${before}`;
   });
   const [activeLineStr, beforeStr] = lyricStateKey.split(':');

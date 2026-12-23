@@ -222,11 +222,28 @@
   );
 }
 
+@keyframes lyricBreathDot {
+  0%, 100% {
+    opacity: 0.24;
+    transform: scale(0.84);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.1);
+  }
+}
+
+.lyric-breath-dot {
+  animation: lyricBreathDot 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vinyl-spinning,
   .watercolor-aura-breathing,
   .impasto-aura-breathing,
-  .quote-flash-gold {
+  .quote-flash-gold,
+  .lyric-breath-dot {
     animation: none !important;
   }
 

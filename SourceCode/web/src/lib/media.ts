@@ -141,15 +141,95 @@ export function getSignatureLyricLine(episode: EpisodeItem): string {
   return all[0] || episode.summary || '';
 }
 
+export const LYRIC_INTERLUDE_GAP_SEC = 5;
+export const LYRIC_HOLD_TAIL_SEC = 1.6;
+
+export type LyricTimingPhase = 'intro' | 'singing' | 'hold' | 'interlude' | 'outro';
+
+export interface LyricTimingState {
+  phase: LyricTimingPhase;
+  lineIndex: number;
+}
+
+export interface ActiveLyricState extends LyricTimingState {
+  text: string | null;
+}
+
 /**
- * Resolve the currently sung lyric line at a given playback timestamp.
+ * Resolve the playback phase across lyric timestamps:
+ * - Short pauses between lines (< LYRIC_INTERLUDE_GAP_SEC) hold the previous line continuously.
+ * - Long instrumental interludes (>= LYRIC_INTERLUDE_GAP_SEC) and outro hold briefly (LYRIC_HOLD_TAIL_SEC)
+ *   before transitioning to a quiet breathing indicator.
+ * - Instrumental intro before the first line yields the intro breathing state without falling back to chorus/title.
  */
-export function getActiveLyricLine(episode: EpisodeItem, currentTime: number): string | null {
+export function resolveLyricTimingState(
+  timings: readonly [number, number][] | undefined,
+  currentTime: number
+): LyricTimingState | null {
+  if (!timings?.length) return null;
+  if (!Number.isFinite(currentTime) || currentTime < timings[0][0]) {
+    return { phase: 'intro', lineIndex: -1 };
+  }
+
+  let lo = 0;
+  let hi = timings.length - 1;
+  let prevIdx = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (timings[mid][0] <= currentTime) {
+      prevIdx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  const [, prevEnd] = timings[prevIdx];
+  if (currentTime < prevEnd) {
+    return { phase: 'singing', lineIndex: prevIdx };
+  }
+
+  const elapsedSinceEnd = currentTime - prevEnd;
+  if (prevIdx === timings.length - 1) {
+    if (elapsedSinceEnd <= LYRIC_HOLD_TAIL_SEC) {
+      return { phase: 'hold', lineIndex: prevIdx };
+    }
+    return { phase: 'outro', lineIndex: -1 };
+  }
+
+  const nextStart = timings[prevIdx + 1][0];
+  const gap = nextStart - prevEnd;
+  if (gap < LYRIC_INTERLUDE_GAP_SEC || elapsedSinceEnd <= LYRIC_HOLD_TAIL_SEC) {
+    return { phase: 'hold', lineIndex: prevIdx };
+  }
+
+  return { phase: 'interlude', lineIndex: -1 };
+}
+
+/**
+ * Resolve the semantic lyric phase and active text at a given playback timestamp.
+ * Returns null only when the episode lacks a valid synced lyric timeline.
+ */
+export function resolveActiveLyricState(
+  episode: EpisodeItem,
+  currentTime: number
+): ActiveLyricState | null {
   const timings = episode.themeSong?.lyricTimings;
   const lines = extractLyricLines(episode.themeSong?.lyrics);
   if (!timings?.length || timings.length !== lines.length) return null;
-  const idx = timings.findIndex(([start, end]) => currentTime >= start && currentTime < end);
-  return idx >= 0 ? lines[idx] : null;
+  const state = resolveLyricTimingState(timings, currentTime);
+  if (!state) return null;
+  return {
+    ...state,
+    text: state.lineIndex >= 0 ? lines[state.lineIndex] : null,
+  };
+}
+
+/**
+ * Resolve the currently displayed lyric line (including short inter-line holds) at a given playback timestamp.
+ */
+export function getActiveLyricLine(episode: EpisodeItem, currentTime: number): string | null {
+  return resolveActiveLyricState(episode, currentTime)?.text ?? null;
 }
 
 /**

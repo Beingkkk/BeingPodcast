@@ -19,6 +19,7 @@ import { BrushStrokeRule } from '../components/BrushStrokeAccent';
 import type { CanvasStreakNoteEvent } from '../components/CinemaPointerPlayground';
 import type { CoinOriginRect } from '../components/CoinOracleOverlay';
 import { CraftVinylDisc } from '../components/CraftVinylDisc';
+import { LyricBreathIndicator } from '../components/LyricBreathIndicator';
 import { MagneticSurface } from '../components/MagneticSurface';
 import { RhythmLightStage, type RhythmLightMode } from '../components/RhythmLightStage';
 import { usePlayer, usePlayerTimeSelector } from '../context/PlayerContext';
@@ -59,8 +60,8 @@ import {
   formatEpisodeDate,
   formatEpisodeDateTimeTooltip,
   formatPadNumber,
-  getActiveLyricLine,
   getSignatureLyricLine,
+  resolveActiveLyricState,
   resolveEpisodeCoverUrl,
   resolveMediaUrl,
   sortEpisodesChronological,
@@ -138,13 +139,14 @@ const CinemaLiveCaption = memo(function CinemaLiveCaption({
   isMusicActive,
   isMusicPlaying,
 }: CinemaLiveCaptionProps) {
+  const reduced = useReducedMotion();
   const captionMode: 'narration' | 'music' | 'idle' = isNarrationActive
     ? 'narration'
     : isMusicActive
       ? 'music'
       : 'idle';
 
-  const captionLine = usePlayerTimeSelector((t) => {
+  const captionKey = usePlayerTimeSelector((t) => {
     if (isNarrationActive) {
       if (transcript) {
         const pos = findActivePosition(transcript, t);
@@ -152,18 +154,31 @@ const CinemaLiveCaption = memo(function CinemaLiveCaption({
           const hit = flattenSentences(transcript).find(
             (item) => item.sentence.id === pos.sentenceId
           );
-          if (hit?.sentence.text) return hit.sentence.text;
+          if (hit?.sentence.text) return `singing\u0000${hit.sentence.text}`;
         }
       }
-      return episode.summary || getSignatureLyricLine(episode);
+      return `static\u0000${episode.summary || getSignatureLyricLine(episode)}`;
     }
     if (isMusicActive) {
-      return getActiveLyricLine(episode, t) || getSignatureLyricLine(episode);
+      const lyricState = resolveActiveLyricState(episode, t);
+      if (lyricState) {
+        return lyricState.text
+          ? `${lyricState.phase}\u0000${lyricState.text}`
+          : `${lyricState.phase}\u0000`;
+      }
+      return `static\u0000${getSignatureLyricLine(episode)}`;
     }
-    return getSignatureLyricLine(episode);
+    return `static\u0000${getSignatureLyricLine(episode)}`;
   });
 
-  if (!captionLine) return null;
+  const sepIdx = captionKey.indexOf('\u0000');
+  const phase = sepIdx >= 0 ? captionKey.slice(0, sepIdx) : 'static';
+  const captionLine = sepIdx >= 0 ? captionKey.slice(sepIdx + 1) : captionKey;
+  const isBreath = phase === 'intro' || phase === 'interlude' || phase === 'outro';
+
+  if (!isBreath && !captionLine) return null;
+
+  const motionKey = isBreath ? '__lyric_breath__' : captionLine;
 
   return (
     <div className="mt-4 flex min-h-[28px] items-start gap-3">
@@ -192,13 +207,42 @@ const CinemaLiveCaption = memo(function CinemaLiveCaption({
             <span>{isNarrationPlaying ? 'BEING 朗读中' : '朗读已暂停'}</span>
           </span>
         )}
-        <p
-          data-testid="cinema-caption-line"
-          data-caption-mode={captionMode}
-          className="line-clamp-2 font-editorial font-light text-[14.5px] leading-[1.82] tracking-[0.03em] text-[#E6DFD2]/76 sm:text-[15.5px]"
-        >
-          {captionLine}
-        </p>
+        <AnimatePresence mode="wait" initial={false}>
+          {isBreath ? (
+            <motion.div
+              key={motionKey}
+              data-testid="cinema-caption-line"
+              data-caption-mode={captionMode}
+              data-lyric-phase={phase}
+              initial={reduced ? { opacity: 1 } : { opacity: 0, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 1 } : { opacity: 0, y: -3 }}
+              transition={{ duration: reduced ? 0.01 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="flex min-h-[26px] items-center sm:min-h-[28px]"
+            >
+              <LyricBreathIndicator
+                playing={isMusicPlaying}
+                accentRgb={palettePrimary}
+                align="left"
+                size="sm"
+              />
+            </motion.div>
+          ) : (
+            <motion.p
+              key={motionKey}
+              data-testid="cinema-caption-line"
+              data-caption-mode={captionMode}
+              data-lyric-phase={phase}
+              initial={reduced ? { opacity: 1 } : { opacity: 0, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 1 } : { opacity: 0, y: -3 }}
+              transition={{ duration: reduced ? 0.01 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="line-clamp-2 font-editorial font-light text-[14.5px] leading-[1.82] tracking-[0.03em] text-[#E6DFD2]/76 sm:text-[15.5px]"
+            >
+              {captionLine}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

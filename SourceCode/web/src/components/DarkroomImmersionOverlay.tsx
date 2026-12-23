@@ -16,8 +16,8 @@ import {
   formatEpisodeDate,
   formatPadNumber,
   formatTime,
-  getActiveLyricLine,
   getSignatureLyricLine,
+  resolveActiveLyricState,
   resolveEpisodeCoverUrl,
   resolveMediaUrl,
 } from '../lib/media';
@@ -26,6 +26,7 @@ import type { EpisodeItem, TranscriptData } from '../types/podcast';
 import { ArtworkCornerSignature } from './ArtistSignature';
 import { BrushStrokeRule } from './BrushStrokeAccent';
 import { CraftVinylDisc } from './CraftVinylDisc';
+import { LyricBreathIndicator } from './LyricBreathIndicator';
 import { RakingLightCanvas } from './RakingLightCanvas';
 import { RhythmLightStage, type RhythmLightMode } from './RhythmLightStage';
 
@@ -47,46 +48,83 @@ function rgbStr(c: [number, number, number], a: number): string {
 interface ImmersionCaptionProps {
   episode: EpisodeItem;
   transcript?: TranscriptData | null;
+  palettePrimary?: [number, number, number];
   isMusicActive: boolean;
+  isMusicPlaying: boolean;
   isNarrationActive: boolean;
 }
 
 const ImmersionCaption = memo(function ImmersionCaption({
   episode,
   transcript,
+  palettePrimary,
   isMusicActive,
+  isMusicPlaying,
   isNarrationActive,
 }: ImmersionCaptionProps) {
-  const line = usePlayerTimeSelector((t) => {
+  const reduced = useReducedMotion();
+  const captionKey = usePlayerTimeSelector((t) => {
     if (isNarrationActive && transcript) {
       const pos = findActivePosition(transcript, t);
       if (pos.sentenceId) {
         const hit = flattenSentences(transcript).find(
           (item) => item.sentence.id === pos.sentenceId
         );
-        if (hit?.sentence.text) return hit.sentence.text;
+        if (hit?.sentence.text) return `singing\u0000${hit.sentence.text}`;
       }
     }
     if (isMusicActive) {
-      const lyric = getActiveLyricLine(episode, t);
-      if (lyric) return lyric;
+      const lyricState = resolveActiveLyricState(episode, t);
+      if (lyricState) {
+        return lyricState.text
+          ? `${lyricState.phase}\u0000${lyricState.text}`
+          : `${lyricState.phase}\u0000`;
+      }
     }
-    return getSignatureLyricLine(episode) || episode.summary || episode.title;
+    const fallback = getSignatureLyricLine(episode) || episode.summary || episode.title;
+    return `static\u0000${fallback}`;
   });
+
+  const sepIdx = captionKey.indexOf('\u0000');
+  const phase = sepIdx >= 0 ? captionKey.slice(0, sepIdx) : 'static';
+  const line = sepIdx >= 0 ? captionKey.slice(sepIdx + 1) : captionKey;
+  const isBreath = phase === 'intro' || phase === 'interlude' || phase === 'outro';
+  const motionKey = isBreath ? '__lyric_breath__' : line;
 
   return (
     <AnimatePresence mode="wait" initial={false}>
-      <motion.p
-        key={line}
-        data-testid="immersion-live-caption"
-        initial={{ opacity: 0, y: 5 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -4 }}
-        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-        className="line-clamp-2 max-w-[54ch] px-2 text-center font-editorial text-[16px] leading-[1.9] tracking-[0.03em] text-[#F5F2EB]/88 sm:text-[18px]"
-      >
-        {line}
-      </motion.p>
+      {isBreath ? (
+        <motion.div
+          key={motionKey}
+          data-testid="immersion-live-caption"
+          data-lyric-phase={phase}
+          initial={reduced ? { opacity: 1 } : { opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduced ? { opacity: 1 } : { opacity: 0, y: -3 }}
+          transition={{ duration: reduced ? 0.01 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="flex min-h-[1.9em] items-center justify-center px-2 text-[16px] leading-[1.9] sm:text-[18px]"
+        >
+          <LyricBreathIndicator
+            playing={isMusicPlaying}
+            accentRgb={palettePrimary}
+            align="center"
+            size="md"
+          />
+        </motion.div>
+      ) : (
+        <motion.p
+          key={motionKey}
+          data-testid="immersion-live-caption"
+          data-lyric-phase={phase}
+          initial={reduced ? { opacity: 1 } : { opacity: 0, y: 5 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduced ? { opacity: 1 } : { opacity: 0, y: -4 }}
+          transition={{ duration: reduced ? 0.01 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="line-clamp-2 min-h-[1.9em] max-w-[54ch] px-2 text-center font-editorial text-[16px] leading-[1.9] tracking-[0.03em] text-[#F5F2EB]/88 sm:text-[18px]"
+        >
+          {line}
+        </motion.p>
+      )}
     </AnimatePresence>
   );
 });
@@ -440,7 +478,9 @@ export const DarkroomImmersionOverlay = memo(function DarkroomImmersionOverlay({
               <ImmersionCaption
                 episode={episode}
                 transcript={transcript}
+                palettePrimary={palette.primary}
                 isMusicActive={isMusicActive}
+                isMusicPlaying={isMusicPlaying}
                 isNarrationActive={isNarrationActive}
               />
             </div>

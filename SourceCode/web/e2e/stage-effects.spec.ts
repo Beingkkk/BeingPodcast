@@ -2061,3 +2061,217 @@ test('supports three-mode music loop with automatic wrap from latest episode to 
 
   expect(errors).toEqual([]);
 });
+
+test('holds previous lyric on short pauses and renders quiet breathing indicator during intro/long interludes on home, immersion, and lyrics stage', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+
+  const parsePureLines = (raw?: string) =>
+    (raw || '')
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => Boolean(l) && !/^\[[^\]]+\]$/.test(l));
+
+  // 找到一首同时包含明显前奏、短句间停顿（0.6~4.5s）与长纯器乐间奏（>= 6s）的曲目
+  let targetEp: CatalogEpisode | undefined;
+  let targetLines: string[] = [];
+  let shortGapIdx = -1;
+  let longGapIdx = -1;
+
+  for (const ep of catalog.episodes) {
+    const timings = ep.themeSong?.lyricTimings;
+    const lines = parsePureLines(ep.themeSong?.lyrics);
+    if (!ep.themeSong?.audioUrl || !timings?.length || timings.length !== lines.length) continue;
+    if (timings[0][0] < 5) continue;
+    const sIdx = timings.findIndex(
+      (range, i) =>
+        i + 1 < timings.length &&
+        timings[i + 1][0] - range[1] >= 0.6 &&
+        timings[i + 1][0] - range[1] < 4.5
+    );
+    const lIdx = timings.findIndex(
+      (range, i) => i + 1 < timings.length && timings[i + 1][0] - range[1] >= 6
+    );
+    if (sIdx >= 0 && lIdx >= 0) {
+      targetEp = ep;
+      targetLines = lines;
+      shortGapIdx = sIdx;
+      longGapIdx = lIdx;
+      break;
+    }
+  }
+
+  expect(targetEp).toBeTruthy();
+  const timings = targetEp!.themeSong!.lyricTimings!;
+  const songTitle = targetEp!.themeSong!.title;
+
+  const shortGapMidSec = (timings[shortGapIdx][1] + timings[shortGapIdx + 1][0]) / 2;
+  const nextAfterShortMidSec = (timings[shortGapIdx + 1][0] + timings[shortGapIdx + 1][1]) / 2;
+  const longGapTailHoldSec = timings[longGapIdx][1] + 0.5;
+  const longGapMidSec = Math.min(
+    timings[longGapIdx + 1][0] - 0.8,
+    timings[longGapIdx][1] + 3.2
+  );
+  const nextAfterLongMidSec = (timings[longGapIdx + 1][0] + timings[longGapIdx + 1][1]) / 2;
+
+  // 1. 首页聚焦目标篇章并验证 idle -> intro 呼吸符 -> 短空隙保持上一句 -> 下一句开唱 -> 长间奏呼吸符
+  await page
+    .getByTestId('aperture-dial-rail')
+    .getByRole('tab', { name: new RegExp(targetEp!.title) })
+    .click();
+  const homeCaption = page.getByTestId('cinema-caption-line');
+  await expect(homeCaption).toHaveAttribute('data-caption-mode', 'idle');
+  await expect(homeCaption).toHaveAttribute('data-lyric-phase', 'static');
+
+  await page.getByTestId('stage-play-focused-btn').click();
+  const floatingBar = page.getByTestId('album-floating-bar');
+  await expect(floatingBar).toBeVisible();
+  const floatingRange = floatingBar.locator('input[aria-label="拖动全辑播放进度"]');
+  await expect
+    .poll(async () => Number(await floatingRange.getAttribute('max')), { timeout: 5000 })
+    .toBeGreaterThan(20);
+
+  // 前奏：显示静谧呼吸符，不再回退显示标志句或歌名
+  await floatingRange.fill('1.0');
+  await floatingRange.dispatchEvent('change');
+  await expect(homeCaption).toHaveAttribute('data-caption-mode', 'music');
+  await expect(homeCaption).toHaveAttribute('data-lyric-phase', 'intro');
+  await expect(homeCaption.getByTestId('lyric-breath-indicator')).toBeVisible();
+  await expect(homeCaption.getByTestId('lyric-breath-indicator')).toHaveAttribute(
+    'data-breath-playing',
+    'true'
+  );
+  await expect(homeCaption).not.toContainText(songTitle);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: testInfo.outputPath('desktop-home-music-intro-breath.png') });
+
+  // 短句间空隙：保持上一句歌词不闪跳
+  await floatingRange.fill(shortGapMidSec.toFixed(2));
+  await floatingRange.dispatchEvent('change');
+  await expect(homeCaption).toHaveAttribute('data-lyric-phase', 'hold');
+  await expect(homeCaption).toHaveText(targetLines[shortGapIdx]);
+
+  // 下一句开唱：自然切为下一句歌词
+  await floatingRange.fill(nextAfterShortMidSec.toFixed(2));
+  await floatingRange.dispatchEvent('change');
+  await expect(homeCaption).toHaveAttribute('data-lyric-phase', 'singing');
+  await expect(homeCaption).toHaveText(targetLines[shortGapIdx + 1]);
+
+  // 长纯器乐间奏：先短暂保留上一句余韵，再转入静谧呼吸符
+  await floatingRange.fill(longGapTailHoldSec.toFixed(2));
+  await floatingRange.dispatchEvent('change');
+  await expect(homeCaption).toHaveAttribute('data-lyric-phase', 'hold');
+  await expect(homeCaption).toHaveText(targetLines[longGapIdx]);
+
+  await floatingRange.fill(longGapMidSec.toFixed(2));
+  await floatingRange.dispatchEvent('change');
+  await expect(homeCaption).toHaveAttribute('data-lyric-phase', 'interlude');
+  await expect(homeCaption.getByTestId('lyric-breath-indicator')).toBeVisible();
+  await expect(homeCaption).not.toContainText(songTitle);
+
+  // 暂停时呼吸符静默定格
+  await floatingBar.getByRole('button', { name: '暂停播放' }).click();
+  await expect(homeCaption.getByTestId('lyric-breath-indicator')).toHaveAttribute(
+    'data-breath-playing',
+    'false'
+  );
+  await floatingBar.getByRole('button', { name: '继续播放' }).click();
+  await expect(homeCaption.getByTestId('lyric-breath-indicator')).toHaveAttribute(
+    'data-breath-playing',
+    'true'
+  );
+
+  // 2. 移动端 390px 首页呼吸符零溢出自检
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  const mobileHomeNoOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth
+  );
+  expect(mobileHomeNoOverflow).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('mobile-390-home-music-breath.png') });
+
+  // 3. 单篇页「熄灯听画」与双栏完整歌词视图验证
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/episode/${targetEp!.slug}`);
+  const leftPage = page.getByTestId('spread-left-page');
+  const rightPage = page.getByTestId('spread-right-page');
+  await expect(leftPage).toBeVisible();
+  await expect(rightPage).toBeVisible();
+
+  await leftPage.getByTestId('console-tab-music').click();
+  const playSongBtn = leftPage.getByRole('button', { name: '播放原声曲' });
+  if (await playSongBtn.isVisible()) {
+    await playSongBtn.click();
+  }
+  await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
+
+  // 双栏歌词在短句间空隙仍稳稳保持上一句高亮，不闪烁熄灭
+  const spreadRange = leftPage.locator('input[aria-label="拖动原声曲进度"]');
+  await spreadRange.fill(shortGapMidSec.toFixed(2));
+  await spreadRange.dispatchEvent('change');
+  await expect(rightPage.locator('[aria-label="歌词正文"] [aria-current="true"]')).toHaveText(
+    targetLines[shortGapIdx]
+  );
+
+  // 双栏歌词在长间奏中段自然退去高亮
+  await spreadRange.fill(longGapMidSec.toFixed(2));
+  await spreadRange.dispatchEvent('change');
+  await expect(rightPage.locator('[aria-label="歌词正文"] [aria-current="true"]')).toHaveCount(0);
+
+  // 进入「熄灯听画」全链路验证前奏 / 短空隙 / 长间奏 / 开唱
+  await page.getByTestId('enter-immersion-btn').click();
+  const overlay = page.getByTestId('darkroom-immersion-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveAttribute('data-immersion-mode', 'music');
+  const immersionCaption = overlay.getByTestId('immersion-live-caption');
+  const immersionRange = overlay.locator('input[aria-label="拖动沉浸播放进度"]');
+
+  await immersionRange.fill('1.0');
+  await immersionRange.dispatchEvent('change');
+  await expect(immersionCaption).toHaveAttribute('data-lyric-phase', 'intro');
+  await expect(immersionCaption.getByTestId('lyric-breath-indicator')).toBeVisible();
+  await expect(immersionCaption).not.toContainText(songTitle);
+  await page.waitForTimeout(380);
+  await page.screenshot({ path: testInfo.outputPath('desktop-immersion-music-intro-breath.png') });
+
+  await immersionRange.fill(shortGapMidSec.toFixed(2));
+  await immersionRange.dispatchEvent('change');
+  await expect(immersionCaption).toHaveAttribute('data-lyric-phase', 'hold');
+  await expect(immersionCaption).toHaveText(targetLines[shortGapIdx]);
+
+  await immersionRange.fill(longGapMidSec.toFixed(2));
+  await immersionRange.dispatchEvent('change');
+  await expect(immersionCaption).toHaveAttribute('data-lyric-phase', 'interlude');
+  await expect(immersionCaption.getByTestId('lyric-breath-indicator')).toBeVisible();
+  await page.waitForTimeout(380);
+  await page.screenshot({
+    path: testInfo.outputPath('desktop-immersion-music-interlude-breath.png'),
+  });
+
+  await immersionRange.fill(nextAfterLongMidSec.toFixed(2));
+  await immersionRange.dispatchEvent('change');
+  await expect(immersionCaption).toHaveAttribute('data-lyric-phase', 'singing');
+  await expect(immersionCaption).toHaveText(targetLines[longGapIdx + 1]);
+  await page.waitForTimeout(380);
+  await page.screenshot({ path: testInfo.outputPath('desktop-immersion-music-singing.png') });
+
+  await overlay.getByTestId('immersion-close-btn').click();
+  await expect(overlay).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
