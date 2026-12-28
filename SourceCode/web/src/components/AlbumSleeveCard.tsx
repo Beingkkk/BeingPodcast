@@ -8,6 +8,7 @@ import {
   formatEpisodeDateTimeTooltip,
   formatEpisodeNumber,
   formatPadNumber,
+  formatTime,
   resolveEpisodeCoverUrl,
 } from '../lib/media';
 import { useIsMobileViewport } from '../lib/perfProfile';
@@ -19,6 +20,8 @@ interface AlbumSleeveCardProps {
   episode: EpisodeItem;
   isPlayingMusic: boolean;
   isActiveMusicTrack: boolean;
+  narrationProgressTime?: number;
+  narrationProgressRatio?: number;
   priority?: boolean;
   tone?: 'light' | 'dark';
   onPlaySong: (episode: EpisodeItem) => void;
@@ -31,6 +34,8 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
   episode,
   isPlayingMusic,
   isActiveMusicTrack,
+  narrationProgressTime = 0,
+  narrationProgressRatio = 0,
   priority = false,
   tone = 'dark',
   onPlaySong,
@@ -200,6 +205,24 @@ export const AlbumSleeveCard = memo(function AlbumSleeveCard({
               </button>
             )}
           </div>
+
+          {narrationProgressRatio > 0 && (
+            <div
+              data-testid={`card-resume-progress-${episode.slug}`}
+              className="mt-2.5 flex items-center gap-2.5"
+              title={`上次朗读听至 ${formatTime(narrationProgressTime)}`}
+            >
+              <div className="h-[2px] flex-1 overflow-hidden rounded-full bg-white/[0.09]">
+                <div
+                  className="h-full w-full origin-left rounded-full bg-[#D4AF6A]/85 will-change-transform"
+                  style={{ transform: `scaleX(${Math.min(1, Math.max(0.03, narrationProgressRatio))})` }}
+                />
+              </div>
+              <span className="shrink-0 font-num-tabular text-[10px] tracking-[0.08em] text-[#D4AF6A]/78">
+                已听 {formatTime(narrationProgressTime)}
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </article>

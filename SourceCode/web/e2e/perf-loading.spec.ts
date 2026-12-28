@@ -6,6 +6,7 @@ interface CatalogEpisode {
   title: string;
   coverUrl: string;
   coverSmUrl?: string;
+  ogImageUrl?: string;
   transcriptUrl: string;
   coverPalette?: {
     primary: [number, number, number];
@@ -143,6 +144,7 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
     if (ep.coverUrl && !/\.svg(\?|$)/i.test(ep.coverUrl)) {
       expect(ep.coverUrl).toMatch(/\.webp(\?|$)/i);
       expect(ep.coverSmUrl).toMatch(/cover-sm\.webp\?v=[0-9a-f]{8}$/i);
+      expect(ep.ogImageUrl).toMatch(/\/og\.jpg\?v=[0-9a-f]{8}$/i);
       expect(ep.coverPalette?.primary).toHaveLength(3);
       expect(ep.coverPalette?.secondary).toHaveLength(3);
     }
@@ -176,4 +178,117 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
     expect(requests.some((u) => /\/lyrics\.json\?v=[0-9a-f]{8}$/i.test(u))).toBe(true);
     await expect(page.getByRole('region', { name: '歌词正文' })).toBeVisible();
   }
+});
+
+test('serves per-episode flat static OG HTML with episode metadata, cover preload, and share link copy', async ({
+  page,
+}) => {
+  const catalogRes = await page.request.get('/data/catalog.json');
+  expect(catalogRes.ok()).toBe(true);
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = sortBookOrder(catalog.episodes);
+  const firstEp = ordered[0];
+  expect(firstEp).toBeTruthy();
+
+  const htmlRes = await page.request.get(`/episode/${firstEp.slug}`);
+  expect(htmlRes.status()).toBe(200);
+  const html = await htmlRes.text();
+  expect(html).toContain(`<title>${firstEp.title}`);
+  expect(html).toContain(`property="og:type" content="article"`);
+  expect(html).toContain(`/episode/${firstEp.slug}"`);
+  expect(firstEp.ogImageUrl).toBeTruthy();
+  expect(html).toContain(firstEp.ogImageUrl!);
+  expect(html).toContain(`href="${firstEp.coverUrl}"`);
+
+  // Verify the episode OG image asset itself is a valid JPEG under 180 KB
+  const ogRes = await page.request.get(firstEp.ogImageUrl!);
+  expect(ogRes.status()).toBe(200);
+  const ogBuf = await ogRes.body();
+  expect(ogBuf[0]).toBe(0xff);
+  expect(ogBuf[1]).toBe(0xd8);
+  expect(ogBuf.length).toBeLessThan(180 * 1024);
+
+  // Verify copy-link button on spread header
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/episode/${firstEp.slug}`);
+  const copyBtn = page.getByTestId('copy-episode-link-btn');
+  await expect(copyBtn).toBeVisible();
+  await copyBtn.click();
+  await expect(copyBtn).toHaveAttribute('data-copied', 'true');
+});
+
+test('persists narration resume checkpoints and listener preferences across reloads without audio prefetch', async ({
+  page,
+}) => {
+  const catalogRes = await page.request.get('/data/catalog.json');
+  const catalog = (await catalogRes.json()) as CatalogPayload;
+  const ordered = sortBookOrder(catalog.episodes);
+  const targetEp = ordered[0];
+  const latestEp = ordered[ordered.length - 1];
+  expect(targetEp).toBeTruthy();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/episode/${targetEp.slug}`);
+  await expect(page.getByRole('heading', { level: 1, name: targetEp.title })).toBeVisible();
+
+  const leftPage = page.getByTestId('spread-left-page');
+  // 更改倍速为 1.25x 并通过进度条定位朗读至 95 秒，验证 localStorage 落盘
+  await leftPage.getByRole('combobox', { name: '朗读倍速' }).selectOption('1.25');
+  const rangeInput = leftPage.getByRole('slider', { name: '拖动朗读进度' });
+  await rangeInput.fill('95');
+  await rangeInput.dispatchEvent('change');
+  await page.waitForTimeout(250);
+  // 暂停以固化断点
+  const pauseBtn = leftPage.getByRole('button', { name: '暂停朗读' });
+  if (await pauseBtn.isVisible()) {
+    await pauseBtn.click();
+  }
+
+  const storedRaw = await page.evaluate(() => window.localStorage.getItem('being_podcast_playback_v1'));
+  expect(storedRaw).toBeTruthy();
+  const stored = JSON.parse(storedRaw || '{}') as {
+    narration?: Record<string, { time: number }>;
+    prefs?: { playbackRate?: number };
+  };
+  expect(stored.prefs?.playbackRate).toBe(1.25);
+  expect(stored.narration?.[targetEp.slug]?.time).toBeGreaterThanOrEqual(90);
+
+  // 刷新回首页：保持聚焦最新一期、零音频预加载、底部呈现可点击的暗房续听细胶囊
+  const homeAudioReqs: string[] = [];
+  page.on('request', (req) => {
+    if (/\.(mp3|m4a|mp4|wav)(\?|$)/i.test(req.url())) {
+      homeAudioReqs.push(req.url());
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('cinema-entrance')).toHaveAttribute('data-focused-slug', latestEp.slug);
+  const resumePill = page.getByTestId('home-resume-pill');
+  await expect(resumePill).toBeVisible();
+  await expect(resumePill).toHaveAttribute('data-resume-slug', targetEp.slug);
+  await page.waitForTimeout(300);
+  expect(homeAudioReqs).toEqual([]);
+
+  // 前往 /worlds 展墙：对应作品卡底部展示 2px 暗金细进度丝线
+  await page.goto('/worlds');
+  await expect(page.getByTestId(`card-resume-progress-${targetEp.slug}`)).toBeVisible();
+
+  // 直接刷新打开该单篇：零音频预加载、倍速保持 1.25x、按钮为继续朗读并附断点时间与重头按钮
+  homeAudioReqs.length = 0;
+  await page.goto(`/episode/${targetEp.slug}`);
+  await page.waitForTimeout(300);
+  expect(homeAudioReqs).toEqual([]);
+  await expect(leftPage.getByRole('combobox', { name: '朗读倍速' })).toHaveValue('1.25');
+  await expect(leftPage.getByRole('button', { name: '继续朗读' })).toBeVisible();
+  await expect(leftPage.getByTestId('console-resume-time')).toBeVisible();
+  const restartBtn = leftPage.getByTestId('restart-narration-btn');
+  await expect(restartBtn).toBeVisible();
+
+  // 点击重头按钮：清除旧断点并从头开始播放
+  await restartBtn.click();
+  await expect(leftPage.getByRole('button', { name: '暂停朗读' })).toBeVisible();
+  await page.waitForTimeout(200);
+  const afterRestart = await page.evaluate(() =>
+    JSON.parse(window.localStorage.getItem('being_podcast_playback_v1') || '{}')
+  ) as { narration?: Record<string, unknown> };
+  expect(afterRestart.narration?.[targetEp.slug]).toBeUndefined();
 });

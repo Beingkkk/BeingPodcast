@@ -1,4 +1,4 @@
-import { ArrowRight, MusicNotes, Pause, Play, SquaresFour, Waveform } from '@phosphor-icons/react';
+import { ArrowRight, MusicNotes, Pause, Play, SquaresFour, Waveform, X } from '@phosphor-icons/react';
 import {
   AnimatePresence,
   motion,
@@ -9,7 +9,7 @@ import {
 } from 'motion/react';
 import type React from 'react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { ApertureDialRail } from '../components/ApertureDialRail';
@@ -62,6 +62,7 @@ import {
   formatEpisodeDate,
   formatEpisodeDateTimeTooltip,
   formatPadNumber,
+  formatTime,
   getSignatureLyricLine,
   hasEpisodeTimedLyrics,
   resolveActiveLyricState,
@@ -246,6 +247,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const isDesktopLg = useIsDesktopLg();
   const isMobileViewport = useIsMobileViewport();
   const location = useLocation();
+  const navigate = useNavigate();
   const { activeTargetKey, launchArtworkFlight, registerArtworkTarget, getElementRect } =
     useSpatialTransition();
   const { catalog, loading: catalogLoading, error: catalogError } = useCatalog();
@@ -256,6 +258,8 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     hasPlaybackProgress,
     isAlbumSession,
     isFloatingSession,
+    savedNarrationMap,
+    lastResumableNarration,
     setAlbumQueue,
     playEpisode,
     playAlbumFromStart,
@@ -267,6 +271,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     (location.state as { preserveFocusSlug?: string } | null)?.preserveFocusSlug || '';
   const [aboutOpen, setAboutOpen] = useState(openAboutOnMount);
   const [focusedSlug, setFocusedSlug] = useState<string>(initialPreserveSlug);
+  const [dismissedResumeSlug, setDismissedResumeSlug] = useState<string | null>(null);
   const [recalibrateKey, setRecalibrateKey] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [sideBOpen, setSideBOpen] = useState(false);
@@ -793,12 +798,35 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
 
   const displayedTagline =
     whisperTagline || catalog?.site?.tagline || '一些没写进架构图里的念头与心绪。';
+  const focusedSavedNarration = focusedEpisode ? savedNarrationMap[focusedEpisode.slug] : undefined;
   const narrationButtonPrimary = isFocusedNarrationPlaying || !hasPlayableSong;
   const narrationButtonText = isFocusedNarrationPlaying
     ? '暂停朗读'
-    : isFocusedNarrationActive && hasPlaybackProgress
+    : (isFocusedNarrationActive && hasPlaybackProgress) || Boolean(focusedSavedNarration)
       ? '继续朗读'
       : '听我读';
+
+  const resumePromptEpisode = useMemo(() => {
+    if (!lastResumableNarration) return null;
+    if (dismissedResumeSlug === lastResumableNarration.slug) return null;
+    if (isPlaying || isFloatingSession || isAlbumSession) return null;
+    return episodes.find((ep) => ep.slug === lastResumableNarration.slug) || null;
+  }, [
+    lastResumableNarration,
+    dismissedResumeSlug,
+    isPlaying,
+    isFloatingSession,
+    isAlbumSession,
+    episodes,
+  ]);
+
+  const handleOpenResumeEpisode = useCallback(() => {
+    if (!resumePromptEpisode) return;
+    void preloadSpreadReaderPage();
+    navigate(`/episode/${resumePromptEpisode.slug}`, {
+      state: { autoResumeNarration: true },
+    });
+  }, [navigate, resumePromptEpisode]);
 
   return (
     <div
@@ -1488,22 +1516,55 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                     </motion.div>
                   </AnimatePresence>
 
-                  {/* 极克制底部轻行动条（去掉与顶栏重复的展厅入口，把留白还给画作） */}
-                  {playableSongs.length > 0 && (
-                    <div className="mt-6 flex items-center text-xs text-[#F5F2EB]/54">
-                      <button
-                        type="button"
-                        onClick={handlePlayFullEp}
-                        data-testid="play-full-ep-btn"
-                        className="inline-flex items-center gap-1.5 border-b border-transparent pb-0.5 transition-colors hover:border-[#D4AF6A]/60 hover:text-[#F5F2EB]"
-                      >
-                        {isPlayingAnyAlbumSong ? (
-                          <Pause size={11} weight="fill" />
-                        ) : (
-                          <Play size={11} weight="fill" />
-                        )}
-                        <span>{isPlayingAnyAlbumSong ? '暂停连播全辑' : '连播全部原声'}</span>
-                      </button>
+                  {/* 极克制底部轻行动条（连播全辑 + 本地未听完续听微胶囊） */}
+                  {(playableSongs.length > 0 || (resumePromptEpisode && lastResumableNarration)) && (
+                    <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2.5 text-xs text-[#F5F2EB]/54">
+                      {playableSongs.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handlePlayFullEp}
+                          data-testid="play-full-ep-btn"
+                          className="inline-flex items-center gap-1.5 border-b border-transparent pb-0.5 transition-colors hover:border-[#D4AF6A]/60 hover:text-[#F5F2EB]"
+                        >
+                          {isPlayingAnyAlbumSong ? (
+                            <Pause size={11} weight="fill" />
+                          ) : (
+                            <Play size={11} weight="fill" />
+                          )}
+                          <span>{isPlayingAnyAlbumSong ? '暂停连播全辑' : '连播全部原声'}</span>
+                        </button>
+                      )}
+
+                      {resumePromptEpisode && lastResumableNarration && (
+                        <div
+                          data-testid="home-resume-pill"
+                          data-resume-slug={resumePromptEpisode.slug}
+                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#D4AF6A]/30 bg-[#14161D]/86 py-0.5 pl-2.5 pr-1 text-[11px] text-[#E6DFD2]/82 transition-colors hover:border-[#D4AF6A]/55 lg:bg-white/[0.04] lg:backdrop-blur-md"
+                        >
+                          <button
+                            type="button"
+                            onClick={handleOpenResumeEpisode}
+                            onPointerEnter={handleWarmSpreadRoute}
+                            title={`续听 ${resumePromptEpisode.title}`}
+                            className="inline-flex min-w-0 items-center gap-1.5 py-0.5 text-left transition-colors hover:text-[#F8F6F0]"
+                          >
+                            <Waveform size={11} weight="bold" className="shrink-0 text-[#D4AF6A]" />
+                            <span className="truncate font-num-tabular tracking-[0.06em]">
+                              续听 NO.{formatPadNumber(resumePromptEpisode.episodeNumber)} ·{' '}
+                              {formatTime(lastResumableNarration.time)}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDismissedResumeSlug(resumePromptEpisode.slug)}
+                            aria-label="忽略续听提示"
+                            title="本次不再提示"
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[#F5F2EB]/44 transition-colors hover:bg-white/10 hover:text-[#F5F2EB]"
+                          >
+                            <X size={10} weight="bold" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

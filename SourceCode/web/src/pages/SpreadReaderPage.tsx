@@ -7,6 +7,7 @@ import {
   Check,
   Crosshair,
   FrameCorners,
+  LinkSimple,
   MagnifyingGlass,
   MusicNotes,
   Pause,
@@ -16,7 +17,7 @@ import {
 } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlbumFloatingBar } from '../components/AlbumFloatingBar';
 import { ApertureBackdrop } from '../components/ApertureBackdrop';
 import { ColophonSignature } from '../components/ArtistSignature';
@@ -146,6 +147,7 @@ const MobileMiniPlayer = memo(function MobileMiniPlayer({
  */
 export function SpreadReaderPage() {
   const { slug: paramSlug } = useParams<{ slug: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const reduced = useReducedMotion();
   const isDesktopLg = useIsDesktopLg();
@@ -184,6 +186,7 @@ export function SpreadReaderPage() {
   const [colophonPaletteOpen, setColophonPaletteOpen] = useState(false);
   const [colophonSwatches, setColophonSwatches] = useState<PigmentSwatch[]>([]);
   const [copiedSwatchHex, setCopiedSwatchHex] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [followLyrics, setFollowLyrics] = useState(true);
   const [followNarration, setFollowNarration] = useState(true);
   const [transcriptSearchOpen, setTranscriptSearchOpen] = useState(false);
@@ -200,14 +203,17 @@ export function SpreadReaderPage() {
   const mobileDeckRef = useRef<HTMLDivElement | null>(null);
   const quoteToastTimerRef = useRef<number | null>(null);
   const swatchCopyTimerRef = useRef<number | null>(null);
+  const linkCopyTimerRef = useRef<number | null>(null);
   const syncedRouteSlugRef = useRef<string | null>(null);
   const wasAlignedToActiveSlugRef = useRef<boolean>(false);
   const prevMusicPlayingKeyRef = useRef<string>('');
+  const consumedAutoResumeKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
       if (quoteToastTimerRef.current) window.clearTimeout(quoteToastTimerRef.current);
       if (swatchCopyTimerRef.current) window.clearTimeout(swatchCopyTimerRef.current);
+      if (linkCopyTimerRef.current) window.clearTimeout(linkCopyTimerRef.current);
     };
   }, []);
 
@@ -275,6 +281,17 @@ export function SpreadReaderPage() {
     syncedRouteSlugRef.current = activeEpisode.slug;
     wasAlignedToActiveSlugRef.current = currentEpisode?.slug === activeEpisode.slug;
 
+    const autoResume = Boolean(
+      (location.state as { autoResumeNarration?: boolean } | null)?.autoResumeNarration
+    );
+    if (autoResume && consumedAutoResumeKeyRef.current !== location.key) {
+      consumedAutoResumeKeyRef.current = location.key;
+      setSelectedTrack('narration');
+      setContentTab('article');
+      playEpisode(activeEpisode);
+      return;
+    }
+
     if (!currentEpisode) {
       loadEpisodeOnly(activeEpisode);
       setSelectedTrack('narration');
@@ -299,7 +316,10 @@ export function SpreadReaderPage() {
     isPlaying,
     isFloatingSession,
     isAlbumSession,
+    location.key,
+    location.state,
     loadEpisodeOnly,
+    playEpisode,
     selectEpisode,
   ]);
 
@@ -359,6 +379,7 @@ export function SpreadReaderPage() {
     setPostcardQuote(null);
     setSideBOpen(false);
     setCopiedSwatchHex(null);
+    setLinkCopied(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
     const siteTitle = catalog?.site?.title || 'Being 的世界';
     document.title = `${activeEpisode.title} · ${siteTitle}`;
@@ -799,6 +820,40 @@ export function SpreadReaderPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {activeEpisode && (
+              <button
+                type="button"
+                onClick={() => {
+                  const base = (catalog?.site?.siteUrl || 'https://podcast.being.net.ai').replace(/\/+$/, '');
+                  const shareUrl = `${base}/episode/${activeEpisode.slug}`;
+                  void copyTextToClipboard(shareUrl).then((ok) => {
+                    if (!ok) return;
+                    setLinkCopied(true);
+                    if (linkCopyTimerRef.current) window.clearTimeout(linkCopyTimerRef.current);
+                    linkCopyTimerRef.current = window.setTimeout(() => {
+                      setLinkCopied(false);
+                      linkCopyTimerRef.current = null;
+                    }, 2200);
+                  });
+                }}
+                data-testid="copy-episode-link-btn"
+                data-copied={linkCopied ? 'true' : 'false'}
+                aria-label={linkCopied ? '已复制本篇分享链接' : '复制本篇分享链接'}
+                title={linkCopied ? '已复制分享链接' : '复制本篇分享链接'}
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-medium transition-all ${
+                  linkCopied
+                    ? 'border-[#D4AF6A]/65 bg-[#D4AF6A]/16 text-[#F6E2B3]'
+                    : 'border-white/14 bg-white/[0.03] text-[#F5F2EB]/72 hover:border-[#D4AF6A]/55 hover:bg-white/[0.09] hover:text-[#F5F2EB]'
+                }`}
+              >
+                {linkCopied ? (
+                  <Check size={13} weight="bold" className="text-[#D4AF6A]" />
+                ) : (
+                  <LinkSimple size={13} weight="regular" className="text-[#D4AF6A]" />
+                )}
+                {linkCopied && <span className="hidden min-[460px]:inline">已复制</span>}
+              </button>
+            )}
             {activeEpisode && (
               <button
                 type="button"

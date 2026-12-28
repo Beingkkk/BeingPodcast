@@ -37,6 +37,7 @@ interface UnifiedTrackConsoleProps {
 
 interface ConsoleProgressTrackProps {
   isSelectedTrackLoaded: boolean;
+  fallbackTime?: number;
   total: number;
   isMusicTab: boolean;
   onSeek: (val: number) => void;
@@ -44,6 +45,7 @@ interface ConsoleProgressTrackProps {
 
 const ConsoleProgressTrack = memo(function ConsoleProgressTrack({
   isSelectedTrackLoaded,
+  fallbackTime = 0,
   total,
   isMusicTab,
   onSeek,
@@ -52,7 +54,7 @@ const ConsoleProgressTrack = memo(function ConsoleProgressTrack({
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const isScrubbingRef = useRef(false);
 
-  const baseTime = isSelectedTrackLoaded ? currentTime : 0;
+  const baseTime = isSelectedTrackLoaded ? currentTime : fallbackTime;
   const displayTime = scrubTime !== null ? scrubTime : baseTime;
   const progressRatio = total > 0 ? Math.min(1, Math.max(0, displayTime / total)) : 0;
   const progressPct = progressRatio * 100;
@@ -145,7 +147,9 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
     isMuted,
     hasPrevAlbumTrack,
     hasNextAlbumTrack,
+    savedNarrationMap,
     playEpisode,
+    restartEpisodeNarration,
     playAlbumTrack,
     playPrevAlbumTrack,
     playNextAlbumTrack,
@@ -170,6 +174,10 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
   const isMusicTab = selectedTrack === 'music';
   const isSelectedTrackLoaded = isMusicTab ? isMusicActive : isNarrationActive;
   const isSelectedTrackPlaying = isMusicTab ? isMusicPlaying : isNarrationPlaying;
+  const savedNarration = savedNarrationMap[episode.slug];
+  const savedNarrationTime = savedNarration?.time || 0;
+  const hasResumableNarration =
+    savedNarrationTime > 0 || (isNarrationActive && hasPlaybackProgress);
 
   const total = isMusicTab
     ? hasPlayableSong
@@ -203,7 +211,7 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
       : '播放原声曲'
     : isNarrationPlaying
       ? '暂停朗读'
-      : isNarrationActive && hasPlaybackProgress
+      : hasResumableNarration
         ? '继续朗读'
         : '播放朗读';
 
@@ -213,9 +221,14 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
       : '播放原声'
     : isNarrationPlaying
       ? '暂停朗读'
-      : isNarrationActive && hasPlaybackProgress
+      : hasResumableNarration
         ? '继续朗读'
         : '听我读';
+
+  const resumeBadgeTime =
+    !isMusicTab && !isNarrationPlaying && savedNarrationTime > 0
+      ? formatTime(savedNarrationTime)
+      : '';
 
   const handleSelectTab = (target: TrackMode) => {
     onSelectTrack(target);
@@ -432,6 +445,7 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
       ) : (
         <ConsoleProgressTrack
           isSelectedTrackLoaded={isSelectedTrackLoaded}
+          fallbackTime={!isMusicTab ? savedNarrationTime : 0}
           total={total}
           isMusicTab={isMusicTab}
           onSeek={handleSeek}
@@ -479,6 +493,14 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
               )}
             </span>
             <span>{playButtonText}</span>
+            {resumeBadgeTime && (
+              <span
+                data-testid="console-resume-time"
+                className="font-num-tabular text-[10.5px] opacity-68"
+              >
+                · {resumeBadgeTime}
+              </span>
+            )}
           </button>
 
           {!isMusicTab ? (
@@ -506,6 +528,21 @@ export const UnifiedTrackConsole = memo(function UnifiedTrackConsole({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {!isMusicTab && hasResumableNarration && (
+            <button
+              type="button"
+              onClick={() => {
+                onStartNarration?.();
+                restartEpisodeNarration(episode);
+              }}
+              data-testid="restart-narration-btn"
+              aria-label="从头播放朗读"
+              title="清除断点并从 00:00 重头朗读"
+              className="inline-flex h-8 shrink-0 items-center rounded-full border border-white/12 bg-white/[0.03] px-2.5 text-[11px] font-medium text-[#F5F2EB]/66 transition-colors hover:border-[#D4AF6A]/48 hover:text-[#F5F2EB]"
+            >
+              重头
+            </button>
+          )}
           {!isMusicTab ? (
             <div className="relative inline-flex items-center">
               <select

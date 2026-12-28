@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeCfAnalyticsToken } from './episode-html.mjs';
 import { collectSiteCharacters, computeCharsHash } from './font-optimize.mjs';
 import { CONFIG_DIR, EPISODES_DIR, WEB_DIR, WEB_PUBLIC_DIR, readJson } from './paths.mjs';
 
 const CF_PAGES_MAX_FILE_BYTES = 25 * 1024 * 1024;
 const COVER_MAX_BYTES = 260 * 1024;
 const COVER_SM_MAX_BYTES = 110 * 1024;
+const OG_IMAGE_MAX_BYTES = 180 * 1024;
 const CORE_FONT_WARN_BYTES = 105 * 1024;
 const CORE_FONT_MAX_BYTES = 120 * 1024;
 const EXTRA_FONT_CHUNK_WARN_BYTES = 52 * 1024;
@@ -323,6 +325,7 @@ export function runDeployPreflight({
         ['coverSmUrl', ep.coverSmUrl, false],
         ['coverUrl', ep.coverUrl, false],
         ['coverHdUrl', ep.coverHdUrl, false],
+        ['ogImageUrl', ep.ogImageUrl, false],
         ['transcriptUrl', ep.transcriptUrl, true],
         ['themeSong.audioUrl', ep.themeSong?.audioUrl, false],
         ['themeSong.lyricsUrl', ep.themeSong?.lyricsUrl, needsLyricsUrl],
@@ -372,6 +375,11 @@ export function runDeployPreflight({
                 `单集 ${ep.slug} 移动端小封面超过 110 KB 红线（实测 ${Math.round(bytes / 1024)} KB）`
               );
             }
+            if (label === 'ogImageUrl' && bytes > OG_IMAGE_MAX_BYTES) {
+              errors.push(
+                `单集 ${ep.slug} OG 分享图超过 180 KB 红线（实测 ${Math.round(bytes / 1024)} KB）`
+              );
+            }
             if ((label === 'audioUrl' || label === 'themeSong.audioUrl') && /\.m4a$/i.test(pathOnly)) {
               errors.push(
                 `单集 ${ep.slug} 的 ${label} 使用了 .m4a 后缀（${pathOnly}）；Cloudflare CDN 默认不缓存 .m4a 会导致 DYNAMIC 且忽略 Range 206，必须改用音频型 .mp4（audio/mp4）或 .mp3`
@@ -404,6 +412,61 @@ export function runDeployPreflight({
               }
             }
           }
+        }
+      }
+    }
+
+    // 6.5 每期静态 OG 入口页（平铺 dist/episode/<slug>.html 零 308 跳转）与 Cloudflare Web Analytics 注入校验
+    const siteOgCoverPath = path.join(distDir, 'og-cover.png');
+    if (!fs.existsSync(siteOgCoverPath)) {
+      errors.push('构建产物缺少全站默认 OG 封面：dist/og-cover.png');
+    }
+
+    const expectedAnalyticsToken = normalizeCfAnalyticsToken(site?.cfAnalyticsToken || '');
+    const countAnalyticsBeacons = (html) =>
+      (String(html || '').match(/static\.cloudflareinsights\.com\/beacon\.min\.js/gi) || []).length;
+
+    if (expectedAnalyticsToken && distIndexHtml) {
+      const idxBeacons = countAnalyticsBeacons(distIndexHtml);
+      if (idxBeacons !== 1 || !distIndexHtml.includes(expectedAnalyticsToken)) {
+        errors.push(
+          `dist/index.html 未正确注入单次 Cloudflare Web Analytics beacon（检测到 ${idxBeacons} 次）`
+        );
+      }
+    }
+
+    for (const ep of episodes) {
+      if (!ep?.slug) continue;
+      const flatHtmlPath = path.join(distDir, 'episode', `${ep.slug}.html`);
+      const dirIndexHtmlPath = path.join(distDir, 'episode', ep.slug, 'index.html');
+      if (fs.existsSync(dirIndexHtmlPath)) {
+        errors.push(
+          `单集 ${ep.slug} 存在目录式 dist/episode/${ep.slug}/index.html，会触发 Cloudflare Pages 308 尾斜杠重定向，必须改用平铺 dist/episode/${ep.slug}.html`
+        );
+      }
+      if (!fs.existsSync(flatHtmlPath)) {
+        errors.push(`单集 ${ep.slug} 缺少静态 OG 入口页：dist/episode/${ep.slug}.html`);
+        continue;
+      }
+      const epHtml = fs.readFileSync(flatHtmlPath, 'utf8');
+      if (!epHtml.includes(`/episode/${ep.slug}"`)) {
+        errors.push(`dist/episode/${ep.slug}.html 缺少当期 og:url / canonical`);
+      }
+      if (ep.ogImageUrl && !epHtml.includes(ep.ogImageUrl)) {
+        errors.push(`dist/episode/${ep.slug}.html 的 og:image 未指向当期分享图 ${ep.ogImageUrl}`);
+      }
+      if (catalogHash && !epHtml.includes(`/data/catalog.json?v=${catalogHash}`)) {
+        errors.push(`dist/episode/${ep.slug}.html 缺少与当前 catalog.json 匹配的预加载指纹`);
+      }
+      if (ep.coverUrl && !epHtml.includes(`href="${ep.coverUrl}"`)) {
+        errors.push(`dist/episode/${ep.slug}.html 未将封面预加载切换为当期 coverUrl`);
+      }
+      if (expectedAnalyticsToken) {
+        const epBeacons = countAnalyticsBeacons(epHtml);
+        if (epBeacons !== 1 || !epHtml.includes(expectedAnalyticsToken)) {
+          errors.push(
+            `dist/episode/${ep.slug}.html 未正确注入单次 Cloudflare Web Analytics beacon（检测到 ${epBeacons} 次）`
+          );
         }
       }
     }

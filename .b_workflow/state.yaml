@@ -127,8 +127,8 @@ stage_history:
     entered_at: "2026-12-28T05:20:21.770Z"
 health:
   enabled: auto
-  changes_since_check: 0
-  total_changes: 1
+  changes_since_check: 1
+  total_changes: 2
   checks_completed: 1
   last_check_at: "2026-12-28T05:20:21.638Z"
   first_change_at: null

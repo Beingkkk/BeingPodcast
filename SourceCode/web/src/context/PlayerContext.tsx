@@ -15,6 +15,20 @@ import {
 } from '../lib/audioRhythm';
 import { resolveMediaUrl } from '../lib/media';
 import { isCompactViewportOrTouch } from '../lib/perfProfile';
+import {
+  clearNarrationProgressInState,
+  computeResumeSeekTime,
+  getLatestResumableNarration,
+  isMeaningfulResumePosition,
+  loadPlaybackState,
+  savePlaybackState,
+  updatePlaybackPrefsInState,
+  upsertNarrationProgressInState,
+  type ResumableNarrationItem,
+  type StoredNarrationProgress,
+  type StoredPlaybackPrefs,
+  type StoredPlaybackState,
+} from '../lib/playbackStorage';
 import type { EpisodeItem, TrackMode } from '../types/podcast';
 
 export const PLAYBACK_RATES = [0.8, 1, 1.25, 1.5, 2] as const;
@@ -82,7 +96,11 @@ interface PlayerContextValue {
   isFloatingSession: boolean;
   hasPrevAlbumTrack: boolean;
   hasNextAlbumTrack: boolean;
+  savedNarrationMap: Record<string, StoredNarrationProgress>;
+  lastResumableNarration: ResumableNarrationItem | null;
   playEpisode: (episode: EpisodeItem, seekTo?: number) => void;
+  restartEpisodeNarration: (episode: EpisodeItem) => void;
+  clearNarrationProgress: (slug: string) => void;
   selectEpisode: (episode: EpisodeItem) => void;
   loadEpisodeOnly: (episode: EpisodeItem) => void;
   warmUpCurrentTrack: () => void;
@@ -130,35 +148,100 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     rhythmAnalyzerRef.current = new AudioRhythmAnalyzer();
   }
 
+  const initialPersistedRef = useRef<StoredPlaybackState | null>(null);
+  if (!initialPersistedRef.current) {
+    initialPersistedRef.current = loadPlaybackState();
+  }
+  const initialPersisted = initialPersistedRef.current;
+  const initialRate =
+    typeof initialPersisted.prefs.playbackRate === 'number' &&
+    PLAYBACK_RATES.includes(initialPersisted.prefs.playbackRate as (typeof PLAYBACK_RATES)[number])
+      ? initialPersisted.prefs.playbackRate
+      : 1;
+  const initialLoopMode: MusicLoopMode = initialPersisted.prefs.musicLoopMode || 'list';
+  const initialVolume =
+    typeof initialPersisted.prefs.volume === 'number' ? initialPersisted.prefs.volume : 0.95;
+
   const [currentEpisode, setCurrentEpisode] = useState<EpisodeItem | null>(null);
   const [trackMode, setTrackModeState] = useState<TrackMode>('narration');
-  const [musicLoopMode, setMusicLoopModeState] = useState<MusicLoopMode>('list');
+  const [musicLoopMode, setMusicLoopModeState] = useState<MusicLoopMode>(initialLoopMode);
   const isMusicLoop = musicLoopMode === 'one';
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [hasPlaybackProgress, setHasPlaybackProgress] = useState(false);
   const [duration, setDuration] = useState(0);
-  const [playbackRate, setPlaybackRateState] = useState(1);
-  const [volume, setVolumeState] = useState(0.95);
-  const [isMuted, setIsMuted] = useState(false);
+  const [playbackRate, setPlaybackRateState] = useState(initialRate);
+  const [volume, setVolumeState] = useState(initialVolume);
+  const [isMuted, setIsMuted] = useState(initialVolume === 0);
   const [albumQueue, setAlbumQueueState] = useState<EpisodeItem[]>([]);
   const [isAlbumSession, setIsAlbumSession] = useState(false);
   const [isFloatingSession, setIsFloatingSession] = useState(false);
+  const [savedNarrationMap, setSavedNarrationMap] = useState<Record<string, StoredNarrationProgress>>(
+    () => initialPersisted.narration
+  );
+  const [lastResumableNarration, setLastResumableNarration] =
+    useState<ResumableNarrationItem | null>(() => getLatestResumableNarration(initialPersisted));
 
   const currentEpisodeRef = useRef<EpisodeItem | null>(null);
   const trackModeRef = useRef<TrackMode>('narration');
   const isPlayingRef = useRef(false);
-  const playbackRateRef = useRef(1);
-  const musicLoopModeRef = useRef<MusicLoopMode>('list');
+  const playbackRateRef = useRef(initialRate);
+  const musicLoopModeRef = useRef<MusicLoopMode>(initialLoopMode);
   const albumQueueRef = useRef<EpisodeItem[]>([]);
   const isAlbumSessionRef = useRef(false);
   const isFloatingSessionRef = useRef(false);
-  const savedPositionsRef = useRef<Record<string, SavedTrackPositions>>({});
+  const persistedStateRef = useRef<StoredPlaybackState>(initialPersisted);
+  const lastPersistedAtRef = useRef<number>(0);
+  const savedPositionsRef = useRef<Record<string, SavedTrackPositions>>(
+    Object.fromEntries(
+      Object.entries(initialPersisted.narration).map(([slug, item]) => [
+        slug,
+        { narration: item.time, music: 0 },
+      ])
+    )
+  );
   const lastCommittedTimeMsRef = useRef(0);
   const currentTimeRef = useRef(0);
   const hasProgressRef = useRef(false);
   const timeListenersRef = useRef<Set<() => void>>(new Set());
+
+  const commitPersistedNarrationState = useCallback((nextState: StoredPlaybackState) => {
+    persistedStateRef.current = nextState;
+    savePlaybackState(nextState);
+    setSavedNarrationMap(nextState.narration);
+    setLastResumableNarration(getLatestResumableNarration(nextState));
+  }, []);
+
+  const persistNarrationProgress = useCallback(
+    (slug: string | undefined, time: number, durationSec?: number, immediate = false) => {
+      if (!slug) return;
+      const now = Date.now();
+      if (!immediate && now - lastPersistedAtRef.current < 4000) return;
+      const { state: nextState, changed } = upsertNarrationProgressInState(
+        persistedStateRef.current,
+        slug,
+        time,
+        durationSec,
+        now
+      );
+      if (changed) {
+        lastPersistedAtRef.current = now;
+        commitPersistedNarrationState(nextState);
+      } else if (immediate) {
+        lastPersistedAtRef.current = now;
+      }
+    },
+    [commitPersistedNarrationState]
+  );
+
+  const persistPrefs = useCallback((patch: Partial<StoredPlaybackPrefs>) => {
+    const { state: nextState, changed } = updatePlaybackPrefsInState(persistedStateRef.current, patch);
+    if (changed) {
+      persistedStateRef.current = nextState;
+      savePlaybackState(nextState);
+    }
+  }, []);
 
   const commitCurrentTime = useCallback((nextTime: number) => {
     const safe = Number.isFinite(nextTime) && nextTime >= 0 ? nextTime : 0;
@@ -356,7 +439,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const audio = new Audio();
     // 仅在桌面且跨域托管时按需附加 CORS；同源或移动端免设 crossOrigin 以保持原生流式缓存与弱网稳定性
     audio.preload = 'none';
-    audio.volume = volume;
+    audio.volume = initialVolume;
+    audio.muted = initialVolume === 0;
     audioRef.current = audio;
 
     const applyAudioModeSettings = () => {
@@ -400,12 +484,28 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setIsLoadingAudio(false);
       if (audio.getAttribute('src') && currentEpisodeRef.current) {
         saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, audio.currentTime);
+        if (trackModeRef.current === 'narration') {
+          const dur =
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : currentEpisodeRef.current.durationSec;
+          persistNarrationProgress(currentEpisodeRef.current.slug, audio.currentTime, dur, true);
+        }
       }
     };
     const onEnded = () => {
       const finishedEp = currentEpisodeRef.current;
       if (finishedEp) {
         saveTrackPos(finishedEp.slug, trackModeRef.current, 0);
+        if (trackModeRef.current === 'narration') {
+          const { state: nextState, changed } = clearNarrationProgressInState(
+            persistedStateRef.current,
+            finishedEp.slug
+          );
+          if (changed) {
+            commitPersistedNarrationState(nextState);
+          }
+        }
       }
 
       // 全辑 EP 原声播放结束：单曲循环由原生 audio.loop 兜底；列表循环在末尾自动回绕至 01；顺序播放播完末尾停止
@@ -479,6 +579,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       if (audio.getAttribute('src') && currentEpisodeRef.current) {
         saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, audio.currentTime);
+        if (trackModeRef.current === 'narration') {
+          const dur =
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : currentEpisodeRef.current.durationSec;
+          persistNarrationProgress(currentEpisodeRef.current.slug, audio.currentTime, dur, false);
+        }
       }
     };
     const onError = () => {
@@ -487,6 +594,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setIsLoadingAudio(false);
       setIsPlaying(false);
       setAudioError('音频加载失败，请检查网络或文件是否存在。');
+    };
+
+    const flushNarrationOnHide = () => {
+      const ep = currentEpisodeRef.current;
+      if (!ep || trackModeRef.current !== 'narration' || !audio.getAttribute('src')) return;
+      const dur =
+        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : ep.durationSec;
+      saveTrackPos(ep.slug, 'narration', audio.currentTime);
+      persistNarrationProgress(ep.slug, audio.currentTime, dur, true);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushNarrationOnHide();
+      }
     };
 
     audio.addEventListener('play', onPlay);
@@ -501,8 +622,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('error', onError);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', flushNarrationOnHide);
 
     return () => {
+      flushNarrationOnHide();
       audio.pause();
       audio.removeAttribute('src');
       audio.removeEventListener('play', onPlay);
@@ -517,6 +641,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('error', onError);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', flushNarrationOnHide);
       sourceNodeRef.current = null;
       analyserRef.current = null;
       if (audioCtxRef.current) {
@@ -524,7 +650,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         audioCtxRef.current = null;
       }
     };
-  }, [commitCurrentTime]);
+  }, [commitCurrentTime, commitPersistedNarrationState, persistNarrationProgress]);
 
   // 播放态按 ~12Hz 节流推送至独立时间订阅源，绝不触发 PlayerProvider 或整页重渲染
   useEffect(() => {
@@ -551,23 +677,85 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     (episode: EpisodeItem, seekTo?: number) => {
       const audio = audioRef.current;
       const prevEp = currentEpisodeRef.current;
+      const hasLoadedSrc = Boolean(audio?.getAttribute('src'));
+      const isSameLoadedNarration =
+        prevEp?.slug === episode.slug && trackModeRef.current === 'narration' && hasLoadedSrc;
+
       if (
         prevEp &&
-        audio?.getAttribute('src') &&
+        hasLoadedSrc &&
+        audio &&
         (prevEp.slug !== episode.slug || trackModeRef.current !== 'narration')
       ) {
         saveTrackPos(prevEp.slug, trackModeRef.current, audio.currentTime);
+        if (trackModeRef.current === 'narration') {
+          const dur =
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : prevEp.durationSec;
+          persistNarrationProgress(prevEp.slug, audio.currentTime, dur, true);
+        }
       }
+
+      let resolvedSeek = seekTo;
+      if (typeof resolvedSeek !== 'number' && !isSameLoadedNarration) {
+        const saved = getSavedPos(episode.slug, 'narration');
+        if (isMeaningfulResumePosition(saved, episode.durationSec)) {
+          resolvedSeek = computeResumeSeekTime(saved);
+        }
+      }
+
       isAlbumSessionRef.current = false;
       setIsAlbumSession(false);
       isFloatingSessionRef.current = true;
       setIsFloatingSession(true);
-      loadTrackSource(episode, 'narration', true, seekTo);
+      loadTrackSource(episode, 'narration', true, resolvedSeek);
     },
-    [loadTrackSource]
+    [loadTrackSource, persistNarrationProgress]
   );
 
-  // 静默切换篇章：保存原进度、暂停原声、切回默认朗读态并归零，绝不自动调用 play()
+  const clearNarrationProgress = useCallback(
+    (slug: string) => {
+      if (!slug) return;
+      saveTrackPos(slug, 'narration', 0);
+      const { state: nextState, changed } = clearNarrationProgressInState(
+        persistedStateRef.current,
+        slug
+      );
+      if (changed) {
+        commitPersistedNarrationState(nextState);
+      }
+      if (
+        currentEpisodeRef.current?.slug === slug &&
+        trackModeRef.current === 'narration' &&
+        !isPlayingRef.current
+      ) {
+        pendingSeekRef.current = null;
+        if (audioRef.current?.getAttribute('src') && audioRef.current.readyState >= 1) {
+          audioRef.current.currentTime = 0;
+        }
+        commitCurrentTime(0);
+      }
+    },
+    [commitCurrentTime, commitPersistedNarrationState]
+  );
+
+  const restartEpisodeNarration = useCallback(
+    (episode: EpisodeItem) => {
+      saveTrackPos(episode.slug, 'narration', 0);
+      const { state: nextState, changed } = clearNarrationProgressInState(
+        persistedStateRef.current,
+        episode.slug
+      );
+      if (changed) {
+        commitPersistedNarrationState(nextState);
+      }
+      playEpisode(episode, 0);
+    },
+    [commitPersistedNarrationState, playEpisode]
+  );
+
+  // 静默切换篇章：保存原进度、暂停原声、切回默认朗读态并保留目标篇断点刻度，绝不自动调用 play() 或预加载音频
   const selectEpisode = useCallback(
     (episode: EpisodeItem) => {
       if (currentEpisodeRef.current?.slug === episode.slug && trackModeRef.current === 'narration') {
@@ -576,6 +764,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const audio = audioRef.current;
       if (currentEpisodeRef.current && audio?.getAttribute('src')) {
         saveTrackPos(currentEpisodeRef.current.slug, trackModeRef.current, audio.currentTime);
+        if (trackModeRef.current === 'narration') {
+          const dur =
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : currentEpisodeRef.current.durationSec;
+          persistNarrationProgress(currentEpisodeRef.current.slug, audio.currentTime, dur, true);
+        }
       }
       if (audio) {
         audio.pause();
@@ -586,16 +781,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isFloatingSessionRef.current = false;
       setIsFloatingSession(false);
       setIsPlaying(false);
-      saveTrackPos(episode.slug, 'narration', 0);
-      loadTrackSource(episode, 'narration', false, 0);
+      const targetSaved = getSavedPos(episode.slug, 'narration');
+      const restored = isMeaningfulResumePosition(targetSaved, episode.durationSec) ? targetSaved : 0;
+      loadTrackSource(episode, 'narration', false, restored);
     },
-    [loadTrackSource]
+    [loadTrackSource, persistNarrationProgress]
   );
 
   const loadEpisodeOnly = useCallback(
     (episode: EpisodeItem) => {
       if (currentEpisodeRef.current?.slug === episode.slug) return;
-      loadTrackSource(episode, 'narration', false, 0);
+      const targetSaved = getSavedPos(episode.slug, 'narration');
+      const restored = isMeaningfulResumePosition(targetSaved, episode.durationSec) ? targetSaved : 0;
+      loadTrackSource(episode, 'narration', false, restored);
     },
     [loadTrackSource]
   );
@@ -803,10 +1001,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const setMusicLoopMode = useCallback((mode: MusicLoopMode) => {
     musicLoopModeRef.current = mode;
     setMusicLoopModeState(mode);
+    persistPrefs({ musicLoopMode: mode });
     if (audioRef.current && trackModeRef.current === 'music') {
       audioRef.current.loop = mode === 'one';
     }
-  }, []);
+  }, [persistPrefs]);
 
   const cycleMusicLoopMode = useCallback(() => {
     const curIdx = MUSIC_LOOP_CYCLE.indexOf(musicLoopModeRef.current);
@@ -825,7 +1024,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const mode = trackModeRef.current;
       isFloatingSessionRef.current = true;
       setIsFloatingSession(true);
-      loadTrackSource(ep, mode, true, getSavedPos(ep.slug, mode));
+      const saved = getSavedPos(ep.slug, mode);
+      const targetPos =
+        mode === 'narration' && isMeaningfulResumePosition(saved, ep.durationSec)
+          ? computeResumeSeekTime(saved)
+          : saved;
+      loadTrackSource(ep, mode, true, targetPos);
       return;
     }
     if (audio.paused) {
@@ -862,8 +1066,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       commitCurrentTime(clamped);
       saveTrackPos(ep.slug, trackModeRef.current, clamped);
+      if (trackModeRef.current === 'narration') {
+        persistNarrationProgress(ep.slug, clamped, limit || ep.durationSec, true);
+      }
     },
-    [commitCurrentTime, duration]
+    [commitCurrentTime, duration, persistNarrationProgress]
   );
 
   const seekDelta = useCallback(
@@ -882,10 +1089,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const setPlaybackRate = useCallback((rate: number) => {
     playbackRateRef.current = rate;
     setPlaybackRateState(rate);
+    persistPrefs({ playbackRate: rate });
     if (audioRef.current && trackModeRef.current === 'narration') {
       audioRef.current.playbackRate = rate;
     }
-  }, []);
+  }, [persistPrefs]);
 
   const cyclePlaybackRate = useCallback(() => {
     const idx = PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]);
@@ -897,11 +1105,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const clamped = Math.max(0, Math.min(1, vol));
     setVolumeState(clamped);
     setIsMuted(clamped === 0);
+    persistPrefs({ volume: clamped });
     if (audioRef.current) {
       audioRef.current.volume = clamped;
       audioRef.current.muted = clamped === 0;
     }
-  }, []);
+  }, [persistPrefs]);
 
   const toggleMute = useCallback(() => {
     if (!audioRef.current) return;
@@ -975,7 +1184,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isFloatingSession,
       hasPrevAlbumTrack,
       hasNextAlbumTrack,
+      savedNarrationMap,
+      lastResumableNarration,
       playEpisode,
+      restartEpisodeNarration,
+      clearNarrationProgress,
       selectEpisode,
       loadEpisodeOnly,
       warmUpCurrentTrack,
@@ -1018,7 +1231,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       isFloatingSession,
       hasPrevAlbumTrack,
       hasNextAlbumTrack,
+      savedNarrationMap,
+      lastResumableNarration,
       playEpisode,
+      restartEpisodeNarration,
+      clearNarrationProgress,
       selectEpisode,
       loadEpisodeOnly,
       warmUpCurrentTrack,

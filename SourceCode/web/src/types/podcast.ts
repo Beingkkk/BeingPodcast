@@ -13,6 +13,7 @@ export interface SiteConfig {
   feishuWikiUrl?: string;
   cfProject: string;
   cfDomain: string;
+  cfAnalyticsToken?: string;
   language: string;
 }
 
@@ -67,6 +68,7 @@ export interface EpisodeItem {
   coverUrl: string;
   coverSmUrl?: string;
   coverHdUrl?: string;
+  ogImageUrl?: string;
   coverSignatureCorner?: CoverSignatureCorner;
   coverPalette?: {
     primary: [number, number, number];

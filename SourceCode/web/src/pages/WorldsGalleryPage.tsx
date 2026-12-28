@@ -38,6 +38,7 @@ export function WorldsGalleryPage() {
     isPlaying,
     isAlbumSession,
     isFloatingSession,
+    savedNarrationMap,
     setAlbumQueue,
     playAlbumFromStart,
     playAlbumTrack,
@@ -348,6 +349,12 @@ export function WorldsGalleryPage() {
                         : 'dimmed'
                       : 'neutral';
                     const epPal = ep.coverPalette || DEFAULT_STUDY_PALETTE;
+                    const savedNarration = savedNarrationMap[ep.slug];
+                    const savedDuration = savedNarration?.duration || ep.durationSec || 0;
+                    const savedRatio =
+                      savedNarration && savedDuration > 0
+                        ? Math.min(1, Math.max(0, savedNarration.time / savedDuration))
+                        : 0;
                     return (
                       <motion.div
                         key={ep.slug}
@@ -375,6 +382,8 @@ export function WorldsGalleryPage() {
                           episode={ep}
                           isPlayingMusic={isActiveMusicTrack && isPlaying}
                           isActiveMusicTrack={isActiveMusicTrack}
+                          narrationProgressTime={savedNarration?.time || 0}
+                          narrationProgressRatio={savedRatio}
                           priority={idx < 3}
                           tone="dark"
                           onPlaySong={handlePlaySongFromCard}

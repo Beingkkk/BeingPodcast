@@ -9,6 +9,7 @@ import {
   collectCoreSiteCharacters,
   collectSiteCharacterProfile,
 } from './lib/font-optimize.mjs';
+import { generateEpisodeOgImage } from './lib/og-image.mjs';
 import { CONFIG_DIR, EPISODES_DIR, WEB_DIR, WEB_PUBLIC_DIR, readJson, writeJson } from './lib/paths.mjs';
 
 export const SYNC_CACHE_VERSION = 1;
@@ -121,7 +122,7 @@ export function saveSyncCache(cacheData, cachePath = DEFAULT_SYNC_CACHE_PATH) {
 export function computeEpisodeMediaVersions(
   ep,
   mediaDir,
-  { coverFile, coverSmFile, coverHdFile, audioFile, themeSongFile, lyricsFile } = {}
+  { coverFile, coverSmFile, coverHdFile, ogImageFile, audioFile, themeSongFile, lyricsFile } = {}
 ) {
   const resolvedAudio =
     audioFile ||
@@ -140,6 +141,9 @@ export function computeEpisodeMediaVersions(
   const resolvedCoverHd =
     coverHdFile ||
     (fs.existsSync(path.join(mediaDir, 'cover-hd.webp')) ? 'cover-hd.webp' : '');
+  const resolvedOg =
+    ogImageFile ||
+    (fs.existsSync(path.join(mediaDir, 'og.jpg')) ? 'og.jpg' : '');
   const resolvedThemeSong =
     themeSongFile ||
     (ep.files?.themeSong && fs.existsSync(path.join(mediaDir, 'theme-song.mp4'))
@@ -153,6 +157,7 @@ export function computeEpisodeMediaVersions(
     cover: resolvedCover ? shortFileHash(path.join(mediaDir, resolvedCover)) : '',
     coverSm: resolvedCoverSm ? shortFileHash(path.join(mediaDir, resolvedCoverSm)) : '',
     coverHd: resolvedCoverHd ? shortFileHash(path.join(mediaDir, resolvedCoverHd)) : '',
+    og: resolvedOg ? shortFileHash(path.join(mediaDir, resolvedOg)) : '',
     audio: fs.existsSync(path.join(mediaDir, resolvedAudio))
       ? shortFileHash(path.join(mediaDir, resolvedAudio))
       : '',
@@ -687,6 +692,93 @@ export function writeEpisodeLyricsFile(
   };
 }
 
+function computeOgMetaFingerprint(ep, site, resolvedThemeSong, coverFp) {
+  const payload = JSON.stringify({
+    v: 2,
+    episodeNumber: ep.episodeNumber || 1,
+    title: ep.title || '',
+    summary: ep.summary || '',
+    createdAt: ep.createdAt || '',
+    publishedAt: ep.publishedAt || '',
+    signatureLine: resolvedThemeSong?.signatureLine || '',
+    songTitle: resolvedThemeSong?.title || '',
+    siteTitle: site?.title || '',
+    enTitle: site?.enTitle || '',
+    domain: site?.cfDomain || site?.siteUrl || '',
+    coverFp: coverFp || '',
+  });
+  return createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, 12);
+}
+
+/**
+ * Incrementally generate a 1200x630 darkroom oil-painting OG share card (`og.jpg`)
+ * under `public/media/<slug>/`, reusing cached output whenever cover & metadata are unchanged.
+ */
+export function writeEpisodeOgImageFile(
+  ep,
+  {
+    site,
+    distDir,
+    destDir,
+    coverPalette,
+    resolvedThemeSong,
+    cacheEntry = null,
+    force = false,
+  } = {}
+) {
+  const coverName = ep.files?.cover || 'cover.svg';
+  const srcCoverPath = path.join(distDir, coverName);
+  const coverFp =
+    fs.existsSync(srcCoverPath) && fs.statSync(srcCoverPath).isFile()
+      ? fileStatFingerprint(srcCoverPath)
+      : '';
+  const ogMetaFp = computeOgMetaFingerprint(ep, site, resolvedThemeSong, coverFp);
+  const outPath = path.join(destDir, 'og.jpg');
+
+  const cacheHit =
+    !force &&
+    Boolean(cacheEntry?.ogFile === 'og.jpg') &&
+    cacheEntry.ogMetaFp === ogMetaFp &&
+    fs.existsSync(outPath) &&
+    fs.statSync(outPath).size > 4096;
+
+  if (cacheHit) {
+    return {
+      ogFile: 'og.jpg',
+      ogHash: shortFileHash(outPath),
+      ogMetaFp,
+      reused: true,
+    };
+  }
+
+  const isRasterCover = /\.(png|jpe?g|webp)$/i.test(coverName) && fs.existsSync(srcCoverPath);
+  const generated = generateEpisodeOgImage({
+    episode: ep,
+    site,
+    coverPath: isRasterCover ? srcCoverPath : '',
+    coverPalette,
+    signatureLine: resolvedThemeSong?.signatureLine || '',
+    songTitle: resolvedThemeSong?.title || '',
+    outPath,
+  });
+
+  if (!generated) {
+    return {
+      ogFile: fs.existsSync(outPath) ? 'og.jpg' : null,
+      ogHash: fs.existsSync(outPath) ? shortFileHash(outPath) : '',
+      ogMetaFp: '',
+      reused: false,
+    };
+  }
+
+  return {
+    ogFile: generated.fileName,
+    ogHash: shortFileHash(outPath),
+    ogMetaFp,
+    reused: false,
+  };
+}
+
 /**
  * Build a catalog episode entry from episode.json and dist/ files.
  * Returns null if required audio or transcript files are missing.
@@ -700,6 +792,7 @@ export function buildCatalogEpisode(ep, {
   coverFileOverride,
   coverSmFileOverride,
   coverHdFileOverride,
+  ogImageFileOverride,
   coverPalette,
   audioFileOverride,
   audioBytesOverride,
@@ -762,6 +855,12 @@ export function buildCatalogEpisode(ep, {
       coverHdUrl: appendVersion(
         `${mediaPrefix}${relBase}/${coverHdFileOverride}`,
         mediaVersions?.coverHd
+      ),
+    }),
+    ...(ogImageFileOverride && {
+      ogImageUrl: appendVersion(
+        `${mediaPrefix}${relBase}/${ogImageFileOverride}`,
+        mediaVersions?.og
       ),
     }),
     ...(coverSignatureCorner && { coverSignatureCorner }),
@@ -884,15 +983,14 @@ function main() {
 
       let prepared = null;
       let lyricsOutput = null;
+      let ogOutput = null;
       if (!args.skipCopy) {
+        const prevCacheEntry = syncCache.episodes?.[ep.slug] || null;
         prepared = prepareEpisodeWebFiles(ep, distDir, episodePublicMediaDir, {
-          cacheEntry: syncCache.episodes?.[ep.slug] || null,
+          cacheEntry: prevCacheEntry,
           force: args.force,
-          preserveExtraFiles: ['lyrics.json'],
+          preserveExtraFiles: ['lyrics.json', 'og.jpg'],
         });
-        nextCacheEpisodes[ep.slug] = prepared.cacheEntry;
-        if (prepared.cacheStats?.fullyReused) incrementalReusedEpisodes += 1;
-        else rebuiltEpisodes += 1;
 
         lyricsOutput = writeEpisodeLyricsFile(ep, {
           distDir,
@@ -900,6 +998,24 @@ function main() {
           lyricTimelinePath,
           resolvedThemeSong,
         });
+
+        ogOutput = writeEpisodeOgImageFile(ep, {
+          site,
+          distDir,
+          destDir: episodePublicMediaDir,
+          coverPalette: prepared.coverPalette,
+          resolvedThemeSong,
+          cacheEntry: prevCacheEntry,
+          force: args.force,
+        });
+
+        nextCacheEpisodes[ep.slug] = {
+          ...prepared.cacheEntry,
+          ogFile: ogOutput.ogFile,
+          ogMetaFp: ogOutput.ogMetaFp,
+        };
+        if (prepared.cacheStats?.fullyReused && ogOutput.reused) incrementalReusedEpisodes += 1;
+        else rebuiltEpisodes += 1;
       }
 
       const fallbackVersionDir =
@@ -915,6 +1031,10 @@ function main() {
       const fallbackCoverHdFile =
         !prepared && fs.existsSync(path.join(fallbackVersionDir, 'cover-hd.webp'))
           ? 'cover-hd.webp'
+          : undefined;
+      const fallbackOgFile =
+        !ogOutput && fs.existsSync(path.join(fallbackVersionDir, 'og.jpg'))
+          ? 'og.jpg'
           : undefined;
       const fallbackAudioFile =
         !prepared && fs.existsSync(path.join(fallbackVersionDir, 'audio.mp4'))
@@ -937,12 +1057,14 @@ function main() {
         !prepared && fs.existsSync(fallbackLyricsPath) ? 'lyrics.json' : undefined;
 
       const effectiveLyricsFile = lyricsOutput?.lyricsFile || fallbackLyricsFile;
+      const effectiveOgFile = ogOutput?.ogFile || fallbackOgFile;
       const baseVersions =
         prepared?.mediaVersions ||
         computeEpisodeMediaVersions(ep, fallbackVersionDir, {
           coverFile: fallbackCoverFile,
           coverSmFile: fallbackCoverSmFile,
           coverHdFile: fallbackCoverHdFile,
+          ogImageFile: effectiveOgFile,
           audioFile: fallbackAudioFile,
           themeSongFile: fallbackThemeSongFile,
           lyricsFile: effectiveLyricsFile,
@@ -950,6 +1072,7 @@ function main() {
       const mediaVersions = {
         ...baseVersions,
         ...(lyricsOutput?.lyricsHash ? { lyrics: lyricsOutput.lyricsHash } : {}),
+        ...(ogOutput?.ogHash ? { og: ogOutput.ogHash } : {}),
       };
 
       const catalogItem = buildCatalogEpisode(ep, {
@@ -959,6 +1082,7 @@ function main() {
         coverFileOverride: prepared?.coverFile || fallbackCoverFile,
         coverSmFileOverride: prepared?.coverSmFile || fallbackCoverSmFile,
         coverHdFileOverride: prepared?.coverHdFile || fallbackCoverHdFile,
+        ogImageFileOverride: effectiveOgFile,
         coverPalette:
           prepared?.coverPalette || existingEpisodeMap.get(ep.slug)?.coverPalette || undefined,
         audioFileOverride: prepared?.audioFile || fallbackAudioFile,

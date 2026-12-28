@@ -4,6 +4,8 @@ import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
+// @ts-expect-error ESM pipeline helper consumed directly by Vite build & Node tests
+import { injectCloudflareAnalytics, renderEpisodeStaticHtml } from '../pipeline/lib/episode-html.mjs';
 
 interface EditorialFontChunk {
   index?: number;
@@ -42,13 +44,30 @@ interface FontManifest {
   }>;
 }
 
+interface CatalogSiteBootstrap {
+  title?: string;
+  enTitle?: string;
+  description?: string;
+  siteUrl?: string;
+  cfAnalyticsToken?: string;
+}
+
 interface CatalogBootstrap {
+  site?: CatalogSiteBootstrap;
   episodes?: Array<{
+    slug?: string;
     episodeNumber?: number;
+    title?: string;
+    summary?: string;
     publishedAt?: string;
     coverUrl?: string;
     coverSmUrl?: string;
+    ogImageUrl?: string;
     transcriptUrl?: string;
+    themeSong?: {
+      title?: string;
+      signatureLine?: string;
+    };
   }>;
 }
 
@@ -70,12 +89,29 @@ function computeFileHash8(filePath: string): string {
   }
 }
 
-function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
+function podcastPreloadAndFontsPlugin(catalogVersion: string, isBuild: boolean): Plugin {
   const publicDir = path.resolve(__dirname, 'public');
+  const siteConfigPath = path.resolve(__dirname, '..', 'config', 'site.json');
 
   return {
     name: 'podcast-preload-and-fonts',
-    transformIndexHtml(html) {
+    configurePreviewServer(server) {
+      // Simulate Cloudflare Pages Pretty URLs locally so `/episode/<slug>` serves `dist/episode/<slug>.html`
+      const distDir = path.resolve(__dirname, 'dist');
+      server.middlewares.use((req, _res, next) => {
+        const rawUrl = req.url || '';
+        const [pathname, query] = rawUrl.split('?');
+        const match = pathname.match(/^\/episode\/([A-Za-z0-9_-]+)\/?$/);
+        if (match) {
+          const flatHtmlPath = path.join(distDir, 'episode', `${match[1]}.html`);
+          if (fs.existsSync(flatHtmlPath)) {
+            req.url = `/episode/${match[1]}.html${query ? `?${query}` : ''}`;
+          }
+        }
+        next();
+      });
+    },
+    transformIndexHtml(html, ctx) {
       const tags: HtmlTagDescriptor[] = [];
 
       const catalogPreloadHref = catalogVersion
@@ -237,7 +273,36 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
         });
       }
 
-      return { html, tags };
+      const siteConfig =
+        readJsonSafe<CatalogSiteBootstrap>(siteConfigPath) || catalog?.site || undefined;
+      const analyticsToken = isBuild
+        ? (process.env.VITE_CF_ANALYTICS_TOKEN || siteConfig?.cfAnalyticsToken || '').trim()
+        : '';
+      let finalHtml = analyticsToken ? injectCloudflareAnalytics(html, analyticsToken) : html;
+
+      // In dev server mode, also rewrite per-episode OG metadata & cover preload for `/episode/<slug>`
+      if (!isBuild && ctx?.originalUrl && Array.isArray(catalog?.episodes)) {
+        const pathname = ctx.originalUrl.split('?')[0];
+        const match = pathname.match(/^\/episode\/([A-Za-z0-9_-]+)\/?$/);
+        if (match) {
+          const matchedEp = catalog.episodes.find((ep) => ep?.slug === match[1]);
+          if (matchedEp) {
+            // Strip default latest-episode image preloads from `tags` and let renderEpisodeStaticHtml emit episode preloads
+            for (let i = tags.length - 1; i >= 0; i -= 1) {
+              const t = tags[i];
+              if (t.tag === 'link' && t.attrs?.rel === 'preload' && t.attrs?.as === 'image') {
+                tags.splice(i, 1);
+              }
+            }
+            finalHtml = renderEpisodeStaticHtml(finalHtml, {
+              episode: matchedEp,
+              site: siteConfig || {},
+            });
+          }
+        }
+      }
+
+      return { html: finalHtml, tags };
     },
     closeBundle() {
       const distDir = path.resolve(__dirname, 'dist');
@@ -252,11 +317,32 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
       if (fs.existsSync(distFontManifest)) {
         fs.rmSync(distFontManifest, { force: true });
       }
+
+      // Emit flat `dist/episode/<slug>.html` static entrypoints for per-episode OG share cards
+      // and episode-matched cover preloads (Cloudflare Pages Pretty URLs serves `/episode/<slug>` with 200 & zero 308)
+      const distIndexPath = path.join(distDir, 'index.html');
+      const catalog = readJsonSafe<CatalogBootstrap>(path.join(publicDir, 'data', 'catalog.json'));
+      const siteConfig =
+        readJsonSafe<CatalogSiteBootstrap>(siteConfigPath) || catalog?.site || {};
+      if (fs.existsSync(distIndexPath) && Array.isArray(catalog?.episodes)) {
+        const baseIndexHtml = fs.readFileSync(distIndexPath, 'utf8');
+        const episodeOutDir = path.join(distDir, 'episode');
+        fs.rmSync(episodeOutDir, { recursive: true, force: true });
+        fs.mkdirSync(episodeOutDir, { recursive: true });
+        for (const ep of catalog.episodes) {
+          if (!ep?.slug || !/^[A-Za-z0-9_-]+$/.test(ep.slug)) continue;
+          const episodeHtml = renderEpisodeStaticHtml(baseIndexHtml, {
+            episode: ep,
+            site: siteConfig,
+          });
+          fs.writeFileSync(path.join(episodeOutDir, `${ep.slug}.html`), episodeHtml, 'utf8');
+        }
+      }
     },
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const publicDir = path.resolve(__dirname, 'public');
   const catalogVersion = computeFileHash8(path.join(publicDir, 'data', 'catalog.json'));
 
@@ -264,7 +350,11 @@ export default defineConfig(() => {
     define: {
       __CATALOG_VERSION__: JSON.stringify(catalogVersion),
     },
-    plugins: [react(), tailwindcss(), podcastPreloadAndFontsPlugin(catalogVersion)],
+    plugins: [
+      react(),
+      tailwindcss(),
+      podcastPreloadAndFontsPlugin(catalogVersion, command === 'build'),
+    ],
     build: {
       rollupOptions: {
         output: {
