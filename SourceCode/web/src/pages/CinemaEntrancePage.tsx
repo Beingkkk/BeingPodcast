@@ -44,6 +44,7 @@ const VinylSideBModal = lazy(() =>
 );
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
+import { useEpisodeLyrics } from '../hooks/useEpisodeLyrics';
 import { dispatchBlueprintToggle } from '../lib/blueprintTrigger';
 import { getImpastoSheenTexture } from '../lib/blurBackdrop';
 import { getCircadianMood } from '../lib/circadianMood';
@@ -61,6 +62,7 @@ import {
   formatEpisodeDateTimeTooltip,
   formatPadNumber,
   getSignatureLyricLine,
+  hasEpisodeTimedLyrics,
   resolveActiveLyricState,
   resolveEpisodeCoverUrl,
   resolveMediaUrl,
@@ -69,7 +71,7 @@ import {
 import { getOrbitCoord } from '../lib/orbitMeta';
 import { useIsDesktopLg, useIsMobileViewport } from '../lib/perfProfile';
 import { preloadSpreadReaderPage, preloadWorldsGalleryPage } from '../lib/routePreload';
-import type { EpisodeItem, TranscriptData } from '../types/podcast';
+import type { EpisodeItem, EpisodeLyricsData, TranscriptData } from '../types/podcast';
 
 interface CinemaEntrancePageProps {
   openAboutOnMount?: boolean;
@@ -123,6 +125,7 @@ function rgbStr(c: [number, number, number], a: number): string {
 interface CinemaLiveCaptionProps {
   episode: EpisodeItem;
   transcript: TranscriptData | null;
+  lyricsData: EpisodeLyricsData | null;
   palettePrimary: [number, number, number];
   isNarrationActive: boolean;
   isNarrationPlaying: boolean;
@@ -133,6 +136,7 @@ interface CinemaLiveCaptionProps {
 const CinemaLiveCaption = memo(function CinemaLiveCaption({
   episode,
   transcript,
+  lyricsData,
   palettePrimary,
   isNarrationActive,
   isNarrationPlaying,
@@ -160,7 +164,7 @@ const CinemaLiveCaption = memo(function CinemaLiveCaption({
       return `static\u0000${episode.summary || getSignatureLyricLine(episode)}`;
     }
     if (isMusicActive) {
-      const lyricState = resolveActiveLyricState(episode, t);
+      const lyricState = resolveActiveLyricState(episode, t, lyricsData);
       if (lyricState) {
         return lyricState.text
           ? `${lyricState.phase}\u0000${lyricState.text}`
@@ -765,6 +769,10 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     focusedEpisode && currentEpisode?.slug === focusedEpisode.slug && trackMode === 'narration'
   );
   const isFocusedNarrationPlaying = isFocusedNarrationActive && isPlaying;
+  const { lyricsData: focusedLyrics } = useEpisodeLyrics(
+    focusedEpisode,
+    Boolean(focusedEpisode && isFocusedMusicActive && hasEpisodeTimedLyrics(focusedEpisode))
+  );
   const stageRhythmMode: RhythmLightMode = isFocusedMusicPlaying
     ? 'music'
     : isFocusedNarrationPlaying
@@ -1420,6 +1428,7 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
                       <CinemaLiveCaption
                         episode={focusedEpisode}
                         transcript={focusedTranscript}
+                        lyricsData={focusedLyrics}
                         palettePrimary={palette.primary}
                         isNarrationActive={isFocusedNarrationActive}
                         isNarrationPlaying={isFocusedNarrationPlaying}

@@ -29,6 +29,7 @@ import { VinylSleeveArt } from '../components/VinylSleeveArt';
 import { usePlayer, usePlayerTime, type TrackMode } from '../context/PlayerContext';
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
+import { useEpisodeLyrics } from '../hooks/useEpisodeLyrics';
 import { copyTextToClipboard } from '../lib/clipboard';
 import {
   buildFallbackPigmentSwatches,
@@ -45,6 +46,8 @@ import {
   formatEpisodeDateTimeTooltip,
   formatPadNumber,
   formatTime,
+  hasEpisodeLyrics,
+  hasEpisodeTimedLyrics,
   resolveEpisodeCoverUrl,
   resolveMediaUrl,
   sortEpisodesChronological,
@@ -269,9 +272,12 @@ export function SpreadReaderPage() {
   const isNarrationActive = isThisEpisode && trackMode === 'narration';
   const isNarrationPlaying = isNarrationActive && isPlaying;
   const hasPlayableMusic = Boolean(activeEpisode?.themeSong?.audioUrl);
-  const hasLyrics = Boolean(activeEpisode?.themeSong?.lyrics?.trim());
-  const hasTimedLyrics =
-    hasPlayableMusic && Boolean(activeEpisode?.themeSong?.lyricTimings?.length);
+  const hasLyrics = hasEpisodeLyrics(activeEpisode);
+  const hasTimedLyrics = hasEpisodeTimedLyrics(activeEpisode);
+  const { lyricsData: activeLyrics, loading: lyricsLoading } = useEpisodeLyrics(
+    activeEpisode,
+    Boolean(activeEpisode && hasLyrics)
+  );
 
   // 路由进入新篇章时同步视图：未点击播放时不默认切换全局音频；
   // 若此前已有正在播放或未关闭的会话，无论是否同一篇都让其继续，绝不掐停。
@@ -293,7 +299,7 @@ export function SpreadReaderPage() {
       setContentTab('article');
     } else if (trackMode === 'music') {
       setSelectedTrack('music');
-      setContentTab(activeEpisode.themeSong?.lyrics?.trim() ? 'lyrics' : 'article');
+      setContentTab(hasEpisodeLyrics(activeEpisode) ? 'lyrics' : 'article');
     } else {
       setSelectedTrack('narration');
       setContentTab('article');
@@ -333,7 +339,7 @@ export function SpreadReaderPage() {
     ) {
       syncedRouteSlugRef.current = currentEpisode.slug;
       setSelectedTrack('music');
-      setContentTab(currentEpisode.themeSong?.lyrics?.trim() ? 'lyrics' : 'article');
+      setContentTab(hasEpisodeLyrics(currentEpisode) ? 'lyrics' : 'article');
       navigate(`/episode/${currentEpisode.slug}`, { replace: true });
     } else {
       wasAlignedToActiveSlugRef.current = false;
@@ -581,7 +587,7 @@ export function SpreadReaderPage() {
       }
       if (sameAsCurrent && trackMode === 'music') {
         setSelectedTrack('music');
-        setContentTab(target.themeSong?.lyrics?.trim() ? 'lyrics' : 'article');
+        setContentTab(hasEpisodeLyrics(target) ? 'lyrics' : 'article');
       } else {
         setSelectedTrack('narration');
         setContentTab('article');
@@ -614,7 +620,7 @@ export function SpreadReaderPage() {
       if (!target || target.slug === activeEpisode.slug) return;
       syncedRouteSlugRef.current = target.slug;
       setSelectedTrack('music');
-      setContentTab(target.themeSong?.lyrics?.trim() ? 'lyrics' : 'article');
+      setContentTab(hasEpisodeLyrics(target) ? 'lyrics' : 'article');
       playAlbumTrack(target, { queue: playableSongs, resetPosition: true });
       navigate(`/episode/${target.slug}`);
     },
@@ -1291,8 +1297,9 @@ export function SpreadReaderPage() {
 
                     <LyricsView
                       title={activeEpisode.themeSong?.title}
-                      lyrics={activeEpisode.themeSong?.lyrics}
-                      lyricTimings={activeEpisode.themeSong?.lyricTimings}
+                      lyrics={activeLyrics?.lyrics ?? activeEpisode.themeSong?.lyrics}
+                      lyricTimings={activeLyrics?.lyricTimings ?? activeEpisode.themeSong?.lyricTimings}
+                      loading={lyricsLoading}
                       isMusicActive={isMusicActive}
                       following={followLyrics}
                       hasAudio={hasPlayableMusic}
@@ -1588,6 +1595,7 @@ export function SpreadReaderPage() {
             totalEpisodes={orderedEpisodes.length || 7}
             palette={coverPalette}
             transcript={transcript}
+            lyricsData={activeLyrics}
             onPlaySong={hasPlayableMusic ? () => handleToggleCurrentMusic() : undefined}
             onPlayNarration={activeEpisode?.audioUrl ? () => handleToggleCurrentNarration() : undefined}
             onClose={() => setImmersionOpen(false)}

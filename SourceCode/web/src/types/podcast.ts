@@ -24,11 +24,24 @@ export interface Column {
   order: number;
 }
 
+export interface EpisodeLyricsData {
+  slug: string;
+  lyrics: string;
+  lyricTimings?: [start: number, end: number][];
+  styleTags?: string;
+  sunoUrl?: string;
+}
+
 export interface ThemeSongInfo {
   title: string;
   audioUrl?: string;
   audioBytes?: number;
   durationSec: number;
+  signatureLine?: string;
+  tempoLabel?: string;
+  hasLyrics?: boolean;
+  hasTimedLyrics?: boolean;
+  lyricsUrl?: string;
   styleTags?: string;
   lyrics?: string;
   lyricTimings?: [start: number, end: number][];

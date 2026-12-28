@@ -1,4 +1,4 @@
-import type { ActiveTranscriptPosition, EpisodeItem, Sentence, TranscriptData } from '../types/podcast';
+import type { ActiveTranscriptPosition, EpisodeItem, EpisodeLyricsData, Sentence, TranscriptData } from '../types/podcast';
 
 /**
  * Resolve media asset URLs cleanly for both local Pages hosting and external R2 buckets.
@@ -120,11 +120,29 @@ export function extractLyricLines(rawLyrics?: string): string[] {
   return parsed;
 }
 
+export function hasEpisodeLyrics(episode: EpisodeItem | null | undefined): boolean {
+  if (!episode?.themeSong) return false;
+  return Boolean(
+    episode.themeSong.hasLyrics ||
+      episode.themeSong.lyricsUrl ||
+      episode.themeSong.lyrics?.trim()
+  );
+}
+
+export function hasEpisodeTimedLyrics(episode: EpisodeItem | null | undefined): boolean {
+  if (!episode?.themeSong?.audioUrl) return false;
+  return Boolean(
+    episode.themeSong.hasTimedLyrics || episode.themeSong.lyricTimings?.length
+  );
+}
+
 /**
  * Pick one poetic signature lyric line (preferring the first line of [Chorus], excluding [Pre-Chorus])
  * to float quietly beneath the featured album sleeve when idle.
  */
 export function getSignatureLyricLine(episode: EpisodeItem): string {
+  const precomputed = episode.themeSong?.signatureLine?.trim();
+  if (precomputed) return precomputed;
   const raw = episode.themeSong?.lyrics;
   if (!raw) return episode.summary || '';
   const lines = raw.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim());
@@ -208,14 +226,17 @@ export function resolveLyricTimingState(
 
 /**
  * Resolve the semantic lyric phase and active text at a given playback timestamp.
+ * Accepts optional lazy-loaded `EpisodeLyricsData` when lyrics are externalized from `catalog.json`.
  * Returns null only when the episode lacks a valid synced lyric timeline.
  */
 export function resolveActiveLyricState(
   episode: EpisodeItem,
-  currentTime: number
+  currentTime: number,
+  lyricsOverride?: EpisodeLyricsData | null
 ): ActiveLyricState | null {
-  const timings = episode.themeSong?.lyricTimings;
-  const lines = extractLyricLines(episode.themeSong?.lyrics);
+  const timings = lyricsOverride?.lyricTimings ?? episode.themeSong?.lyricTimings;
+  const rawLyrics = lyricsOverride?.lyrics ?? episode.themeSong?.lyrics;
+  const lines = extractLyricLines(rawLyrics);
   if (!timings?.length || timings.length !== lines.length) return null;
   const state = resolveLyricTimingState(timings, currentTime);
   if (!state) return null;
@@ -228,8 +249,12 @@ export function resolveActiveLyricState(
 /**
  * Resolve the currently displayed lyric line (including short inter-line holds) at a given playback timestamp.
  */
-export function getActiveLyricLine(episode: EpisodeItem, currentTime: number): string | null {
-  return resolveActiveLyricState(episode, currentTime)?.text ?? null;
+export function getActiveLyricLine(
+  episode: EpisodeItem,
+  currentTime: number,
+  lyricsOverride?: EpisodeLyricsData | null
+): string | null {
+  return resolveActiveLyricState(episode, currentTime, lyricsOverride)?.text ?? null;
 }
 
 /**

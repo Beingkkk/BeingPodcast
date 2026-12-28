@@ -8,8 +8,15 @@ import { CONFIG_DIR, EPISODES_DIR, WEB_DIR, WEB_PUBLIC_DIR, readJson } from './p
 const CF_PAGES_MAX_FILE_BYTES = 25 * 1024 * 1024;
 const COVER_MAX_BYTES = 260 * 1024;
 const COVER_SM_MAX_BYTES = 110 * 1024;
+const CORE_FONT_WARN_BYTES = 105 * 1024;
 const CORE_FONT_MAX_BYTES = 120 * 1024;
-const TOTAL_EDITORIAL_FONT_MAX_BYTES = 320 * 1024;
+const EXTRA_FONT_CHUNK_WARN_BYTES = 52 * 1024;
+const EXTRA_FONT_CHUNK_MAX_BYTES = 60 * 1024;
+const LEGACY_TOTAL_EDITORIAL_FONT_MAX_BYTES = 320 * 1024;
+const CATALOG_WARN_BYTES = 100 * 1024;
+const CATALOG_MAX_BYTES = 150 * 1024;
+const CAPACITY_P2_EPISODE_WARN = 24;
+const CAPACITY_P3_MEDIA_WARN_BYTES = 200 * 1024 * 1024;
 const NARRATION_MAX_KBPS = 96;
 const THEME_SONG_MAX_KBPS = 144;
 const RESERVED_CF_PROJECT = 'being-site';
@@ -166,11 +173,18 @@ function parseVersionedPath(rawUrl) {
   }
 }
 
+function isLinkPreloaded(linkTags, assetUrl) {
+  if (!assetUrl || !linkTags.length) return false;
+  const escaped = assetUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hrefRe = new RegExp(`href=["']${escaped}["']`, 'i');
+  return linkTags.some((tag) => /\brel=["']preload["']/i.test(tag) && hrefRe.test(tag));
+}
+
 /**
  * Run all pre-deploy architecture gates against the built `dist/` and `public/` outputs.
- * Fails fast on any regression that could reintroduce stale caches, black-screen 404s,
- * oversized audio bitrates, bloated/incomplete fonts, oversized Pages uploads, or deploys
- * to the reserved main site.
+ * Enforces hard red-line blocks (stale caches, black-screen 404s, oversized audio bitrates,
+ * bloated/incomplete fonts, catalog bloat, oversized Pages uploads, reserved main site deploys)
+ * and emits 80% yellow-line capacity watermark warnings ahead of scale transitions.
  */
 export function runDeployPreflight({
   distDir = path.join(WEB_DIR, 'dist'),
@@ -182,6 +196,11 @@ export function runDeployPreflight({
 } = {}) {
   const errors = [];
   const warnings = [];
+  let catalogBytes = 0;
+  let coreFontBytes = 0;
+  let extraChunkCount = 0;
+  let maxExtraChunkBytes = 0;
+  let mediaBytes = 0;
 
   // 1. Cloudflare Pages 项目名防误发保护
   if (!site?.cfProject) {
@@ -221,14 +240,24 @@ export function runDeployPreflight({
     }
   }
 
-  // 5. catalog.json 存在性、版本号与媒体强版本校验
+  // 5. catalog.json 存在性、体积水位、版本号与媒体强版本校验
   const distCatalogPath = path.join(distDir, 'data', 'catalog.json');
   let catalog = null;
   let catalogHash = '';
   if (!fs.existsSync(distCatalogPath)) {
     errors.push('构建产物缺少 dist/data/catalog.json');
   } else {
+    catalogBytes = fs.statSync(distCatalogPath).size;
     catalogHash = shortFileHash8(distCatalogPath);
+    if (catalogBytes > CATALOG_MAX_BYTES) {
+      errors.push(
+        `dist/data/catalog.json 超过 150 KB 红线（实测 ${(catalogBytes / 1024).toFixed(1)} KB），请确认歌词已外置至 lyrics.json 或启动目录分片`
+      );
+    } else if (catalogBytes > CATALOG_WARN_BYTES) {
+      warnings.push(
+        `[容量水位] catalog.json 已达 ${(catalogBytes / 1024).toFixed(1)} KB（预警线 100 KB / 红线 150 KB），建议规划按年目录分片`
+      );
+    }
     try {
       catalog = JSON.parse(fs.readFileSync(distCatalogPath, 'utf8'));
     } catch (err) {
@@ -275,8 +304,20 @@ export function runDeployPreflight({
     if (episodes.length === 0) {
       errors.push('dist/data/catalog.json 不包含任何可发布单集');
     }
+    if (episodes.length >= CAPACITY_P2_EPISODE_WARN) {
+      warnings.push(
+        `[容量水位] 已发布 ${episodes.length} 期（>= ${CAPACITY_P2_EPISODE_WARN} 期），建议启动扩容第二期 P2（游标尺窗口化、/worlds 分批与检索、色谱聚类）`
+      );
+    }
 
     for (const ep of episodes) {
+      const needsLyricsUrl = Boolean(ep.themeSong?.hasLyrics && !ep.themeSong?.lyrics);
+      if (ep.themeSong?.lyricsUrl && (ep.themeSong?.lyrics || ep.themeSong?.lyricTimings)) {
+        errors.push(
+          `单集 ${ep.slug} 已外置 lyricsUrl 但仍在 catalog.json 重复内联全量歌词或时间轴`
+        );
+      }
+
       const mediaFields = [
         ['audioUrl', ep.audioUrl, true],
         ['coverSmUrl', ep.coverSmUrl, false],
@@ -284,6 +325,7 @@ export function runDeployPreflight({
         ['coverHdUrl', ep.coverHdUrl, false],
         ['transcriptUrl', ep.transcriptUrl, true],
         ['themeSong.audioUrl', ep.themeSong?.audioUrl, false],
+        ['themeSong.lyricsUrl', ep.themeSong?.lyricsUrl, needsLyricsUrl],
       ];
 
       for (const [label, rawUrl, required] of mediaFields) {
@@ -335,6 +377,11 @@ export function runDeployPreflight({
                 `单集 ${ep.slug} 的 ${label} 使用了 .m4a 后缀（${pathOnly}）；Cloudflare CDN 默认不缓存 .m4a 会导致 DYNAMIC 且忽略 Range 206，必须改用音频型 .mp4（audio/mp4）或 .mp3`
               );
             }
+            if (label === 'audioUrl' && ep.durationSec >= 30 && bytes < 8192) {
+              errors.push(
+                `单集 ${ep.slug} 朗读音频疑似截断或损坏（仅 ${bytes} B，时长 ${ep.durationSec}s），请重跑 sync-site.mjs --force`
+              );
+            }
             if (label === 'audioUrl' && bytes > 8192 && ep.durationSec > 0) {
               const avgKbps = (bytes * 8) / ep.durationSec / 1000;
               if (avgKbps > NARRATION_MAX_KBPS) {
@@ -342,6 +389,11 @@ export function runDeployPreflight({
                   `单集 ${ep.slug} 朗读音频码率超标（实测 ${avgKbps.toFixed(1)} kbps，红线 <= ${NARRATION_MAX_KBPS} kbps），请确认 ffmpeg 可用并重跑 sync-site.mjs`
                 );
               }
+            }
+            if (label === 'themeSong.audioUrl' && ep.themeSong?.durationSec >= 30 && bytes < 8192) {
+              errors.push(
+                `单集 ${ep.slug} 原声曲音频疑似截断或损坏（仅 ${bytes} B，时长 ${ep.themeSong.durationSec}s），请重跑 sync-site.mjs --force`
+              );
             }
             if (label === 'themeSong.audioUrl' && bytes > 8192 && ep.themeSong?.durationSec > 0) {
               const avgKbps = (bytes * 8) / ep.themeSong.durationSec / 1000;
@@ -357,19 +409,23 @@ export function runDeployPreflight({
     }
   }
 
-  // 7. 字体子集完整性、体积预算与禁止预加载正文扩展包校验
+  // 7. 字体子集完整性、多片按需预算与禁止预加载正文扩展切片校验
   const publicFontManifestPath = path.join(publicDir, 'fonts', 'manifest.json');
   if (!fs.existsSync(publicFontManifestPath)) {
     errors.push(`缺少字体构建清单：${publicFontManifestPath}`);
   } else {
     try {
       const fm = JSON.parse(fs.readFileSync(publicFontManifestPath, 'utf8'));
+      const linkTags = distIndexHtml ? distIndexHtml.match(/<link\b[^>]*>/gi) || [] : [];
       if (fm.stale) {
         errors.push(
           `自托管字体子集已标记过期（manifest charCount=${fm.editorial?.totalCharCount ?? fm.editorial?.charCount ?? 0}，期望=${fm.expectedCharCount ?? 0}），请在含 fontTools 环境下重跑 sync-site.mjs`
         );
       }
-      let totalEditorialFontBytes = 0;
+      const chunks = Array.isArray(fm.editorialChunks) ? fm.editorialChunks : [];
+      const hasMultiChunks = chunks.length > 0;
+      const hasLegacyExtra = Boolean(fm.editorialExtra?.url);
+
       if (!fm.editorial?.url) {
         errors.push('字体清单缺少自托管中文字体 editorial 项');
       } else {
@@ -377,37 +433,76 @@ export function runDeployPreflight({
         if (!fs.existsSync(woffFile)) {
           errors.push(`构建产物缺少中文字体文件：${fm.editorial.url}`);
         } else {
-          const coreBytes = fs.statSync(woffFile).size;
-          totalEditorialFontBytes += coreBytes;
-          if (fm.editorialExtra?.url && coreBytes > CORE_FONT_MAX_BYTES) {
+          coreFontBytes = fs.statSync(woffFile).size;
+          if ((hasMultiChunks || hasLegacyExtra) && coreFontBytes > CORE_FONT_MAX_BYTES) {
             errors.push(
-              `首屏核心中文字体超过 120 KB 红线（实测 ${Math.round(coreBytes / 1024)} KB），请检查核心字符集是否掺入正文或注释`
+              `首屏核心中文字体超过 120 KB 红线（实测 ${Math.round(coreFontBytes / 1024)} KB），请检查核心字符集是否掺入正文、注释或过多历史篇`
+            );
+          } else if ((hasMultiChunks || hasLegacyExtra) && coreFontBytes > CORE_FONT_WARN_BYTES) {
+            warnings.push(
+              `[容量水位] 首屏核心中文字体已达 ${Math.round(coreFontBytes / 1024)} KB（预警线 105 KB / 红线 120 KB）`
             );
           }
         }
       }
-      if (fm.editorialExtra?.url) {
+
+      if (hasMultiChunks) {
+        extraChunkCount = chunks.length;
+        for (const chunk of chunks) {
+          if (!chunk?.url) {
+            errors.push('字体清单 editorialChunks 存在缺少 url 的切片项');
+            continue;
+          }
+          const chunkFile = path.join(distDir, chunk.url.replace(/^\/+/, ''));
+          if (!fs.existsSync(chunkFile)) {
+            errors.push(`构建产物缺少按需扩展中文字体切片：${chunk.url}`);
+          } else {
+            const cBytes = fs.statSync(chunkFile).size;
+            if (cBytes > maxExtraChunkBytes) maxExtraChunkBytes = cBytes;
+            if (cBytes > EXTRA_FONT_CHUNK_MAX_BYTES) {
+              errors.push(
+                `按需扩展中文字体切片 ${path.basename(chunk.url)} 超过 60 KB 红线（实测 ${Math.round(cBytes / 1024)} KB）`
+              );
+            } else if (cBytes > EXTRA_FONT_CHUNK_WARN_BYTES) {
+              warnings.push(
+                `[容量水位] 扩展字体切片 ${path.basename(chunk.url)} 已达 ${Math.round(cBytes / 1024)} KB（预警线 52 KB / 红线 60 KB）`
+              );
+            }
+          }
+          if (isLinkPreloaded(linkTags, chunk.url)) {
+            errors.push(`dist/index.html 不得预加载按需正文扩展字体切片：${chunk.url}`);
+          }
+        }
+
+        if (!fm.editorialChunksCss?.url) {
+          errors.push('字体清单包含 editorialChunks 但缺少外置样式表 editorialChunksCss');
+        } else {
+          const cssFile = path.join(distDir, fm.editorialChunksCss.url.replace(/^\/+/, ''));
+          if (!fs.existsSync(cssFile)) {
+            errors.push(`构建产物缺少扩展字体样式表：${fm.editorialChunksCss.url}`);
+          }
+          if (distIndexHtml && !distIndexHtml.includes(fm.editorialChunksCss.url)) {
+            errors.push(`dist/index.html 未引用扩展字体样式表：${fm.editorialChunksCss.url}`);
+          }
+        }
+      } else if (hasLegacyExtra) {
+        let legacyTotalBytes = coreFontBytes;
         const extraFile = path.join(distDir, fm.editorialExtra.url.replace(/^\/+/, ''));
         if (!fs.existsSync(extraFile)) {
           errors.push(`构建产物缺少按需扩展中文字体文件：${fm.editorialExtra.url}`);
         } else {
-          totalEditorialFontBytes += fs.statSync(extraFile).size;
+          legacyTotalBytes += fs.statSync(extraFile).size;
         }
-        const escapedExtraUrl = fm.editorialExtra.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const linkTags = distIndexHtml ? distIndexHtml.match(/<link\b[^>]*>/gi) || [] : [];
-        if (
-          linkTags.some(
-            (tag) => /\brel=["']preload["']/i.test(tag) && new RegExp(escapedExtraUrl, 'i').test(tag)
-          )
-        ) {
+        if (isLinkPreloaded(linkTags, fm.editorialExtra.url)) {
           errors.push(`dist/index.html 不得预加载按需正文扩展字体包：${fm.editorialExtra.url}`);
         }
+        if (legacyTotalBytes > LEGACY_TOTAL_EDITORIAL_FONT_MAX_BYTES) {
+          errors.push(
+            `自托管中文字体总体积超过 320 KB 红线（实测 ${Math.round(legacyTotalBytes / 1024)} KB），请升级多片按需字体策略`
+          );
+        }
       }
-      if (totalEditorialFontBytes > TOTAL_EDITORIAL_FONT_MAX_BYTES) {
-        errors.push(
-          `自托管中文字体总体积超过 320 KB 红线（实测 ${Math.round(totalEditorialFontBytes / 1024)} KB），请确认已静态固化字重而非打包完整可变字体`
-        );
-      }
+
       if (Array.isArray(fm.mono) && fm.mono.length > 0) {
         errors.push('字体清单仍包含已停用的 IBM Plex Mono 项，请重新运行 sync-site.mjs');
       }
@@ -415,7 +510,15 @@ export function runDeployPreflight({
         const transcriptPaths = (catalog.episodes || []).map((ep) =>
           path.join(episodesDir, ep.slug, 'dist', 'transcript.json')
         );
-        const liveChars = collectSiteCharacters({ catalog, transcriptPaths, webSrcDir });
+        const lyricsPaths = (catalog.episodes || [])
+          .map((ep) => path.join(distDir, 'media', ep.slug, 'lyrics.json'))
+          .filter((p) => fs.existsSync(p));
+        const liveChars = collectSiteCharacters({
+          catalog,
+          transcriptPaths,
+          lyricsPaths,
+          webSrcDir,
+        });
         const liveHash = computeCharsHash(liveChars);
         const liveCount = Array.from(liveChars).length;
         const manifestHash = fm.editorial.totalCharsHash || fm.charsHash || fm.editorial.charsHash;
@@ -431,15 +534,24 @@ export function runDeployPreflight({
     }
   }
 
-  // 8. Cloudflare Pages 25 MiB 单文件体积红线
+  // 8. Cloudflare Pages 25 MiB 单文件体积红线 & 媒体目录 R2 迁移水位提示
+  const distMediaDir = path.join(distDir, 'media');
   for (const file of walkFiles(distDir)) {
     const size = fs.statSync(file).size;
+    if (file.startsWith(distMediaDir + path.sep)) {
+      mediaBytes += size;
+    }
     if (size > CF_PAGES_MAX_FILE_BYTES) {
       const rel = path.relative(distDir, file).replaceAll('\\', '/');
       errors.push(
         `文件 ${rel} 体积 ${(size / (1024 * 1024)).toFixed(2)} MiB 超过 Cloudflare Pages 25 MiB 上限`
       );
     }
+  }
+  if (mediaBytes >= CAPACITY_P3_MEDIA_WARN_BYTES) {
+    warnings.push(
+      `[容量水位] dist/media/ 体积已达 ${(mediaBytes / (1024 * 1024)).toFixed(1)} MiB（预警线 200 MiB），建议启动扩容第三期 P3 将大媒体迁至 Cloudflare R2（--media-base-url）`
+    );
   }
 
   return {
@@ -448,7 +560,12 @@ export function runDeployPreflight({
     warnings,
     stats: {
       catalogHash,
+      catalogBytes,
       episodeCount: catalog?.episodes?.length ?? 0,
+      coreFontBytes,
+      extraChunkCount,
+      maxExtraChunkBytes,
+      mediaBytes,
     },
   };
 }
@@ -467,7 +584,12 @@ if (isMainModule) {
     }
     process.exit(1);
   }
+  const { stats } = result;
+  const fontInfo =
+    stats.extraChunkCount > 0
+      ? `，核心字体 ${Math.round(stats.coreFontBytes / 1024)} KB + ${stats.extraChunkCount} 切片（最大 ${Math.round(stats.maxExtraChunkBytes / 1024)} KB）`
+      : '';
   console.log(
-    `部署前架构门禁全部通过（${result.stats.episodeCount} 期节目，catalog v=${result.stats.catalogHash}）`
+    `部署前架构门禁全部通过（${stats.episodeCount} 期节目，catalog ${(stats.catalogBytes / 1024).toFixed(1)} KB v=${stats.catalogHash}${fontInfo}，media ${(stats.mediaBytes / (1024 * 1024)).toFixed(1)} MiB）`
   );
 }

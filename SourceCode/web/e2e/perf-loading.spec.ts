@@ -14,6 +14,13 @@ interface CatalogEpisode {
   themeSong?: {
     title: string;
     audioUrl?: string;
+    signatureLine?: string;
+    tempoLabel?: string;
+    hasLyrics?: boolean;
+    hasTimedLyrics?: boolean;
+    lyricsUrl?: string;
+    lyrics?: string;
+    lyricTimings?: [number, number][];
   };
 }
 
@@ -77,8 +84,9 @@ test('mobile gallery and spread loads avoid audio prefetch, oversized covers, ex
     expect(size).toBeLessThan(110 * 1024);
   }
 
-  // 防复发断言：手机首页不提前拉取正文扩展中文字体包，且不触发桌面指针画布/WebGL 预热
-  expect(requests.filter((u) => /noto-serif-sc-extra\./i.test(u))).toEqual([]);
+  // 防复发断言：手机首页不提前拉取正文扩展中文字体切片、全量歌词与文稿，且不触发桌面指针画布/WebGL 预热
+  expect(requests.filter((u) => /noto-serif-sc-(?:extra|p\d+)\./i.test(u))).toEqual([]);
+  expect(requests.filter((u) => /\/(?:lyrics|transcript)\.json(\?|$)/i.test(u))).toEqual([]);
   expect(requests.filter((u) => /VortexPortalCanvas|CinemaPointerPlayground/i.test(u))).toEqual([]);
 
   // 防复发断言：catalog.json 必须带构建期 8 位内容指纹且页面无废弃 IBM Plex Mono 声明
@@ -138,6 +146,11 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
       expect(ep.coverPalette?.primary).toHaveLength(3);
       expect(ep.coverPalette?.secondary).toHaveLength(3);
     }
+    if (ep.themeSong?.hasLyrics) {
+      expect(ep.themeSong.lyricsUrl).toMatch(/\/lyrics\.json\?v=[0-9a-f]{8}$/);
+      expect(ep.themeSong.lyrics).toBeUndefined();
+      expect(ep.themeSong.lyricTimings).toBeUndefined();
+    }
   }
 
   const ordered = sortBookOrder(catalog.episodes);
@@ -159,4 +172,8 @@ test('desktop catalog uses precomputed coverPalette and loads spread without dup
   await leftPage.getByRole('button', { name: '播放原声曲' }).click();
   await expect(leftPage.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
   expect(requests.some((u) => /\/theme-song\.(mp4|m4a|mp3)(\?|$)/i.test(u))).toBe(true);
+  if (firstEp.themeSong?.hasLyrics) {
+    expect(requests.some((u) => /\/lyrics\.json\?v=[0-9a-f]{8}$/i.test(u))).toBe(true);
+    await expect(page.getByRole('region', { name: '歌词正文' })).toBeVisible();
+  }
 });

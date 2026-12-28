@@ -11,6 +11,7 @@ interface LyricsViewProps {
   title?: string;
   lyrics?: string;
   lyricTimings?: ThemeSongInfo['lyricTimings'];
+  loading?: boolean;
   isMusicActive: boolean;
   following: boolean;
   hasAudio: boolean;
@@ -90,6 +91,7 @@ export const LyricsView = memo(function LyricsView({
   title,
   lyrics,
   lyricTimings,
+  loading = false,
   isMusicActive,
   following,
   hasAudio,
@@ -261,6 +263,14 @@ export const LyricsView = memo(function LyricsView({
   }, [activeLine, isBeforeFirstLine, hasTimeline, following, isMusicActive]);
 
   if (sections.length === 0) {
+    if (loading) {
+      return (
+        <div className={`flex flex-col items-center justify-center gap-3 py-8 text-center ${className}`}>
+          <div className="h-4 w-4 animate-pulse rounded-full bg-[#D4AF6A]/45" />
+          <p className="text-xs tracking-[0.12em] text-[#F5F2EB]/52">正在展开歌词...</p>
+        </div>
+      );
+    }
     return (
       <div className={`flex flex-col items-center justify-center gap-3 py-8 text-center ${className}`}>
         <div className="flex h-9 w-9 items-center justify-center rounded-full border border-white/14 bg-white/[0.04] text-[#F5F2EB]/45">

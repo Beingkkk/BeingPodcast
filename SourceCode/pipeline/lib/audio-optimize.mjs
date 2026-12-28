@@ -60,6 +60,11 @@ export function optimizeAudioFile(
     if (sameFormatAlreadyLean) return null;
 
     fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    const parsedDest = path.parse(destPath);
+    const tmpDestPath = path.join(
+      parsedDest.dir,
+      `.${parsedDest.name}.${process.pid}.${Date.now()}.tmp${parsedDest.ext}`
+    );
     const ffArgs = wantAac
       ? [
           '-y',
@@ -76,7 +81,7 @@ export function optimizeAudioFile(
           '+faststart',
           '-map_metadata',
           '-1',
-          destPath,
+          tmpDestPath,
         ]
       : [
           '-y',
@@ -93,26 +98,28 @@ export function optimizeAudioFile(
           '1',
           '-map_metadata',
           '-1',
-          destPath,
+          tmpDestPath,
         ];
 
     const transcode = spawnSync(ffmpegPath, ffArgs, {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    if (transcode.status !== 0 || !fs.existsSync(destPath)) {
-      fs.rmSync(destPath, { force: true });
+    if (transcode.status !== 0 || !fs.existsSync(tmpDestPath)) {
+      fs.rmSync(tmpDestPath, { force: true });
       warn(
         `警告：ffmpeg 转码失败（${path.basename(srcPath)} -> ${path.basename(destPath)}）：${(transcode.stderr || '').split(/\r?\n/).slice(-3).join(' ')}`
       );
       return null;
     }
 
-    const destBytes = fs.statSync(destPath).size;
-    if (destBytes === 0 || destBytes >= srcStat.size) {
-      fs.rmSync(destPath, { force: true });
+    const destBytes = fs.statSync(tmpDestPath).size;
+    if (destBytes < 1024 || destBytes >= srcStat.size) {
+      fs.rmSync(tmpDestPath, { force: true });
       return null;
     }
+
+    fs.renameSync(tmpDestPath, destPath);
 
     return {
       fileName: path.basename(destPath),
@@ -121,7 +128,6 @@ export function optimizeAudioFile(
       format: wantAac ? 'aac' : 'mp3',
     };
   } catch (err) {
-    fs.rmSync(destPath, { force: true });
     warn(`警告：音频优化异常（${path.basename(srcPath)}）：${err?.message || err}`);
     return null;
   }

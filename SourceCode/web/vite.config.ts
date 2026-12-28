@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 
 interface EditorialFontChunk {
+  index?: number;
   family: string;
   weight?: string | number;
   url: string;
@@ -17,6 +18,12 @@ interface EditorialFontChunk {
 interface FontManifest {
   editorial?: EditorialFontChunk | null;
   editorialExtra?: EditorialFontChunk | null;
+  editorialChunks?: EditorialFontChunk[];
+  editorialChunksCss?: {
+    url: string;
+    bytes?: number;
+    chunkCount?: number;
+  } | null;
   editorialLatin?: Array<{
     family: string;
     weight: string | number;
@@ -138,7 +145,26 @@ function podcastPreloadAndFontsPlugin(catalogVersion: string): Plugin {
             injectTo: 'head',
           });
         }
-        if (fontManifest.editorialExtra?.url) {
+        if (fontManifest.editorialChunksCss?.url) {
+          // 多片正文扩展字体声明外置为带指纹 CSS，以非阻塞方式接入，避免 index.html 随字库同步膨胀；
+          // 严禁对任何扩展 WOFF2 切片输出 preload，由浏览器按 unicode-range 按需拉取
+          tags.push({
+            tag: 'link',
+            attrs: {
+              rel: 'stylesheet',
+              href: fontManifest.editorialChunksCss.url,
+              media: 'print',
+              onload: "this.media='all'",
+              'data-self-hosted-font-chunks': 'true',
+            },
+            injectTo: 'head',
+          });
+          tags.push({
+            tag: 'noscript',
+            children: `<link rel="stylesheet" href="${fontManifest.editorialChunksCss.url}">`,
+            injectTo: 'head',
+          });
+        } else if (fontManifest.editorialExtra?.url) {
           const weightVal = fontManifest.editorialExtra.weight || '400';
           const rangeCss = fontManifest.editorialExtra.unicodeRange
             ? `unicode-range:${fontManifest.editorialExtra.unicodeRange};`

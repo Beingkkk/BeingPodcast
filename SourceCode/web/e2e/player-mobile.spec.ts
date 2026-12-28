@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test';
 interface CatalogThemeSong {
   title?: string;
   audioUrl?: string;
+  hasLyrics?: boolean;
+  lyricsUrl?: string;
   lyrics?: string;
   lyricTimings?: [number, number][];
 }
@@ -120,9 +122,17 @@ for (const width of [320, 390]) {
     await dualDeck.getByRole('button', { name: '播放原声曲' }).click();
     await expect(dualDeck.getByRole('button', { name: '暂停原声曲' })).toBeVisible();
 
-    if (targetEpisode.themeSong?.lyrics) {
+    let targetLyrics = targetEpisode.themeSong?.lyrics || '';
+    if (!targetLyrics && targetEpisode.themeSong?.lyricsUrl) {
+      const lyrRes = await page.request.get(targetEpisode.themeSong.lyricsUrl);
+      if (lyrRes.ok()) {
+        const lyrJson = (await lyrRes.json()) as { lyrics?: string };
+        targetLyrics = lyrJson.lyrics || '';
+      }
+    }
+    if (targetLyrics) {
       await expect(page.getByTestId('lyrics-stage-panel')).toBeVisible();
-      const firstLine = getFirstLyricLine(targetEpisode.themeSong.lyrics);
+      const firstLine = getFirstLyricLine(targetLyrics);
       if (firstLine) {
         await expect(page.getByTestId('lyrics-stage-panel').getByText(firstLine, { exact: true })).toBeVisible();
       }

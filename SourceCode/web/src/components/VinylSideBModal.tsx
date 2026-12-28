@@ -40,7 +40,9 @@ function rgbStr(c: [number, number, number], a: number): string {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 }
 
-function extractTempoBadge(styleTags?: string): string {
+function extractTempoBadge(tempoLabel?: string, styleTags?: string): string {
+  const precomputed = tempoLabel?.trim();
+  if (precomputed) return precomputed;
   if (!styleTags) return '33⅓ RPM';
   const bpm = styleTags.match(/(\d{2,3})\s*BPM/i);
   if (bpm) return `${bpm[1]} BPM`;
@@ -94,7 +96,7 @@ const EtchedSideBDisc = memo(function EtchedSideBDisc({
   const epNum = formatPadNumber(episode.episodeNumber);
   const year = extractPressingYear(episode);
   const timestamp = formatPressingTimestamp(episode);
-  const tempo = extractTempoBadge(episode.themeSong?.styleTags);
+  const tempo = extractTempoBadge(episode.themeSong?.tempoLabel, episode.themeSong?.styleTags);
   const coord = getOrbitCoord(episode.episodeNumber);
   const signatureLine = getSignatureLyricLine(episode);
   const songTitle = episode.themeSong?.title;

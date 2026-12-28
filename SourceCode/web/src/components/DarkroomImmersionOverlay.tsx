@@ -22,7 +22,7 @@ import {
   resolveMediaUrl,
 } from '../lib/media';
 import { useIsDesktopLg, useIsMobileViewport } from '../lib/perfProfile';
-import type { EpisodeItem, TranscriptData } from '../types/podcast';
+import type { EpisodeItem, EpisodeLyricsData, TranscriptData } from '../types/podcast';
 import { ArtworkCornerSignature } from './ArtistSignature';
 import { BrushStrokeRule } from './BrushStrokeAccent';
 import { CraftVinylDisc } from './CraftVinylDisc';
@@ -36,6 +36,7 @@ interface DarkroomImmersionOverlayProps {
   totalEpisodes?: number;
   palette?: CoverPalette;
   transcript?: TranscriptData | null;
+  lyricsData?: EpisodeLyricsData | null;
   onPlaySong?: () => void;
   onPlayNarration?: () => void;
   onClose: () => void;
@@ -48,6 +49,7 @@ function rgbStr(c: [number, number, number], a: number): string {
 interface ImmersionCaptionProps {
   episode: EpisodeItem;
   transcript?: TranscriptData | null;
+  lyricsData?: EpisodeLyricsData | null;
   palettePrimary?: [number, number, number];
   isMusicActive: boolean;
   isMusicPlaying: boolean;
@@ -57,6 +59,7 @@ interface ImmersionCaptionProps {
 const ImmersionCaption = memo(function ImmersionCaption({
   episode,
   transcript,
+  lyricsData,
   palettePrimary,
   isMusicActive,
   isMusicPlaying,
@@ -74,7 +77,7 @@ const ImmersionCaption = memo(function ImmersionCaption({
       }
     }
     if (isMusicActive) {
-      const lyricState = resolveActiveLyricState(episode, t);
+      const lyricState = resolveActiveLyricState(episode, t, lyricsData);
       if (lyricState) {
         return lyricState.text
           ? `${lyricState.phase}\u0000${lyricState.text}`
@@ -185,6 +188,7 @@ export const DarkroomImmersionOverlay = memo(function DarkroomImmersionOverlay({
   totalEpisodes = 7,
   palette = DEFAULT_STUDY_PALETTE,
   transcript = null,
+  lyricsData = null,
   onPlaySong,
   onPlayNarration,
   onClose,
@@ -478,6 +482,7 @@ export const DarkroomImmersionOverlay = memo(function DarkroomImmersionOverlay({
               <ImmersionCaption
                 episode={episode}
                 transcript={transcript}
+                lyricsData={lyricsData}
                 palettePrimary={palette.primary}
                 isMusicActive={isMusicActive}
                 isMusicPlaying={isMusicPlaying}

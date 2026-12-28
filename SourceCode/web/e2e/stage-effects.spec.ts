@@ -10,9 +10,28 @@ interface CatalogEpisode {
   themeSong?: {
     title: string;
     audioUrl?: string;
+    hasLyrics?: boolean;
+    hasTimedLyrics?: boolean;
+    lyricsUrl?: string;
     lyrics?: string;
     lyricTimings?: [number, number][];
   };
+}
+
+async function resolveEpisodeLyricsForTest(
+  page: import('@playwright/test').Page,
+  ep: CatalogEpisode
+): Promise<{ lyrics?: string; lyricTimings?: [number, number][] }> {
+  if (ep.themeSong?.lyrics || ep.themeSong?.lyricTimings?.length) {
+    return {
+      lyrics: ep.themeSong.lyrics,
+      lyricTimings: ep.themeSong.lyricTimings,
+    };
+  }
+  if (!ep.themeSong?.lyricsUrl) return {};
+  const res = await page.request.get(ep.themeSong.lyricsUrl);
+  if (!res.ok()) return {};
+  return (await res.json()) as { lyrics?: string; lyricTimings?: [number, number][] };
 }
 
 function formatExpectedDotDate(ep: Pick<CatalogEpisode, 'createdAt' | 'publishedAt'>): string {
@@ -691,11 +710,18 @@ test('keeps lyrics following music playback across seeks, intro wrap, manual det
   const catalogRes = await page.request.get('/data/catalog.json');
   expect(catalogRes.ok()).toBe(true);
   const catalog = (await catalogRes.json()) as CatalogPayload;
-  const timedEp = catalog.episodes.find(
-    (ep) => ep.themeSong?.audioUrl && (ep.themeSong.lyricTimings?.length ?? 0) >= 25
-  );
+  let timedEp: CatalogEpisode | undefined;
+  let timings: [number, number][] = [];
+  for (const ep of catalog.episodes) {
+    if (!ep.themeSong?.audioUrl) continue;
+    const loaded = await resolveEpisodeLyricsForTest(page, ep);
+    if ((loaded.lyricTimings?.length ?? 0) >= 25) {
+      timedEp = ep;
+      timings = loaded.lyricTimings!;
+      break;
+    }
+  }
   expect(timedEp).toBeTruthy();
-  const timings = timedEp!.themeSong!.lyricTimings!;
 
   await page.goto(`/episode/${timedEp!.slug}`);
   const leftPage = page.getByTestId('spread-left-page');
@@ -2093,10 +2119,13 @@ test('holds previous lyric on short pauses and renders quiet breathing indicator
   let shortGapIdx = -1;
   let longGapIdx = -1;
 
+  let targetTimings: [number, number][] = [];
   for (const ep of catalog.episodes) {
-    const timings = ep.themeSong?.lyricTimings;
-    const lines = parsePureLines(ep.themeSong?.lyrics);
-    if (!ep.themeSong?.audioUrl || !timings?.length || timings.length !== lines.length) continue;
+    if (!ep.themeSong?.audioUrl) continue;
+    const loaded = await resolveEpisodeLyricsForTest(page, ep);
+    const timings = loaded.lyricTimings;
+    const lines = parsePureLines(loaded.lyrics);
+    if (!timings?.length || timings.length !== lines.length) continue;
     if (timings[0][0] < 5) continue;
     const sIdx = timings.findIndex(
       (range, i) =>
@@ -2110,6 +2139,7 @@ test('holds previous lyric on short pauses and renders quiet breathing indicator
     if (sIdx >= 0 && lIdx >= 0) {
       targetEp = ep;
       targetLines = lines;
+      targetTimings = timings;
       shortGapIdx = sIdx;
       longGapIdx = lIdx;
       break;
@@ -2117,7 +2147,7 @@ test('holds previous lyric on short pauses and renders quiet breathing indicator
   }
 
   expect(targetEp).toBeTruthy();
-  const timings = targetEp!.themeSong!.lyricTimings!;
+  const timings = targetTimings;
   const songTitle = targetEp!.themeSong!.title;
 
   const shortGapMidSec = (timings[shortGapIdx][1] + timings[shortGapIdx + 1][0]) / 2;
