@@ -15,11 +15,11 @@ import {
 } from '../lib/audioRhythm';
 import { resolveMediaUrl } from '../lib/media';
 import { isCompactViewportOrTouch } from '../lib/perfProfile';
-import type { EpisodeItem } from '../types/podcast';
+import type { EpisodeItem, TrackMode } from '../types/podcast';
 
 export const PLAYBACK_RATES = [0.8, 1, 1.25, 1.5, 2] as const;
 export const ENABLE_COMPANION_MUSIC: boolean = true;
-export type TrackMode = 'narration' | 'music';
+export type { TrackMode };
 export type MusicLoopMode = 'list' | 'one' | 'off';
 
 const MUSIC_LOOP_CYCLE: readonly MusicLoopMode[] = ['list', 'one', 'off'];

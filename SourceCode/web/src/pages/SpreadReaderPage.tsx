@@ -30,6 +30,7 @@ import { usePlayer, usePlayerTime, type TrackMode } from '../context/PlayerConte
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
 import { useEpisodeLyrics } from '../hooks/useEpisodeLyrics';
+import { useEpisodeTranscript } from '../hooks/useEpisodeTranscript';
 import { copyTextToClipboard } from '../lib/clipboard';
 import {
   buildFallbackPigmentSwatches,
@@ -53,7 +54,7 @@ import {
   sortEpisodesChronological,
 } from '../lib/media';
 import { useIsDesktopLg, useIsMobileViewport } from '../lib/perfProfile';
-import type { EpisodeItem, TranscriptData } from '../types/podcast';
+import type { EpisodeItem } from '../types/podcast';
 
 const AboutModal = lazy(() =>
   import('../components/AboutModal').then((m) => ({ default: m.AboutModal }))
@@ -78,21 +79,6 @@ const VinylSideBModal = lazy(() =>
 );
 
 type ReaderContentTab = 'article' | 'lyrics';
-
-const MAX_SPREAD_TRANSCRIPT_CACHE = 24;
-const spreadTranscriptCache = new Map<string, TranscriptData>();
-
-function cacheSpreadTranscript(slug: string, data: TranscriptData): void {
-  if (spreadTranscriptCache.has(slug)) {
-    spreadTranscriptCache.delete(slug);
-  }
-  while (spreadTranscriptCache.size >= MAX_SPREAD_TRANSCRIPT_CACHE) {
-    const oldest = spreadTranscriptCache.keys().next().value;
-    if (!oldest) break;
-    spreadTranscriptCache.delete(oldest);
-  }
-  spreadTranscriptCache.set(slug, data);
-}
 
 interface MobileMiniPlayerProps {
   title: string;
@@ -208,9 +194,6 @@ export function SpreadReaderPage() {
   const [contentTab, setContentTab] = useState<ReaderContentTab>('article');
   const [showMobileMiniBar, setShowMobileMiniBar] = useState(false);
   const [coverPalette, setCoverPalette] = useState<CoverPalette>(DEFAULT_STUDY_PALETTE);
-  const [transcript, setTranscript] = useState<TranscriptData | null>(null);
-  const [transcriptLoading, setTranscriptLoading] = useState(false);
-  const [transcriptError, setTranscriptError] = useState<string | null>(null);
 
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
   const searchToggleBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -278,6 +261,11 @@ export function SpreadReaderPage() {
     activeEpisode,
     Boolean(activeEpisode && hasLyrics)
   );
+  const {
+    transcript,
+    loading: transcriptLoading,
+    error: transcriptError,
+  } = useEpisodeTranscript(activeEpisode, Boolean(activeEpisode));
 
   // 路由进入新篇章时同步视图：未点击播放时不默认切换全局音频；
   // 若此前已有正在播放或未关闭的会话，无论是否同一篇都让其继续，绝不掐停。
@@ -403,47 +391,6 @@ export function SpreadReaderPage() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, [isDesktopLg, activeEpisode?.slug, catalogLoading]);
-
-  useEffect(() => {
-    if (!activeEpisode) {
-      setTranscript(null);
-      return;
-    }
-    const cached = spreadTranscriptCache.get(activeEpisode.slug);
-    if (cached) {
-      setTranscript(cached);
-      setTranscriptLoading(false);
-      setTranscriptError(null);
-      return;
-    }
-    let active = true;
-    setTranscriptLoading(true);
-    setTranscriptError(null);
-
-    fetch(resolveMediaUrl(activeEpisode.transcriptUrl))
-      .then((res) => {
-        if (!res.ok) throw new Error(`加载正文失败 (${res.status})`);
-        return res.json() as Promise<TranscriptData>;
-      })
-      .then((data) => {
-        cacheSpreadTranscript(activeEpisode.slug, data);
-        if (active) {
-          setTranscript(data);
-          setTranscriptLoading(false);
-        }
-      })
-      .catch((err: Error) => {
-        if (active) {
-          setTranscript(null);
-          setTranscriptError(err.message || '正文加载失败');
-          setTranscriptLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeEpisode?.slug, activeEpisode?.transcriptUrl]);
 
   useEffect(() => {
     if (activeEpisode?.coverPalette) {

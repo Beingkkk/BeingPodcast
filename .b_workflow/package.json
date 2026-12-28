@@ -1,7 +1,7 @@
 {
   "name": "bworkflow-runtime",
-  "version": "2.0.2",
-  "description": "BWorkflow 参考运行时：维护项目 .b_workflow/ 状态机，供 Claude Code skill 调用。",
+  "version": "3.0.0",
+  "description": "BWorkflow 参考运行时：维护项目 .b_workflow/ 状态机与外环架构体检节拍，供 Coding Agent skill 调用。",
   "main": "bin/bwf.js",
   "bin": {
     "bwf": "bin/bwf.js"
@@ -9,7 +9,7 @@
   "scripts": {
     "test": "node bin/bwf.js validate"
   },
-  "keywords": ["bworkflow", "claude-code", "workflow"],
+  "keywords": ["bworkflow", "agents", "skills", "workflow"],
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"

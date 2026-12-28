@@ -45,6 +45,7 @@ const VinylSideBModal = lazy(() =>
 import { useSpatialTransition } from '../context/SpatialTransitionContext';
 import { useCatalog } from '../hooks/useCatalog';
 import { useEpisodeLyrics } from '../hooks/useEpisodeLyrics';
+import { useEpisodeTranscript } from '../hooks/useEpisodeTranscript';
 import { dispatchBlueprintToggle } from '../lib/blueprintTrigger';
 import { getImpastoSheenTexture } from '../lib/blurBackdrop';
 import { getCircadianMood } from '../lib/circadianMood';
@@ -65,7 +66,6 @@ import {
   hasEpisodeTimedLyrics,
   resolveActiveLyricState,
   resolveEpisodeCoverUrl,
-  resolveMediaUrl,
   sortEpisodesChronological,
 } from '../lib/media';
 import { getOrbitCoord } from '../lib/orbitMeta';
@@ -102,21 +102,6 @@ const DARKROOM_STREAK_NOTES = [
   '画框外是工程秩序，画框里是留给自己的一小块留白。',
   '声音落进暗房时，油画笔触会替文字慢慢呼吸。',
 ] as const;
-
-const MAX_CINEMA_TRANSCRIPT_CACHE = 24;
-const cinemaTranscriptCache = new Map<string, TranscriptData>();
-
-function cacheCinemaTranscript(slug: string, data: TranscriptData): void {
-  if (cinemaTranscriptCache.has(slug)) {
-    cinemaTranscriptCache.delete(slug);
-  }
-  while (cinemaTranscriptCache.size >= MAX_CINEMA_TRANSCRIPT_CACHE) {
-    const oldest = cinemaTranscriptCache.keys().next().value;
-    if (!oldest) break;
-    cinemaTranscriptCache.delete(oldest);
-  }
-  cinemaTranscriptCache.set(slug, data);
-}
 
 function rgbStr(c: [number, number, number], a: number): string {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
@@ -294,7 +279,6 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
   const [wordmarkSweepKey, setWordmarkSweepKey] = useState(0);
   const [whisperTagline, setWhisperTagline] = useState<string | null>(null);
   const [compassSpinCount, setCompassSpinCount] = useState(0);
-  const [focusedTranscript, setFocusedTranscript] = useState<TranscriptData | null>(null);
   const [edgeColors, setEdgeColors] = useState<CoverEdgeColors>(() =>
     buildFallbackEdgeColors(DEFAULT_STUDY_PALETTE)
   );
@@ -773,6 +757,11 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
     focusedEpisode,
     Boolean(focusedEpisode && isFocusedMusicActive && hasEpisodeTimedLyrics(focusedEpisode))
   );
+  // 仅在聚焦篇处于文稿朗读态时惰性加载并共享 24 期 LRU 缓存（严格守住静默首屏零预拉取基线）
+  const { transcript: focusedTranscript } = useEpisodeTranscript(
+    focusedEpisode,
+    Boolean(focusedEpisode && isFocusedNarrationActive)
+  );
   const stageRhythmMode: RhythmLightMode = isFocusedMusicPlaying
     ? 'music'
     : isFocusedNarrationPlaying
@@ -801,33 +790,6 @@ export function CinemaEntrancePage({ openAboutOnMount = false }: CinemaEntranceP
       cancelled = true;
     };
   }, [isFocusedNarrationPlaying, coverUrl, palette]);
-
-  // 仅在聚焦篇处于文稿朗读态时惰性加载并缓存 transcript.json（严格守住静默首屏零预拉取基线）
-  useEffect(() => {
-    if (!focusedEpisode || !isFocusedNarrationActive || !focusedEpisode.transcriptUrl) {
-      setFocusedTranscript(null);
-      return;
-    }
-    const cached = cinemaTranscriptCache.get(focusedEpisode.slug);
-    if (cached) {
-      setFocusedTranscript(cached);
-      return;
-    }
-    let active = true;
-    fetch(resolveMediaUrl(focusedEpisode.transcriptUrl))
-      .then((res) => (res.ok ? (res.json() as Promise<TranscriptData>) : null))
-      .then((data) => {
-        if (!active || !data) return;
-        cacheCinemaTranscript(focusedEpisode.slug, data);
-        setFocusedTranscript(data);
-      })
-      .catch(() => {
-        // 加载失败时静默回退至篇章导语摘要
-      });
-    return () => {
-      active = false;
-    };
-  }, [focusedEpisode?.slug, focusedEpisode?.transcriptUrl, isFocusedNarrationActive]);
 
   const displayedTagline =
     whisperTagline || catalog?.site?.tagline || '一些没写进架构图里的念头与心绪。';

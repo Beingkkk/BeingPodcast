@@ -1,12 +1,21 @@
-version: 1.0.0
+version: "3.0.0"
 project: BeingPodcast
 verify:
   S4:
     tests: node --test SourceCode/pipeline/test/pipeline.test.mjs
+    tests_smoke: node --test SourceCode/pipeline/test/pipeline.test.mjs && pnpm --dir SourceCode/web exec playwright test e2e/perf-loading.spec.ts e2e/player-mobile.spec.ts
+    tests_scoped: node --test SourceCode/pipeline/test/pipeline.test.mjs
     build: pnpm --dir SourceCode/web exec tsc --noEmit && pnpm --dir SourceCode/web run build
-    quality-gates-passed: node SourceCode/pipeline/generate-demo.mjs && node SourceCode/pipeline/sync-site.mjs && node --test SourceCode/pipeline/test/pipeline.test.mjs
+    quality-gates-passed: node SourceCode/pipeline/sync-site.mjs && node --test SourceCode/pipeline/test/pipeline.test.mjs && pnpm --dir SourceCode/web exec tsc --noEmit && pnpm --dir SourceCode/web run build && node SourceCode/pipeline/lib/arch-gates.mjs
+    arch-gates: node SourceCode/pipeline/lib/arch-gates.mjs
   S5:
-    acceptance-scenarios-passed: node --test SourceCode/pipeline/test/pipeline.test.mjs && pnpm --dir SourceCode/web run build
+    acceptance-scenarios-passed: node --test SourceCode/pipeline/test/pipeline.test.mjs && pnpm --dir SourceCode/web run build && node SourceCode/pipeline/lib/arch-gates.mjs
   package:
     build: pnpm --dir SourceCode/web run build
     dist: node SourceCode/pipeline/sync-site.mjs && pnpm --dir SourceCode/web run build
+health:
+  enabled: auto
+  interval_changes: 8
+  interval_days: 3
+  min_changes_for_days: 3
+  lightweight_upgrade_changes: 5

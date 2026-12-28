@@ -13,19 +13,9 @@ import {
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 import { isCompactViewportOrTouch } from '../lib/perfProfile';
+import type { RectBox, SpatialFlightKind } from '../types/podcast';
 
-export type SpatialFlightKind =
-  | 'dive-into-painting'
-  | 'emerge-from-painting'
-  | 'pull-out-worlds'
-  | 'pull-in-cinema';
-
-export interface RectBox {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
+export type { RectBox, SpatialFlightKind };
 
 export interface ArtworkFlightRequest {
   slug: string;

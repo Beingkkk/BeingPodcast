@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import type { RectBox } from '../context/SpatialTransitionContext';
+import type { RectBox } from '../types/podcast';
 import type { CoverPalette } from '../lib/coverPalette';
 import { DEFAULT_STUDY_PALETTE } from '../lib/coverPalette';
 import { getTargetCanvasDpr, isCompactViewportOrTouch } from '../lib/perfProfile';

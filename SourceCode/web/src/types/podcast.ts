@@ -123,3 +123,18 @@ export interface ActiveTranscriptPosition {
   sentenceId: string | null;
   wordIndex: number;
 }
+
+export type TrackMode = 'narration' | 'music';
+
+export type SpatialFlightKind =
+  | 'dive-into-painting'
+  | 'emerge-from-painting'
+  | 'pull-out-worlds'
+  | 'pull-in-cinema';
+
+export interface RectBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}

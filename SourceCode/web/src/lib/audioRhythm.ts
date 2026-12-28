@@ -1,4 +1,4 @@
-import type { TrackMode } from '../context/PlayerContext';
+import type { TrackMode } from '../types/podcast';
 
 export interface AudioRhythmFrame {
   /** 归一化低频鼓点／贝斯能量（40--180 Hz），0..1 */
