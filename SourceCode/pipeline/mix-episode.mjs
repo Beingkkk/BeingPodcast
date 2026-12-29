@@ -1,14 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_DIR, episodeDir, findSourceTextFile, readJson, resolveFfmpeg, writeJson } from './lib/paths.mjs';
 import { applyTranscriptParagraphSpacing, parsePodcastScript } from './lib/script-parser.mjs';
 import { buildEpisodeTranscript } from './lib/timeline.mjs';
+import { DEFAULT_VOICE_MASTER_OPTIONS, masterSceneWavFile } from './lib/voice-master.mjs';
 import { readWavDurationSec } from './lib/wav-utils.mjs';
 
-function parseArgs(argv) {
+export const VOICE_TARGET_LUFS_RANGE = Object.freeze([-30, -8]);
+export const VOICE_CEILING_DBFS_RANGE = Object.freeze([-12, -0.1]);
+
+export function parseArgs(argv) {
   const out = {
     slug: '',
     bgm: '',
@@ -21,6 +26,10 @@ function parseArgs(argv) {
     sloganGap: 0.8,
     sloganGapSet: false,
     noSlogans: false,
+    voiceMaster: DEFAULT_VOICE_MASTER_OPTIONS.enabled,
+    voiceMasterSet: false,
+    voiceLufs: DEFAULT_VOICE_MASTER_OPTIONS.targetLufs,
+    voiceLufsSet: false,
     bgmVol: 0.17,
     bitrate: '128k',
     dryRun: false,
@@ -42,11 +51,77 @@ function parseArgs(argv) {
       out.sloganGap = Number(argv[++i]);
       out.sloganGapSet = true;
     } else if (arg === '--no-slogans') out.noSlogans = true;
-    else if (arg === '--bgm-vol') out.bgmVol = Number(argv[++i]);
+    else if (arg === '--voice-master') {
+      out.voiceMaster = true;
+      out.voiceMasterSet = true;
+    } else if (arg === '--no-voice-master') {
+      out.voiceMaster = false;
+      out.voiceMasterSet = true;
+    } else if (arg === '--voice-lufs') {
+      const raw = argv[++i];
+      if (raw === undefined || raw.trim() === '' || !Number.isFinite(Number(raw))) {
+        throw new Error(`无效的 --voice-lufs 参数：${raw ?? '(缺失)'}（应为数值，如 -15.6）`);
+      }
+      out.voiceLufs = Number(raw);
+      out.voiceLufsSet = true;
+    } else if (arg === '--bgm-vol') out.bgmVol = Number(argv[++i]);
     else if (arg === '--bitrate') out.bitrate = argv[++i] || '128k';
     else if (arg === '--dry-run') out.dryRun = true;
   }
   return out;
+}
+
+/**
+ * Resolve voice mastering options: explicit CLI flag > episode.json mixOptions > default broadcast baseline.
+ */
+export function resolveVoiceMasterOptions(args, epMixOptions = null) {
+  let enabled = DEFAULT_VOICE_MASTER_OPTIONS.enabled;
+  if (typeof epMixOptions?.voiceMaster === 'boolean') {
+    enabled = epMixOptions.voiceMaster;
+  }
+  if (args?.voiceMasterSet && typeof args.voiceMaster === 'boolean') {
+    enabled = args.voiceMaster;
+  }
+
+  let targetLufs = DEFAULT_VOICE_MASTER_OPTIONS.targetLufs;
+  if (epMixOptions?.voiceTargetLufs !== undefined) {
+    if (typeof epMixOptions.voiceTargetLufs !== 'number' || !Number.isFinite(epMixOptions.voiceTargetLufs)) {
+      throw new Error(`episode.json mixOptions.voiceTargetLufs 必须为有限数值，实际：${epMixOptions.voiceTargetLufs}`);
+    }
+    targetLufs = epMixOptions.voiceTargetLufs;
+  }
+  if (args?.voiceLufsSet) {
+    if (typeof args.voiceLufs !== 'number' || !Number.isFinite(args.voiceLufs)) {
+      throw new Error(`无效的 --voice-lufs 参数：${args.voiceLufs}（应为有限数值，如 -15.6）`);
+    }
+    targetLufs = args.voiceLufs;
+  }
+
+  let ceilingDbfs = DEFAULT_VOICE_MASTER_OPTIONS.ceilingDbfs;
+  if (epMixOptions?.voiceCeilingDbfs !== undefined) {
+    if (typeof epMixOptions.voiceCeilingDbfs !== 'number' || !Number.isFinite(epMixOptions.voiceCeilingDbfs)) {
+      throw new Error(`episode.json mixOptions.voiceCeilingDbfs 必须为有限数值，实际：${epMixOptions.voiceCeilingDbfs}`);
+    }
+    ceilingDbfs = epMixOptions.voiceCeilingDbfs;
+  }
+
+  if (targetLufs < VOICE_TARGET_LUFS_RANGE[0] || targetLufs > VOICE_TARGET_LUFS_RANGE[1]) {
+    throw new Error(
+      `人声目标响度 targetLufs=${targetLufs} 超出安全范围 [${VOICE_TARGET_LUFS_RANGE[0]}, ${VOICE_TARGET_LUFS_RANGE[1]}] LUFS`
+    );
+  }
+  if (ceilingDbfs < VOICE_CEILING_DBFS_RANGE[0] || ceilingDbfs > VOICE_CEILING_DBFS_RANGE[1]) {
+    throw new Error(
+      `限幅峰值 ceilingDbfs=${ceilingDbfs} 超出安全范围 [${VOICE_CEILING_DBFS_RANGE[0]}, ${VOICE_CEILING_DBFS_RANGE[1]}] dBFS`
+    );
+  }
+  if (targetLufs >= ceilingDbfs - 1.0) {
+    throw new Error(
+      `人声目标响度 targetLufs=${targetLufs} LUFS 须低于限幅峰值 ceilingDbfs=${ceilingDbfs} dBFS 至少 1.0 dB`
+    );
+  }
+
+  return { enabled, targetLufs, ceilingDbfs };
 }
 
 /**
@@ -378,9 +453,17 @@ export function buildFfmpegArgs({
 }
 
 function main() {
-  const args = parseArgs(process.argv.slice(2));
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
   if (!args.slug) {
-    console.error('用法：node SourceCode/pipeline/mix-episode.mjs --slug <slug> [--bgm path] [--no-slogans] [--dry-run]');
+    console.error(
+      '用法：node SourceCode/pipeline/mix-episode.mjs --slug <slug> [--bgm path] [--no-slogans] [--voice-master | --no-voice-master] [--voice-lufs -15.6] [--dry-run]'
+    );
     process.exit(2);
   }
 
@@ -426,6 +509,13 @@ function main() {
     ? { introPath: null, introDurationSec: 0, outroPath: null, outroDurationSec: 0, sloganGap: 0.8 }
     : resolveSloganMasters(CONFIG_DIR);
   const timings = resolveMixTimings(args, existingEp?.mixOptions, slogans.sloganGap);
+  let voiceMasterOpts;
+  try {
+    voiceMasterOpts = resolveVoiceMasterOptions(args, existingEp?.mixOptions);
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
+  }
 
   const timelineRes = buildEpisodeTranscript({
     slug: args.slug,
@@ -456,30 +546,85 @@ function main() {
   const bgmDurationSec = bgmPath && !args.dryRun ? probeAudioDurationSec(bgmPath, ffmpeg) : null;
 
   if (!args.dryRun) {
-    const ffArgs = buildFfmpegArgs({
-      sceneWavPaths,
-      bgmPath,
-      bgmDurationSec,
-      introSloganPath: slogans.introPath,
-      outroSloganPath: slogans.outroPath,
-      sloganGap: timings.sloganGap,
-      outAudioPath,
-      introPad: timings.introPad,
-      sceneGap: timings.sceneGap,
-      outroPad: timings.outroPad,
-      bgmVol: args.bgmVol,
-      totalDurationSec: timelineRes.totalDurationSec,
-      bitrate: args.bitrate,
-    });
-    console.log(
-      `正在混音：${ffmpeg}（BGM: ${bgmPath || '无，仅纯人声'}${bgmDurationSec ? ` / ${bgmDurationSec.toFixed(1)}s` : ''}，Slogan: ${slogans.introPath || slogans.outroPath ? '已启用' : '无'}）...`
-    );
-    const res = spawnSync(ffmpeg, ffArgs, { stdio: 'inherit' });
-    if (res.status !== 0) {
-      process.exit(res.status || 1);
+    let mixSceneWavPaths = sceneWavPaths;
+    let masterTmpDir = null;
+    let mixExitCode = 0;
+
+    try {
+      if (voiceMasterOpts.enabled) {
+        masterTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'being-voice-master-'));
+        mixSceneWavPaths = [];
+        let totalProcessed = 0;
+        let totalOverlapped = 0;
+        let beforeMin = Infinity;
+        let beforeMax = -Infinity;
+        let afterMin = Infinity;
+        let afterMax = -Infinity;
+        let maxPeakDbfs = -120;
+
+        for (let i = 0; i < sceneWavPaths.length; i += 1) {
+          const sf = sceneFiles[i];
+          const tmpWav = path.join(masterTmpDir, `${sf.sid}.wav`);
+          const { stats } = masterSceneWavFile(sceneWavPaths[i], tmpWav, sf.meta, voiceMasterOpts);
+          mixSceneWavPaths.push(tmpWav);
+          totalProcessed += stats.processedCount;
+          totalOverlapped += stats.overlappedCount || 0;
+          if (stats.beforeMinLufs !== null && stats.beforeMinLufs < beforeMin) beforeMin = stats.beforeMinLufs;
+          if (stats.beforeMaxLufs !== null && stats.beforeMaxLufs > beforeMax) beforeMax = stats.beforeMaxLufs;
+          if (stats.afterMinLufs !== null && stats.afterMinLufs < afterMin) afterMin = stats.afterMinLufs;
+          if (stats.afterMaxLufs !== null && stats.afterMaxLufs > afterMax) afterMax = stats.afterMaxLufs;
+          if (stats.peakDbfs > maxPeakDbfs) maxPeakDbfs = stats.peakDbfs;
+        }
+
+        if (totalProcessed > 0) {
+          console.log(
+            `人声母带：${sceneFiles.length} 场 ${totalProcessed} 句，句级 LUFS [${beforeMin.toFixed(1)}, ${beforeMax.toFixed(1)}] -> [${afterMin.toFixed(1)}, ${afterMax.toFixed(1)}]（目标 ${voiceMasterOpts.targetLufs.toFixed(1)}，峰值 ${maxPeakDbfs.toFixed(1)} dBFS，原始 tts/*.wav 未改动）`
+          );
+        } else {
+          console.warn(
+            `[WARN] 人声母带已启用但未处理任何有效句子（请检查 tts/S*.meta.json 是否为空或全为静音）。`
+          );
+        }
+        if (totalOverlapped > 0) {
+          console.warn(
+            `[WARN] 人声母带检测到 ${totalOverlapped} 处重叠句时间戳，已自动裁剪重叠起止避免覆写前句尾音。`
+          );
+        }
+      }
+
+      const ffArgs = buildFfmpegArgs({
+        sceneWavPaths: mixSceneWavPaths,
+        bgmPath,
+        bgmDurationSec,
+        introSloganPath: slogans.introPath,
+        outroSloganPath: slogans.outroPath,
+        sloganGap: timings.sloganGap,
+        outAudioPath,
+        introPad: timings.introPad,
+        sceneGap: timings.sceneGap,
+        outroPad: timings.outroPad,
+        bgmVol: args.bgmVol,
+        totalDurationSec: timelineRes.totalDurationSec,
+        bitrate: args.bitrate,
+      });
+      console.log(
+        `正在混音：${ffmpeg}（BGM: ${bgmPath || '无，仅纯人声'}${bgmDurationSec ? ` / ${bgmDurationSec.toFixed(1)}s` : ''}，Slogan: ${slogans.introPath || slogans.outroPath ? '已启用' : '无'}，人声母带: ${voiceMasterOpts.enabled ? `${voiceMasterOpts.targetLufs} LUFS` : '关闭'}）...`
+      );
+      const res = spawnSync(ffmpeg, ffArgs, { stdio: 'inherit' });
+      mixExitCode = res.status ?? 1;
+    } finally {
+      if (masterTmpDir) {
+        fs.rmSync(masterTmpDir, { recursive: true, force: true });
+      }
+    }
+
+    if (mixExitCode !== 0) {
+      process.exit(mixExitCode);
     }
   } else {
-    console.log('[dry-run] 已跳过 FFmpeg 音频混音。');
+    console.log(
+      `[dry-run] 已跳过人声母带与 FFmpeg 音频混音（人声母带: ${voiceMasterOpts.enabled ? `启用 / 目标 ${voiceMasterOpts.targetLufs} LUFS` : '关闭'}）。`
+    );
   }
 
   const coverAsset = findAssetCover(assetsDir);

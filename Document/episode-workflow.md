@@ -145,7 +145,7 @@ node SourceCode/pipeline/add-spoken-echo.mjs \
 node SourceCode/pipeline/mix-episode.mjs --slug ep-03-your-topic
 ```
 
-自动拼入全站 Slogan 母版、用 `acrossfade` 无缝交叉循环 BGM 并侧链闪避混音，输出 `dist/audio.mp3`、`dist/transcript.json`、`dist/cover.*`（以及存在配套音乐时转码输出 `dist/theme-song.mp3`），同时更新 `episode.json` 的时长与配套音乐元数据。
+混音前默认通过 `lib/voice-master.mjs` 对每场口播干声执行非破坏性广播级人声母带（子段对齐 + 静音谷意群均衡 + K-Weighted 光学压缩 + 5 ms 前瞻限幅 + 逐句 `-15.6 LUFS` 锁定，原始 `tts/S*.wav` 不覆写，重混绝对幂等；如需跳过、强制开启或微调可传 `--no-voice-master` / `--voice-master` / `--voice-lufs <num>`），随后自动拼入全站 Slogan 母版、用 `acrossfade` 无缝交叉循环 BGM 并侧链闪避混音，输出 `dist/audio.mp3`、`dist/transcript.json`、`dist/cover.*`（以及存在配套音乐时转码输出 `dist/theme-song.mp3`），同时更新 `episode.json` 的时长与配套音乐元数据。
 
 若本集包含配套音乐（`dist/theme-song.mp3`），在同步站点前必须生成并校验逐行歌词时间轴（自动复用本地 `being-tts` 环境的 `faster-whisper`，支持纯中文与中英双语歌词、重复副歌单调对齐及 `dist/theme-song.mp3` 的 SHA-256 绑定）：
 
@@ -162,8 +162,51 @@ node SourceCode/pipeline/sync-site.mjs
 pnpm --dir SourceCode/web dev
 ```
 
-检查单集播放、「原声曲」切换、逐行歌词高亮与自动滚动跟随（含拖动进度条、手动滚离暂停跟随与「回正」恢复）、单曲循环、暂停及切回朗读、连续文稿跟随与点击跳转、手机竖屏布局无误后，再经确认执行部署：
+检查单集播放、「原声曲」切换、逐行歌词高亮与自动滚动跟随（含拖动进度条、手动滚离暂停跟随与「回正」恢复）、单曲循环、暂停及切回朗读、连续文稿跟随与点击跳转、手机竖屏布局无误后，再经确认执行构建与部署：
 
 ```bash
+pnpm --dir SourceCode/web run build
 node SourceCode/pipeline/deploy.mjs
 ```
+
+## 第 7 步：录制单集「纯享版」完整视频（标配流程）
+
+每期新 EP 完成第 6 步同步与 `pnpm --dir SourceCode/web run build` 后（须具备 `dist/audio.mp3` 与 `dist/theme-song.mp3`），使用项目内 `podcast-video-record` 标准化管线一键生成 1920×1080 / 30 fps 的单集「纯享版」完整 MP4（不改动官网代码，后台 GPU 静默录制不占用前台屏幕）：
+
+- **固定一镜到底结构**：暗房正中央地址框逐字输入 `podcast.being.net.ai`（配清晰键鼠敲击声）→ 回车展开官网首页 → 底部游标点选本集并点「翻开这一篇」触发 WebGL 星盘穿越 → 点「听我读」完整播完朗读（中段穿插原画灯箱暖金掠射侧光与后段双击金句 1080×1440 油画画签，全程不断流且静音无杂音）→ 点左侧半露黑胶、右栏归顶双栏起播同步歌词 → 初段展映激光蚀刻黑胶 SIDE B 3D 视差赏盘、颜料微珠与 3D 翻面 → 约 19% 处点击右上角「熄灯听画」进入 1024 px 高清油画 × 旋转黑胶 × 单句同步歌词／呼吸指示沉浸剧场 → 曲终前约 22 秒点击「亮灯」回双栏唱完尾句并拦截自动跳集 → 顶栏小猫图标甩出金星轨衔接 `BeingSmallWorld` 莫奈夜水光环、破窗顶叶真猫变身 `TIASAILE` 徽章 + Being 原声「欢迎来我的小世界逛逛。」+ 动态本集副题 `EP.XX · <篇名>` 与通栏网址收尾（可用 `--no-curator` / `--no-immersion` 按需关闭导览彩蛋或熄灯）。
+- **单集一键生成**（可附 `--build` 自动先同步并重建官网产物，或先跑 `--check` 校验前置门禁）：
+
+```bash
+node .agents/skills/podcast-video-record/scripts/record-pure-edition.mjs \
+  --slug ep-09-your-topic \
+  --build --nvenc
+```
+
+- **批量续录 / 快速预览 / 仅重混**：
+
+```bash
+# 仅跑前置新鲜度与资产检查
+node .agents/skills/podcast-video-record/scripts/record-pure-edition.mjs --slug ep-09-your-topic --check
+
+# 30 秒全流程快速预览（验证构图、三处官网交互彩蛋与节奏）
+node .agents/skills/podcast-video-record/scripts/record-pure-edition.mjs --slug ep-09-your-topic --preview-sec 30 --nvenc
+
+# 批量顺序补录所有尚未出片的单集
+node .agents/skills/podcast-video-record/scripts/record-pure-edition.mjs --all --skip-existing --nvenc
+
+# 保留已有正片录屏，仅重渲片尾与 48 kHz 终混
+node .agents/skills/podcast-video-record/scripts/record-pure-edition.mjs --slug ep-09-your-topic --merge-only --nvenc
+```
+
+成品输出至 `SourceCode/episodes/<slug>/dist/pure-edition.mp4`，完整解码校验自动通过后必须亲自读取 `.tmp/podcast-video-record/<slug>/verify/` 下的 12 张关键节点抽帧（打字居中、选集、朗读中/后段、原画掠射侧光、双击金句画签、双栏黑胶歌词、黑胶 SIDE B 赏盘、熄灯听画剧场、亮灯后猫标星轨、真猫探头与动态副题落款）并确认全程音画偏差在 `±30 ms` 内，验收完成后再清理本次 `.tmp/podcast-video-record/<slug>/` 缓存（详规见 `.agents/skills/podcast-video-record/SKILL.md`）。
+
+## 第 8 步：单集视频成品矩阵统一归口（短预告 / 纯享版 / MV）
+
+每张 EP 的终版成片统一**平铺**归档至对应剧集目录 `SourceCode/episodes/<slug>/dist/`（均由 `.gitignore` 忽略不入库，且 `sync-site.mjs` 自动跳过 `.mp4`，不影响官网部署），固定采用以下语义文件名（不再带工程前缀或版本号）：
+
+- **纯享版（B 站发送 · 官网完整录屏）**：`SourceCode/episodes/<slug>/dist/pure-edition.mp4`（由第 7 步 `podcast-video-record` 生成）。
+- **短预告 · 竖屏主版（视频号发送 · 9:16）**：`SourceCode/episodes/<slug>/dist/teaser-vertical.mp4`（基于 `SourceCode/video/` 与 `small-world-craft` 经 `bundle_project.mjs render` 单并发高精度导出）。
+- **短预告 · 横屏版（可选 · 16:9）**：`SourceCode/episodes/<slug>/dist/teaser-horizontal.mp4`。
+- **MV（原声曲 + 全曲意象油画生长 · 16:9 宽银幕）**：`SourceCode/episodes/<slug>/dist/mv.mp4`（按独立技能 `.agents/skills/podcast-mv-craft/SKILL.md` 与 `SourceCode/video/Projects/BeingSmallWorldMV/` 母本流程制作，经 `bundle_project.mjs render` 单并发 `--crf=12 --x264-preset=slow` 导出）。
+
+> 全站跨篇的非单期宣传片（如永恒总序 `BeingSmallWorld-v8.4.mp4`）统一归档于 `SourceCode/video/out/`；各工程 `Projects/*/out/` 与 `preview/` 仅作未定稿试渲染与临时抽帧，不留终片。

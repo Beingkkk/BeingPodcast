@@ -2,6 +2,7 @@ node_modules/
 SourceCode/web/node_modules/
 SourceCode/pipeline/node_modules/
 SourceCode/web/dist/
+SourceCode/web/.cache/
 SourceCode/web/public/data/
 SourceCode/web/public/fonts/
 SourceCode/web/public/media/
@@ -23,8 +24,23 @@ Thumbs.db
 
 .wrangler/
 .tmp/
+.remotion/
+reports/analytics/
+SourceCode/config/audio/
+Document/research/*.m4a
 SourceCode/episodes/*/dist/*.wav
 SourceCode/episodes/*/dist/*.mp3
 SourceCode/episodes/*/dist/*.mp4
 SourceCode/episodes/*/assets/bgm.*
 SourceCode/episodes/*/assets/bgm-*
+
+# Remotion 专项视频子工程（SourceCode/video/）大体积资产与渲染产物不入库，仅保留源码与轻量 brand/ 图元
+SourceCode/video/node_modules/
+SourceCode/video/.remotion/
+SourceCode/video/out/
+SourceCode/video/Projects/*/out/
+SourceCode/video/Projects/*/preview/
+SourceCode/video/Projects/*/resource/
+SourceCode/video/public/being-small-world/*
+!SourceCode/video/public/being-small-world/brand/
+SourceCode/video/public/being-small-world-ep*/

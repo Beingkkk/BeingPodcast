@@ -230,6 +230,32 @@ review-verdict: pass
 
 review-verdict: pass
 
+## 生产管线内置广播级口播人声母带链归档（2026-12-22）
+
+- [proposal-0029](../../Document/archive/proposal-0029-20261222-merged.md)（`Type-B`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，架构契约已合并至 [architecture.md](../../Document/architecture.md)（`v1.0.9`，旧快照 [architecture-v1.0.8.md](../../Document/archive/architecture-v1.0.8.md)），并已同步更新 [episode-workflow.md](../../Document/episode-workflow.md)、[AGENTS.md](../../AGENTS.md) 与归档索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：管线单测 `41/41`（含 WAV 扩展解码、子段拼接对齐、静音谷意群均衡、尖峰防压低、静音/越界透传、非破坏性与配置优先级）与前端 `tsc --noEmit` 全绿，`git diff --check` 无空白异常；EP08 原始干声归位后连续两次执行 `mix-episode.mjs` 实测句级响度收敛 `[-19.8, -14.1] -> [-15.7, -15.6] LUFS`、4 个原始 `tts/S0*.wav` 零改动、两次 `dist/audio.mp3` SHA-256 逐比特一致（`BF888C069A4C034E7D9D03C5E67E23A9A861A8C5A9D9932D6E27E56EF7267630`），FFmpeg EBU R128 实测 `I = -16.5 LUFS`、`LRA = 2.4 LU`、`True Peak = -3.3 dBFS` 并完成实听复核。
+- 打包备忘：零新增依赖、零前端改动、`episode.json` 仅增补可选 `mixOptions.voiceMaster / voiceTargetLufs / voiceCeilingDbfs` 向后兼容字段，构建与 Cloudflare Pages（`being-podcast` / `podcast.being.net.ai`）部署形态保持不变；本地 Git 提交与线上部署等待单独指令。
+
+## 原声音乐三态循环播放与首尾回绕切曲归档（2026-12-22）
+
+- [proposal-0030](../../Document/archive/proposal-0030-20261222-merged.md)（`Type-B`）已由 Being 批准、验证通过并归档为 `ARCHIVED`，设计基线已合并至 [design-note.md](../../Document/design-note.md)（`v1.0.26`，旧快照 [design-note-v1.0.25.md](../../Document/archive/design-note-v1.0.25.md)），并已追加归档索引 [INDEX.md](../../Document/archive/INDEX.md)。
+- 门禁与验证：`sync-site.mjs` 完成静态双层中文字体同步（核心 `483` 字 `103 KB` + 扩展 `1030` 字 `188 KB`）；`bwf.js verify` 全绿 -- 管线单测 `41/41`、`tsc --noEmit && vite build`、`deploy-preflight.mjs`（`catalog v=6b6e16a1`）及 Playwright Chrome 全量 `20/20`（含最后一首真实 `ended` 自动回绕至 `01`、三态循环切换、首尾回绕切曲、单篇跟随、异篇伴听不抢跳与 `320px / 390px` 窄屏零溢出）全部通过，完成桌面与移动端真机截图视觉验收。
+- 打包备忘：零新增依赖、零数据契约变更，前端静态构建命令仍为 `pnpm --dir SourceCode/web run build`（Cloudflare Pages 项目 `being-podcast` / `podcast.being.net.ai`）；本地 Git 提交与线上部署等待单独指令。
+
+## Type-C 音乐空隙歌词保持与静谧呼吸符修复留痕（2026-12-23）
+
+- **分类**：`Type-C`。修复熄灯听画与首页播放原声曲时，在音乐空隙错误回退到默认标志句（常含歌名）的代码缺陷，不修改 `design-note.md`、数据契约、构建或部署形态，无需 proposal。
+- **缺陷根因**：`media.ts` 中的 `getActiveLyricLine` 仅做严格 `[start, end)` 区间匹配，音乐前奏、句间换气停顿、长器乐间奏与尾奏均返回 `null`；熄灯 `ImmersionCaption` 与首页 `CinemaLiveCaption` 在拿到 `null` 时直接回退至 `getSignatureLyricLine(episode)`（默认首段 `[Chorus]` 第一句，现有 8 首歌中 5 首直接含歌名），且 `LyricsView` 在短句间停顿亦存在高亮瞬灭闪烁。
+- **修复落点**：
+  1. [media.ts](../../SourceCode/web/src/lib/media.ts)：新增 `resolveLyricTimingState()` 与 `resolveActiveLyricState()`（阈值 `LYRIC_INTERLUDE_GAP_SEC = 5`、`LYRIC_HOLD_TAIL_SEC = 1.6`），短句间停顿（`< 5s`）与长间奏／尾奏前 `1.6s` 余韵保持上一句不跳变，前奏、长间奏与尾奏转入静谧呼吸态；`getActiveLyricLine()` 同步升级复用。
+  2. [LyricBreathIndicator.tsx](../../SourceCode/web/src/components/LyricBreathIndicator.tsx) 与 [index.css](../../SourceCode/web/src/index.css)：新增三点星尘微光静谧呼吸符（纯 GPU `opacity`/`transform` CSS 动画，暂停与 `prefers-reduced-motion` 自动静默定格，零 JS `rAF` 开销与零新增可见汉字）。
+  3. [DarkroomImmersionOverlay.tsx](../../SourceCode/web/src/components/DarkroomImmersionOverlay.tsx)、[CinemaEntrancePage.tsx](../../SourceCode/web/src/pages/CinemaEntrancePage.tsx) 与 [LyricsView.tsx](../../SourceCode/web/src/components/LyricsView.tsx)：接入统一语义状态（保持原始字符串 selector 零多余重渲染，单曲循环 `outro -> intro` 呼吸符无缝衔接；双栏歌词短停顿稳持高亮、长间奏自然淡出）。
+  4. [stage-effects.spec.ts](../../SourceCode/web/e2e/stage-effects.spec.ts)：新增覆盖首页、熄灯听画、双栏歌词及 `390px` 移动端的前奏／短空隙／长间奏／暂停定格端到端回归用例。
+- **验证与视觉自检**：`node --test SourceCode/pipeline/test/pipeline.test.mjs` `43/43` 通过、`pnpm --dir SourceCode/web exec tsc --noEmit && pnpm --dir SourceCode/web run build` 通过、`node SourceCode/pipeline/lib/deploy-preflight.mjs` 架构门禁通过、`git diff --check` 无空白缺陷；定向 Playwright Chrome 回归 `4/4` 通过，已亲自逐帧核验首页前奏呼吸符（桌面与 `390px` 移动）、熄灯前奏／长间奏呼吸符与开唱歌词 5 张真机截图，确认位置对齐、零布局抖动与零溢出。
+- **只读自审**：已核对全部 7 个新增／修改文件 diff，无阻塞问题，未改动机器块、设计基线或既有未提交改动；本地提交与线上部署等待单独指令。
+
+review-verdict: pass
+
 <!-- BEGIN_BWF_STATE -->
 
 ```yaml
