@@ -1,0 +1,37 @@
+{
+  "name": "being-podcast-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "《Being 的世界》Remotion 专项视频子工程（永恒总序 V8.4、纯净版动态片尾与单期 EP 宣传预告）",
+  "scripts": {
+    "dev:bsw": "remotion studio Projects/BeingSmallWorld/src/index.ts --port=5900",
+    "dev:bsw01": "remotion studio Projects/BeingSmallWorldEP01/src/index.ts --port=6400",
+    "dev:bsw02": "remotion studio Projects/BeingSmallWorldEP02/src/index.ts --port=6420",
+    "dev:bsw03": "remotion studio Projects/BeingSmallWorldEP03/src/index.ts --port=6430",
+    "dev:bsw04": "remotion studio Projects/BeingSmallWorldEP04/src/index.ts --port=6440",
+    "dev:bsw05": "remotion studio Projects/BeingSmallWorldEP05/src/index.ts --port=6450",
+    "dev:bsw06": "remotion studio Projects/BeingSmallWorldEP06/src/index.ts --port=6460",
+    "dev:bsw07": "remotion studio Projects/BeingSmallWorldEP07/src/index.ts --port=6470",
+    "dev:bsw08": "remotion studio Projects/BeingSmallWorldEP08/src/index.ts --port=6480",
+    "dev:bsw09": "remotion studio Projects/BeingSmallWorldEP09/src/index.ts --port=6490",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint Projects shared && tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.504",
+    "@remotion/media": "4.0.504",
+    "@remotion/tailwind-v4": "4.0.504",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "remotion": "4.0.504",
+    "tailwindcss": "4.0.0"
+  },
+  "devDependencies": {
+    "@remotion/eslint-config-flat": "4.0.504",
+    "@types/react": "19.2.7",
+    "@types/web": "0.0.166",
+    "eslint": "9.19.0",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3"
+  }
+}

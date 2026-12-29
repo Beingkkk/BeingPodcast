@@ -32,17 +32,16 @@ function cubicPt(
 
 // ============================================================================
 // 共享几何常数：exp02 (1920x1080) 在 9:16 (1080x1920) 中上部无硬边羽化画幅的精确映射
-// 画幅占据 y = 170 .. 1100 (height = 930)，原图等比缩放 s = 930 / 1080 = 0.86111
-// 原图视觉重心 x = 1130 精准锚定竖屏中轴 x = 540（offsetX = -433），可见原图 x = 503 .. 1757：
-//   - 左半幅完整保留两扇敞开的熔琥珀青铜玻璃门与露台地砖暖光反光（兴奋 / 热浪）；
-//   - 右半幅完整保留深普鲁士暮蓝云海、低空琥珀天际线与静谧都市微灯（孤独 / 守夜）。
+// 画幅占据 y = 185 .. 1025 (height = 840)，原图等比缩放 s = 840 / 1080 = 0.77778
+// 原图视觉重心 x = 1130 精准锚定竖屏中轴 x = 540（offsetX = -339），在 19.5:9 / 20:9 满屏手机下
+// 完整保留更宽阔的熔琥珀敞门与暮蓝都市天际线，绝不显得放大局促！
 // ============================================================================
 export const V2_OIL_BOX = {
-  top: 170,
-  height: 930,
-  scale: 930 / 1080,
-  scaledW: 1920 * (930 / 1080), // 1653.33
-  offsetX: Math.round(540 - 1130 * (930 / 1080)), // -433
+  top: 185,
+  height: 840,
+  scale: 840 / 1080,
+  scaledW: 1920 * (840 / 1080), // 1493.33
+  offsetX: Math.round(540 - 1130 * (840 / 1080)), // -339
 } as const;
 
 export function mapEp02OilPt(x: number, y: number): [number, number] {
@@ -67,8 +66,8 @@ export const VerticalEp02OilStage: React.FC<{
   startFrame = 0,
   startIndex = 0,
   overlayInsideOil,
-  topFeather = 165,
-  bottomFeather = 215,
+  topFeather = 155,
+  bottomFeather = 195,
   topOverride,
 }) => {
   return (
@@ -650,17 +649,17 @@ export const VerticalThermalSplitField: React.FC<{
 
       {axisOp > 0.01 && (
         <g opacity={axisOp}>
-          <line x1={110} y1={1055} x2={970} y2={1055} stroke="url(#ep02v-thermal-axis)" strokeWidth={1.15} />
+          <line x1={180} y1={995} x2={900} y2={995} stroke="url(#ep02v-thermal-axis)" strokeWidth={1.15} />
           {/* 左侧缓慢扩开的熔琥珀热浪微环 */}
           {[0, 0.45].map((phase, idx) => {
             const rt = (rippleT + phase) % 1;
-            const rr = mix(12, 128, easeOut(rt));
+            const rr = mix(12, 108, easeOut(rt));
             const ro = Math.sin(rt * Math.PI) * 0.36;
             return (
               <circle
                 key={idx}
-                cx={275}
-                cy={1055}
+                cx={310}
+                cy={995}
                 r={rr}
                 fill="none"
                 stroke="#EAA862"
@@ -670,11 +669,11 @@ export const VerticalThermalSplitField: React.FC<{
             );
           })}
           {/* 右侧静默的暮蓝城市孤点 */}
-          {[710, 795, 870].map((cx, i) => (
-            <circle key={i} cx={cx} cy={1055} r={2.2} fill="#9DBAE0" opacity={0.55 - i * 0.12} />
+          {[690, 765, 835].map((cx, i) => (
+            <circle key={i} cx={cx} cy={995} r={2.2} fill="#9DBAE0" opacity={0.55 - i * 0.12} />
           ))}
           {/* 中央双温交界微星 */}
-          <circle cx={540} cy={1055} r={3.2} fill="#FBE8C2" />
+          <circle cx={540} cy={995} r={3.2} fill="#FBE8C2" />
         </g>
       )}
 
@@ -720,7 +719,7 @@ const V2_THREE_QUOTES: V2QuoteBeat[] = [
     start: 322,
     end: 368,
     cy: 750,
-    brushPath: "M 130 778 Q 540 752 940 782",
+    brushPath: "M 190 778 Q 540 754 890 782",
   },
   {
     id: "v2q2",
@@ -730,7 +729,7 @@ const V2_THREE_QUOTES: V2QuoteBeat[] = [
     start: 358,
     end: 404,
     cy: 950,
-    brushPath: "M 140 978 Q 530 952 930 982",
+    brushPath: "M 195 978 Q 535 954 885 982",
   },
   {
     id: "v2q3",
@@ -740,7 +739,7 @@ const V2_THREE_QUOTES: V2QuoteBeat[] = [
     start: 394,
     end: 444,
     cy: 1150,
-    brushPath: "M 120 1178 Q 540 1150 955 1182",
+    brushPath: "M 185 1178 Q 540 1154 895 1182",
   },
 ];
 
@@ -830,7 +829,7 @@ export const VerticalEp02ThreeQuotesReel: React.FC<{
                 d={q.brushPath}
                 fill="none"
                 stroke="url(#ep02v-q-brush-grad)"
-                strokeWidth={96}
+                strokeWidth={84}
                 strokeLinecap="round"
                 pathLength={1}
                 strokeDasharray={1}
@@ -841,7 +840,7 @@ export const VerticalEp02ThreeQuotesReel: React.FC<{
         })}
       </svg>
 
-      {/* 无框大号衬线三句（安全宽内居中、无孤字折行） */}
+      {/* 无框大号衬线三句（严格对称 168px 安全栏内居中、长句稳收 744px 内零孤字） */}
       {V2_THREE_QUOTES.map((q) => {
         if (frame < q.start || frame > q.end) return null;
         const inP = easeOut(prog(frame, q.start, q.start + 11));
@@ -849,21 +848,21 @@ export const VerticalEp02ThreeQuotesReel: React.FC<{
         const op = Math.min(inP, outP);
         if (op <= 0.004) return null;
         const shiftY = mix(16, 0, inP) - mix(0, 10, 1 - outP);
-        const tracking = mix(0.12, 0.08, inP);
+        const tracking = mix(0.10, 0.07, inP);
 
         return (
           <div
             key={q.id}
             style={{
               position: "absolute",
-              left: 92,
-              right: 112,
+              left: 168,
+              right: 168,
               top: q.cy,
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
               textAlign: "center",
-              gap: 16,
+              gap: 15,
               opacity: op,
               transform: `translate3d(0, calc(-50% + ${shiftY.toFixed(2)}px), 0)`,
               pointerEvents: "none",
@@ -872,8 +871,8 @@ export const VerticalEp02ThreeQuotesReel: React.FC<{
             <span
               style={{
                 fontFamily: FONT_MONO,
-                fontSize: 14,
-                letterSpacing: "0.28em",
+                fontSize: 13,
+                letterSpacing: "0.26em",
                 color: "rgba(232, 184, 122, 0.78)",
               }}
             >
@@ -882,9 +881,9 @@ export const VerticalEp02ThreeQuotesReel: React.FC<{
             <div
               style={{
                 fontFamily: FONT_SERIF,
-                fontSize: 48,
+                fontSize: 40,
                 fontWeight: 400,
-                lineHeight: 1.44,
+                lineHeight: 1.46,
                 letterSpacing: `${tracking.toFixed(3)}em`,
                 color: "rgba(250, 245, 236, 0.96)",
                 textShadow: "0 4px 28px rgba(4, 6, 12, 0.95)",
@@ -928,7 +927,7 @@ export const VerticalEp02PodcastDoorway: React.FC<{
   revealStartFrame,
   endFrame,
   voiceEnergy,
-  headerLineY = 266,
+  headerLineY = 226,
 }) => {
   if (frame < startFrame || frame > endFrame + 2) return null;
 
@@ -960,7 +959,7 @@ export const VerticalEp02PodcastDoorway: React.FC<{
     openT > 0.002 && openT < 0.998 ? Math.sin(Math.pow(openT, 0.82) * Math.PI) : 0;
   const sunWashOp = openT > 0.02 && openT < 0.98 ? Math.sin(openT * Math.PI) * 0.22 : 0;
 
-  const headerSweepW = Math.min(820, halfGap * 1.65);
+  const headerSweepW = Math.min(744, halfGap * 1.55);
   const headerSweepOp = openT > 0.03 && openT < 0.98 ? Math.sin(openT * Math.PI) * 0.84 : 0;
 
   const waveWeights = [0.54, 0.86, 1.0, 0.84, 0.50];
@@ -1157,8 +1156,8 @@ export const VerticalEp02PodcastDoorway: React.FC<{
         <div
           style={{
             position: "absolute",
-            left: 80,
-            right: 80,
+            left: 168,
+            right: 168,
             top: 920,
             display: "flex",
             flexDirection: "column",
@@ -1169,10 +1168,10 @@ export const VerticalEp02PodcastDoorway: React.FC<{
           <span
             style={{
               fontFamily: FONT_MONO,
-              fontSize: 13.5,
-              letterSpacing: "0.34em",
+              fontSize: 13,
+              letterSpacing: "0.32em",
               color: "rgba(232, 200, 148, 0.80)",
-              marginBottom: 22,
+              marginBottom: 20,
               opacity: welcomeOp * 0.92,
               textShadow: "0 2px 16px rgba(6, 8, 14, 0.96)",
             }}
@@ -1184,21 +1183,21 @@ export const VerticalEp02PodcastDoorway: React.FC<{
             style={{
               display: "flex",
               alignItems: "baseline",
-              gap: 10,
+              gap: 9,
               opacity: welcomeOp,
               transform: `translate3d(0, ${mix(10, 0, welcomeIn).toFixed(2)}px, 0)`,
               textShadow: "0 8px 34px rgba(4, 6, 12, 0.98), 0 0 26px rgba(238, 196, 124, 0.22)",
               whiteSpace: "nowrap",
             }}
           >
-            <span style={{ fontFamily: FONT_KAI, fontSize: 48, fontWeight: 400, letterSpacing: "0.18em", color: "rgba(250, 244, 232, 0.98)" }}>
+            <span style={{ fontFamily: FONT_KAI, fontSize: 42, fontWeight: 400, letterSpacing: "0.14em", color: "rgba(250, 244, 232, 0.98)" }}>
               欢迎收听
             </span>
             <span
               style={{
                 fontFamily: FONT_EDITORIAL_ITALIC,
                 fontStyle: "italic",
-                fontSize: 54,
+                fontSize: 48,
                 letterSpacing: "0.05em",
                 color: "#F3CC86",
                 textShadow: "0 0 26px rgba(242, 196, 114, 0.44), 0 8px 34px rgba(4, 6, 12, 0.98)",
@@ -1206,7 +1205,7 @@ export const VerticalEp02PodcastDoorway: React.FC<{
             >
               Being
             </span>
-            <span style={{ fontFamily: FONT_KAI, fontSize: 48, fontWeight: 400, letterSpacing: "0.18em", color: "rgba(250, 244, 232, 0.98)" }}>
+            <span style={{ fontFamily: FONT_KAI, fontSize: 42, fontWeight: 400, letterSpacing: "0.14em", color: "rgba(250, 244, 232, 0.98)" }}>
               的声场
             </span>
           </div>
@@ -1289,8 +1288,8 @@ export const VerticalDoorToVinylThread: React.FC<{
 }> = ({ frame, launchFrame, arriveFrame, fadeEndFrame, startPt, endPt }) => {
   if (frame < launchFrame - 2 || frame > fadeEndFrame + 2) return null;
 
-  const p1: [number, number] = [startPt[0] + 110, startPt[1] - 70];
-  const p2: [number, number] = [endPt[0] + 85, (startPt[1] + endPt[1]) * 0.5 - 35];
+  const p1: [number, number] = [Math.min(905, startPt[0] + 22), startPt[1] - 58];
+  const p2: [number, number] = [endPt[0] + 95, endPt[1] + 24];
   const bezierD = `M ${startPt[0]} ${startPt[1]} C ${p1[0].toFixed(1)} ${p1[1].toFixed(1)}, ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}, ${endPt[0]} ${endPt[1]}`;
 
   const originT = prog(frame, launchFrame - 2, launchFrame + 12);
@@ -1410,12 +1409,12 @@ export const VerticalDoorToVinylThread: React.FC<{
 
 // ============================================================================
 // 彩蛋 3（竖屏版）：「熄灯听画」随「新风已悄悄拂过眼前」拂过黑胶光晕外缘的暮风真绿叶
-// 0px 遮挡居中油画与下方同步歌词，跨幕伏笔第四幕猫头真叶
+// 540x960@2x 实测熄灯油画 x=254..707, y=558..1011，黑胶右沿 x=877，歌词 y~1150；全轨收束在安全区内！
 // ============================================================================
-const V2_LEAF_P0: [number, number] = [660, 248];
-const V2_LEAF_P1: [number, number] = [880, 405];
-const V2_LEAF_P2: [number, number] = [942, 740];
-const V2_LEAF_P3: [number, number] = [842, 1130];
+const V2_LEAF_P0: [number, number] = [640, 410];
+const V2_LEAF_P1: [number, number] = [820, 520];
+const V2_LEAF_P2: [number, number] = [888, 790];
+const V2_LEAF_P3: [number, number] = [815, 1070];
 
 const V2_LEAF_POLLEN = [
   { trigger: 0.34, dx: -22, dy: -16, r: 2.5 },
@@ -1576,29 +1575,29 @@ export const VerticalEp02ClimaxStage: React.FC<{
         })}
       </svg>
 
-      {/* 下方安全区（y = 1235..1605，x = 100..952）无框大号院线歌词 + 5 频带细金声波 */}
+      {/* 下方安全区（严格对齐双侧 168px 安全栏 x = 168..912）无框院线歌词 + 5 频带细金声波 */}
       <div
         style={{
           position: "absolute",
-          left: 100,
-          right: 124,
-          top: 1235,
+          left: 168,
+          right: 168,
+          top: 1215,
           display: "flex",
           flexDirection: "column",
           alignItems: "flex-start",
-          gap: 24,
+          gap: 20,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 14, opacity: line1In * 0.90 }}>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 3.5, height: 20 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 3.5, height: 18 }}>
             {bands.slice(0, 5).map((b, idx) => {
               const h = 0.22 + clamp01(b) * 0.78;
               return (
                 <div
                   key={idx}
                   style={{
-                    width: 2.8,
-                    height: 20,
+                    width: 2.6,
+                    height: 18,
                     borderRadius: 2,
                     backgroundColor: idx % 2 === 0 ? "#E6A860" : "#F5E2BC",
                     transformOrigin: "bottom center",
@@ -1611,8 +1610,8 @@ export const VerticalEp02ClimaxStage: React.FC<{
           <span
             style={{
               fontFamily: FONT_MONO,
-              fontSize: 14,
-              letterSpacing: "0.26em",
+              fontSize: 13,
+              letterSpacing: "0.24em",
               color: "rgba(232, 200, 146, 0.86)",
             }}
           >
@@ -1620,16 +1619,16 @@ export const VerticalEp02ClimaxStage: React.FC<{
           </span>
         </div>
 
-        {/* 乐句一：直呼画境的琥珀之光 */}
+        {/* 乐句一：直呼画境的琥珀之光（15 字长句稳收 744px 安全栏内，绝不贴右缘） */}
         {stanza1Out > 0.004 && (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 22, opacity: stanza1Out }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 20, opacity: stanza1Out }}>
             <div
               style={{
                 fontFamily: FONT_SERIF,
-                fontSize: 43,
+                fontSize: 38,
                 fontWeight: 400,
                 lineHeight: 1.38,
-                letterSpacing: "0.055em",
+                letterSpacing: "0.045em",
                 color: "rgba(252, 247, 238, 0.97)",
                 opacity: line1In,
                 transform: `translate3d(0, ${mix(14, 0, line1In).toFixed(2)}px, 0)`,
@@ -1645,10 +1644,10 @@ export const VerticalEp02ClimaxStage: React.FC<{
                 position: "relative",
                 display: "inline-block",
                 fontFamily: FONT_SERIF,
-                fontSize: 45,
+                fontSize: 40,
                 fontWeight: 500,
                 lineHeight: 1.36,
-                letterSpacing: "0.06em",
+                letterSpacing: "0.05em",
                 color: "#FBE6BE",
                 opacity: line2In,
                 transform: `translate3d(0, ${mix(12, 0, line2In).toFixed(2)}px, 0)`,
@@ -1682,7 +1681,7 @@ export const VerticalEp02ClimaxStage: React.FC<{
               display: "flex",
               flexDirection: "column",
               alignItems: "flex-start",
-              gap: 18,
+              gap: 16,
               opacity: stanza2Op,
               transform: `translate3d(0, ${mix(12, 0, stanza2In).toFixed(2)}px, 0)`,
             }}
@@ -1690,10 +1689,10 @@ export const VerticalEp02ClimaxStage: React.FC<{
             <div
               style={{
                 fontFamily: FONT_SERIF,
-                fontSize: 45,
+                fontSize: 39,
                 fontWeight: 400,
                 lineHeight: 1.44,
-                letterSpacing: "0.065em",
+                letterSpacing: "0.045em",
                 color: "rgba(250, 244, 232, 0.96)",
                 textShadow: "0 4px 28px rgba(5, 8, 14, 0.95)",
                 whiteSpace: "nowrap",
@@ -1703,7 +1702,7 @@ export const VerticalEp02ClimaxStage: React.FC<{
             </div>
             <div
               style={{
-                width: `${(stanza2LineP * 240).toFixed(1)}px`,
+                width: `${(stanza2LineP * 210).toFixed(1)}px`,
                 height: 1.6,
                 background:
                   "linear-gradient(90deg, rgba(232, 184, 118, 0.82) 0%, rgba(132, 166, 204, 0.45) 70%, rgba(132, 166, 204, 0) 100%)",
@@ -1718,9 +1717,9 @@ export const VerticalEp02ClimaxStage: React.FC<{
 
 // ============================================================================
 // ACT 3C 竖屏归静闭环 + 彩蛋 4（双温标尺两侧「兴奋 / 孤独」柔焦退隐，唯留中央孤灯「此刻 · 静默热浪」）
-// 左上安全区 (158, 204) 轻现 TIASAILE 小猫角标，唤醒甩出 G¹ 金星轨直切第四幕莫奈光环！
+// 左上安全区 (208, 212) 轻现 TIASAILE 小猫角标（左沿 184px，20:9 满屏零贴边），唤醒甩出 G¹ 金星轨直切第四幕莫奈光环！
 // ============================================================================
-export const V2_CAT_BADGE_PT: [number, number] = [158, 204];
+export const V2_CAT_BADGE_PT: [number, number] = [208, 212];
 
 const V2_THERMAL_POLES: Array<{
   id: string;
@@ -1732,10 +1731,10 @@ const V2_THERMAL_POLES: Array<{
   color: string;
   peakOp: number;
 }> = [
-  { id: "pole-heat-en", label: "EXCITEMENT", x: 112, inOffset: 16, outOffset: 54, driftDir: -1, color: "rgba(236, 178, 108, 0.95)", peakOp: 0.66 },
-  { id: "pole-heat-cn", label: "兴奋", x: 244, inOffset: 10, outOffset: 62, driftDir: -1, color: "rgba(248, 212, 152, 0.96)", peakOp: 0.78 },
-  { id: "pole-cold-cn", label: "孤独", x: 516, inOffset: 10, outOffset: 62, driftDir: 1, color: "rgba(176, 202, 232, 0.96)", peakOp: 0.78 },
-  { id: "pole-cold-en", label: "SOLITUDE", x: 648, inOffset: 16, outOffset: 54, driftDir: 1, color: "rgba(146, 178, 216, 0.94)", peakOp: 0.64 },
+  { id: "pole-heat-en", label: "EXCITEMENT", x: 86, inOffset: 16, outOffset: 54, driftDir: -1, color: "rgba(236, 178, 108, 0.95)", peakOp: 0.66 },
+  { id: "pole-heat-cn", label: "兴奋", x: 204, inOffset: 10, outOffset: 62, driftDir: -1, color: "rgba(248, 212, 152, 0.96)", peakOp: 0.78 },
+  { id: "pole-cold-cn", label: "孤独", x: 436, inOffset: 10, outOffset: 62, driftDir: 1, color: "rgba(176, 202, 232, 0.96)", peakOp: 0.78 },
+  { id: "pole-cold-en", label: "SOLITUDE", x: 554, inOffset: 16, outOffset: 54, driftDir: 1, color: "rgba(146, 178, 216, 0.94)", peakOp: 0.64 },
 ];
 
 export const VerticalEp02ThermalClosure: React.FC<{
@@ -1752,10 +1751,10 @@ export const VerticalEp02ThermalClosure: React.FC<{
   if (op <= 0.004) return null;
 
   const ringT = prog(frame, enterFrame + 10, enterFrame + 52);
-  const ringR = mix(7, 48, easeOut(ringT));
+  const ringR = mix(7, 44, easeOut(ringT));
   const ringOp = ringT > 0.002 && ringT < 0.998 ? Math.sin(ringT * Math.PI) * 0.72 : 0;
 
-  const rulerW = mix(0, 680, easeOut(prog(frame, enterFrame + 4, enterFrame + 36)));
+  const rulerW = mix(0, 580, easeOut(prog(frame, enterFrame + 4, enterFrame + 36)));
   const polesRecede = easeInOut(prog(frame, enterFrame + 56, enterFrame + 104));
   const outerLineOp = mix(1.0, 0.28, polesRecede);
   const centerGlowR = mix(10, 17, polesRecede);
@@ -1774,25 +1773,25 @@ export const VerticalEp02ThermalClosure: React.FC<{
         }}
       />
 
-      {/* 安全区居中归静主句 + 双温标尺收束至中央孤灯（y = 1245..1575，高出视频号底栏 345px） */}
+      {/* 安全区居中归静主句 + 双温标尺收束至中央孤灯（严格收进双侧 168px 安全栏） */}
       <div
         style={{
           position: "absolute",
-          left: 0,
-          right: 0,
-          top: 1245,
+          left: 168,
+          right: 168,
+          top: 1225,
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: 32,
+          gap: 30,
         }}
       >
         <div
           style={{
             fontFamily: FONT_SERIF,
-            fontSize: 48,
+            fontSize: 42,
             fontWeight: 400,
-            letterSpacing: `${mix(0.14, 0.09, inP).toFixed(3)}em`,
+            letterSpacing: `${mix(0.11, 0.08, inP).toFixed(3)}em`,
             color: "rgba(252, 247, 236, 0.97)",
             textShadow: "0 4px 28px rgba(4, 6, 12, 0.96), 0 0 22px rgba(242, 198, 134, 0.28)",
             transform: `translate3d(0, ${mix(10, 0, inP).toFixed(2)}px, 0)`,
@@ -1802,7 +1801,7 @@ export const VerticalEp02ThermalClosure: React.FC<{
           我的鞋尖，已经落向新岸的霜
         </div>
 
-        <div style={{ position: "relative", width: 760, height: 102 }}>
+        <div style={{ position: "relative", width: 640, height: 102 }}>
           {V2_THERMAL_POLES.map((mk) => {
             const mIn = easeOut(prog(frame, enterFrame + mk.inOffset, enterFrame + mk.inOffset + 18));
             const mOut = 1 - easeInOut(prog(frame, enterFrame + mk.outOffset, enterFrame + mk.outOffset + 34));
@@ -1821,8 +1820,8 @@ export const VerticalEp02ThermalClosure: React.FC<{
                   top: isEn ? 6 : 2,
                   transform: `translate3d(calc(-50% + ${driftX.toFixed(2)}px), 0, 0)`,
                   fontFamily: isEn ? FONT_MONO : FONT_SERIF,
-                  fontSize: isEn ? 13 : 16,
-                  letterSpacing: isEn ? "0.22em" : "0.24em",
+                  fontSize: isEn ? 12 : 15,
+                  letterSpacing: isEn ? "0.20em" : "0.22em",
                   color: mk.color,
                   textShadow: "0 2px 10px rgba(4, 6, 12, 0.94)",
                   opacity: mOp,
@@ -1835,7 +1834,7 @@ export const VerticalEp02ThermalClosure: React.FC<{
             );
           })}
 
-          <svg viewBox="0 0 760 102" width={760} height={102} style={{ overflow: "visible", display: "block" }}>
+          <svg viewBox="0 0 640 102" width={640} height={102} style={{ overflow: "visible", display: "block" }}>
             <defs>
               <linearGradient id="ep02v-thermal-still-ruler" x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stopColor="rgba(226, 157, 82, 0)" />
@@ -1846,16 +1845,16 @@ export const VerticalEp02ThermalClosure: React.FC<{
               </linearGradient>
             </defs>
             <line
-              x1={380 - rulerW / 2}
+              x1={320 - rulerW / 2}
               y1={46}
-              x2={380 + rulerW / 2}
+              x2={320 + rulerW / 2}
               y2={46}
               stroke="url(#ep02v-thermal-still-ruler)"
               strokeWidth={1.2}
             />
             {[-7, -6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7].map((i) => {
-              const x = 380 + i * 42;
-              if (Math.abs(i * 42) > rulerW / 2) return null;
+              const x = 320 + i * 36;
+              if (Math.abs(i * 36) > rulerW / 2) return null;
               const isMajor = Math.abs(i) % 3 === 0;
               const edge = 1 - Math.abs(i) / 8.5;
               const distFade = Math.abs(i) >= 2 ? mix(1, 0.22, polesRecede) : mix(1, 0.52, polesRecede);
@@ -1874,11 +1873,11 @@ export const VerticalEp02ThermalClosure: React.FC<{
               );
             })}
             {ringOp > 0.005 && (
-              <circle cx={380} cy={46} r={ringR} fill="none" stroke="#FAE4B4" strokeWidth={1.35} opacity={ringOp} />
+              <circle cx={320} cy={46} r={ringR} fill="none" stroke="#FAE4B4" strokeWidth={1.35} opacity={ringOp} />
             )}
-            <circle cx={380} cy={46} r={centerGlowR} fill={`rgba(246, 204, 134, ${centerGlowOp.toFixed(3)})`} />
-            <circle cx={380} cy={46} r={4.6} fill="#FCEAC2" />
-            <FourPointStar x={380} y={46} r={mix(9, 11.5, polesRecede) * inP} fill="#FFF4D6" opacity={0.96} />
+            <circle cx={320} cy={46} r={centerGlowR} fill={`rgba(246, 204, 134, ${centerGlowOp.toFixed(3)})`} />
+            <circle cx={320} cy={46} r={4.6} fill="#FCEAC2" />
+            <FourPointStar x={320} y={46} r={mix(9, 11.5, polesRecede) * inP} fill="#FFF4D6" opacity={0.96} />
           </svg>
 
           <div

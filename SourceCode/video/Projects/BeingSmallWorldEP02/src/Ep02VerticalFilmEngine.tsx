@@ -118,7 +118,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
   const titleSub1In = easeOut(prog(frame, 172, 198));
   const titleSub2In = easeOut(prog(frame, 184, 212));
   const titleOp = titleMetaIn * act1ExitFade;
-  const titleKnifeW = mix(0, 148, easeOut(prog(frame, 192, 222)));
+  const titleKnifeW = mix(0, 116, easeOut(prog(frame, 192, 222)));
 
   // ============================================================================
   // ACT 2A · 竖屏暗房「三句留白」（f316 -- f448）
@@ -171,18 +171,18 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
   const act3OilExit = 1 - easeInOut(prog(frame, EP02_TIMELINE.act4Start - 2, EP02_TIMELINE.act4Start + 16));
 
   // ============================================================================
-  // ACT 4 · 固定品牌终章（9:16 纵向大留白版 · 100% 沿用 V8.4 莫奈光环 × 顶叶真猫 × 通栏网址）
+  // ACT 4 · 固定品牌终章（9:16 纵向大留白版 · 统一收束进双侧 168px 手机安全栏）
   // ============================================================================
   const showAct4 = frame >= EP02_TIMELINE.act4Start - 4;
   const act4BgReveal = easeInOut(prog(frame, EP02_TIMELINE.act4Start - 4, EP02_TIMELINE.act4Start + 14));
-  const haloScale = 0.88;
+  const haloScale = 0.78;
   const ringCx = 540;
-  const ringCy = 648;
-  const ringR = Math.round(334 * haloScale); // 294px
-  const haloImgW = Math.round(1920 * haloScale); // 1690
-  const haloImgH = Math.round(1080 * haloScale); // 950
-  const haloImgLeft = Math.round(ringCx - haloImgW / 2); // -305
-  const haloImgTop = Math.round(ringCy - 528.1 * haloScale); // 183
+  const ringCy = 635;
+  const ringR = Math.round(334 * haloScale); // 261px，亮瓣外沿稳居 x ≈ 200..880
+  const haloImgW = Math.round(1920 * haloScale); // 1498
+  const haloImgH = Math.round(1080 * haloScale); // 842
+  const haloImgLeft = Math.round(ringCx - haloImgW / 2); // -209
+  const haloImgTop = Math.round(ringCy - 528.1 * haloScale); // 223
 
   const wreathGlowIn = easeOut(
     prog(frame, EP02_TIMELINE.wreathStartFrame + 6, EP02_TIMELINE.wreathEndFrame + 4),
@@ -197,7 +197,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
   const lockupSubY = mix(10, 0, lockupSubOp);
   const lockupUrlOp = easeOut(prog(frame, lockupBase + 44, lockupBase + 76));
   const lockupUrlY = mix(10, 0, lockupUrlOp);
-  const lockupUrlRuleW = mix(0, 56, lockupUrlOp);
+  const lockupUrlRuleW = mix(0, 42, lockupUrlOp);
   const lockupBeingOp = easeOut(prog(frame, lockupBase + 62, lockupBase + 92));
 
   // 终末画廊留灯（话音落净 outroEndFrame 后，烫金暖光仅沿网址笔画内部轻拂掠过）
@@ -220,9 +220,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             style={{
               position: "absolute",
               left: 0,
-              top: 170,
+              top: 185,
               width: 1080,
-              height: 930,
+              height: 840,
               overflow: "hidden",
             }}
           >
@@ -232,10 +232,10 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
               endFrame={EP02_TIMELINE.brushEnd}
               showOrbitSpark={false}
               canvasWidth={1080}
-              canvasHeight={930}
+              canvasHeight={840}
               idPrefix="ep02v-open-oil"
               underwashLayer={
-                <div style={{ position: "absolute", left: 0, top: -170, width: 1080, height: 1920 }}>
+                <div style={{ position: "absolute", left: 0, top: -185, width: 1080, height: 1920 }}>
                   <VerticalEp02TurpentineUnderwash
                     frame={frame}
                     brushStart={EP02_TIMELINE.brushStart}
@@ -264,7 +264,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 left: 0,
                 right: 0,
                 top: 0,
-                height: 165,
+                height: 155,
                 background:
                   "linear-gradient(to bottom, #090D16 0%, rgba(9, 13, 22, 0.72) 38%, rgba(9, 13, 22, 0) 100%)",
                 pointerEvents: "none",
@@ -276,7 +276,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: 215,
+                height: 195,
                 background:
                   "linear-gradient(to top, #090D16 0%, rgba(9, 13, 22, 0.88) 38%, rgba(9, 13, 22, 0.36) 72%, rgba(9, 13, 22, 0) 100%)",
                 pointerEvents: "none",
@@ -289,9 +289,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             frame={frame}
             traceProgress={spiralTrace}
             opacity={spiralOp}
-            cx={600}
-            cy={600}
-            scale={0.72}
+            cx={590}
+            cy={585}
+            scale={0.64}
           />
 
           {/* 3) 双温场域微标线：左熔琥珀热浪 ↔ 右暮蓝孤城，随「发热」(f104) 点燃门缘 */}
@@ -306,9 +306,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             <div
               style={{
                 position: "absolute",
-                top: 162,
-                left: 0,
-                right: 0,
+                top: 176,
+                left: 168,
+                right: 168,
                 display: "flex",
                 justifyContent: "center",
                 alignItems: "center",
@@ -318,7 +318,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
               }}
             >
               <V8Wordmark
-                width={142}
+                width={132}
                 idPrefix="ep02v-openwm"
                 opacity={0.94}
                 revealProgress={eyebrowWmReveal}
@@ -328,7 +328,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 style={{
                   fontFamily: FONT_EDITORIAL_ITALIC,
                   fontStyle: "italic",
-                  fontSize: 19,
+                  fontSize: 18,
                   letterSpacing: "0.14em",
                   color: "rgba(232, 202, 148, 0.88)",
                   marginTop: 4,
@@ -339,18 +339,18 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             </div>
           )}
 
-          {/* 5) 开篇共情钩子独白「你心里正为一种 / 新的可能性发热，」（黄金居中 y=880） */}
+          {/* 5) 开篇共情钩子独白「你心里正为一种 / 新的可能性发热，」（双侧 168px 安全栏居中 y=860） */}
           {hookL1Op > 0.004 && (
             <div
               style={{
                 position: "absolute",
-                left: 84,
-                right: 84,
-                top: 875,
+                left: 168,
+                right: 168,
+                top: 860,
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: 18,
+                gap: 16,
                 transform: "translate3d(0, -50%, 0)",
                 pointerEvents: "none",
               }}
@@ -358,9 +358,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
               <div
                 style={{
                   fontFamily: FONT_KAI,
-                  fontSize: 44,
+                  fontSize: 40,
                   fontWeight: 400,
-                  letterSpacing: `${mix(0.20, 0.16, hookL1In).toFixed(3)}em`,
+                  letterSpacing: `${mix(0.18, 0.14, hookL1In).toFixed(3)}em`,
                   color: "rgba(244, 236, 222, 0.92)",
                   textShadow: "0 6px 32px rgba(4, 6, 12, 0.95)",
                   opacity: hookL1Op,
@@ -381,9 +381,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 <span
                   style={{
                     fontFamily: FONT_KAI,
-                    fontSize: 48,
+                    fontSize: 43,
                     fontWeight: 400,
-                    letterSpacing: "0.15em",
+                    letterSpacing: "0.14em",
                     color: "rgba(246, 239, 226, 0.95)",
                     textShadow: "0 6px 32px rgba(4, 6, 12, 0.95)",
                     opacity: hookL2Op,
@@ -396,9 +396,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 <span
                   style={{
                     fontFamily: FONT_KAI,
-                    fontSize: 56,
+                    fontSize: 50,
                     fontWeight: 400,
-                    letterSpacing: "0.16em",
+                    letterSpacing: "0.14em",
                     color: "#F6BE74",
                     textShadow: "0 0 32px rgba(236, 158, 72, 0.46), 0 6px 32px rgba(4, 6, 12, 0.96)",
                     opacity: hookHeatOp,
@@ -411,7 +411,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 <span
                   style={{
                     fontFamily: FONT_KAI,
-                    fontSize: 48,
+                    fontSize: 43,
                     color: "rgba(232, 196, 136, 0.84)",
                     opacity: hookHeatOp,
                     display: "inline-block",
@@ -423,14 +423,14 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             </div>
           )}
 
-          {/* 6) 油画下方黄金暗部无框书封反差主标题（y = 1130..1410，与底部字幕留足 250px 净空） */}
+          {/* 6) 油画下方黄金暗部无框书封反差主标题（严格对齐双侧 168px 安全栏 x=168..912） */}
           {titleOp > 0.004 && (
             <div
               style={{
                 position: "absolute",
-                left: 108,
-                right: 132,
-                top: 1130,
+                left: 168,
+                right: 168,
+                top: 1085,
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "flex-start",
@@ -443,8 +443,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 14,
-                  marginBottom: 22,
+                  gap: 12,
+                  marginBottom: 20,
                   opacity: titleMetaIn,
                   transform: `translate3d(0, ${mix(8, 0, titleMetaIn).toFixed(2)}px, 0)`,
                 }}
@@ -453,7 +453,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                   style={{
                     fontFamily: FONT_EDITORIAL_ITALIC,
                     fontStyle: "italic",
-                    fontSize: 28,
+                    fontSize: 24,
                     letterSpacing: "0.06em",
                     color: "#E8B772",
                     textShadow: "0 2px 16px rgba(4, 6, 12, 0.9)",
@@ -461,12 +461,12 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 >
                   No. 02
                 </span>
-                <div style={{ width: 28, height: 1, background: "rgba(226, 182, 124, 0.52)" }} />
+                <div style={{ width: 24, height: 1, background: "rgba(226, 182, 124, 0.52)" }} />
                 <span
                   style={{
                     fontFamily: FONT_MONO,
-                    fontSize: 13.5,
-                    letterSpacing: "0.24em",
+                    fontSize: 12.5,
+                    letterSpacing: "0.22em",
                     color: "rgba(224, 210, 186, 0.78)",
                   }}
                 >
@@ -480,16 +480,16 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                   opacity: titleMainIn,
                   transform: `translate3d(0, ${mix(12, 0, titleMainIn).toFixed(2)}px, 0)`,
                   whiteSpace: "nowrap",
-                  marginBottom: 16,
+                  marginBottom: 14,
                 }}
               >
                 <span
                   style={{
                     fontFamily: FONT_KAI,
-                    fontSize: 66,
+                    fontSize: 56,
                     fontWeight: 400,
                     lineHeight: 1.22,
-                    letterSpacing: "0.09em",
+                    letterSpacing: "0.08em",
                     backgroundImage:
                       "linear-gradient(108deg, #FCF7EC 0%, #F5E6CA 54%, #E6B978 100%)",
                     WebkitBackgroundClip: "text",
@@ -509,7 +509,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 style={{
                   display: "flex",
                   alignItems: "baseline",
-                  gap: 10,
+                  gap: 9,
                   marginBottom: 12,
                   paddingLeft: 2,
                   opacity: titleSub1In,
@@ -520,7 +520,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                   style={{
                     fontFamily: FONT_EDITORIAL_ITALIC,
                     fontStyle: "italic",
-                    fontSize: 38,
+                    fontSize: 33,
                     letterSpacing: "0.08em",
                     color: "rgba(210, 224, 240, 0.88)",
                     textShadow: "0 3px 18px rgba(4, 6, 12, 0.9)",
@@ -532,8 +532,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                   style={{
                     fontFamily: FONT_SERIF_VF,
                     fontWeight: 250,
-                    fontSize: 34,
-                    letterSpacing: "0.18em",
+                    fontSize: 30,
+                    letterSpacing: "0.16em",
                     color: "rgba(222, 230, 240, 0.84)",
                     textShadow: "0 3px 18px rgba(4, 6, 12, 0.9)",
                   }}
@@ -547,7 +547,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 18,
+                  gap: 16,
                   paddingLeft: 2,
                   opacity: titleSub2In,
                   transform: `translate3d(0, ${mix(8, 0, titleSub2In).toFixed(2)}px, 0)`,
@@ -557,9 +557,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 <span
                   style={{
                     fontFamily: FONT_KAI,
-                    fontSize: 42,
+                    fontSize: 38,
                     fontWeight: 400,
-                    letterSpacing: "0.14em",
+                    letterSpacing: "0.11em",
                     color: "#F4C278",
                     textShadow:
                       "0 0 24px rgba(232, 162, 82, 0.36), 0 4px 22px rgba(4, 6, 12, 0.94)",
@@ -646,7 +646,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 speed={1.0}
               />
 
-              {/* 顶部播歌期间（f884..f1046）：自两行主标题下方柔和接住实黑暗房幕，零压主标题且盖净简介区 */}
+              {/* 顶部播歌期间（f884..f998）：自 4 行简介下方 y=1320 柔和接住实黑暗房幕，零压标题与简介且盖净下方控台 */}
               {firstLyricOp > 0.004 && (
                 <div
                   style={{
@@ -654,16 +654,16 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    height: 416,
+                    height: 600,
                     background:
-                      "linear-gradient(to top, #0B0A0C 0%, #0B0A0C 78%, rgba(11, 10, 12, 0.92) 90%, rgba(11, 10, 12, 0) 100%)",
+                      "linear-gradient(to top, #0B0A0C 0%, #0B0A0C 80%, rgba(11, 10, 12, 0.96) 92%, rgba(11, 10, 12, 0) 100%)",
                     display: "flex",
                     flexDirection: "column",
                     alignItems: "center",
                     justifyContent: "flex-end",
-                    paddingBottom: 196,
-                    paddingLeft: 96,
-                    paddingRight: 116,
+                    paddingBottom: 250,
+                    paddingLeft: 168,
+                    paddingRight: 168,
                     gap: 10,
                     opacity: firstLyricOp,
                     pointerEvents: "none",
@@ -672,8 +672,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                   <span
                     style={{
                       fontFamily: FONT_MONO,
-                      fontSize: 13,
-                      letterSpacing: "0.28em",
+                      fontSize: 12.5,
+                      letterSpacing: "0.26em",
                       color: "rgba(232, 200, 146, 0.78)",
                     }}
                   >
@@ -682,10 +682,10 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                   <div
                     style={{
                       fontFamily: FONT_SERIF,
-                      fontSize: 39,
+                      fontSize: 34,
                       fontWeight: 400,
-                      lineHeight: 1.46,
-                      letterSpacing: "0.10em",
+                      lineHeight: 1.48,
+                      letterSpacing: "0.09em",
                       textAlign: "center",
                       color: "rgba(250, 245, 234, 0.97)",
                       textShadow: "0 4px 24px rgba(4, 6, 12, 0.98)",
@@ -700,26 +700,26 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             </AbsoluteFill>
           )}
 
-          {/* 彩蛋 2（DOM Range 实测 0px 对齐）：从「走进去看看。」尾端 (658, 777) 轻扬熔琥珀金丝吻上黑胶落针点 (827, 747) */}
+          {/* 彩蛋 2（540x960@2x 实拍像素核准）：从「走进去看看。」尾端 (882, 661) 轻扬熔琥珀金丝吻上黑胶落针点 (748, 526) */}
           <VerticalDoorToVinylThread
             frame={frame}
             launchFrame={845}
             arriveFrame={869}
             fadeEndFrame={881}
-            startPt={[658, 777]}
-            endPt={[827, 747]}
+            startPt={[882, 661]}
+            endPt={[748, 526]}
           />
 
-          {/* 彩蛋：点开黑胶落针瞬间（实测 clip2 f20 -> comp f867），按 1080x1920 实测封面矩形精确挖空，熔琥珀 × 暮蓝双色涟漪 */}
+          {/* 彩蛋：点开黑胶落针瞬间（实测 clip2 f21 -> comp f868），按 540x960@2x 实测封面矩形精确挖空 */}
           <VinylClickOilRipple
             frame={frame}
             clickFrame={869}
-            coverRect={{ x: 120, y: 399, w: 659.28, h: 659.28 }}
-            vinylStartX={600.56}
-            vinylEndX={690.78}
-            vinylY={728.64}
-            vinylR={303.28}
-            maxExpand={92}
+            coverRect={{ x: 272, y: 294, w: 439.53, h: 439.53 }}
+            vinylStartX={592.37}
+            vinylEndX={652.79}
+            vinylY={513.77}
+            vinylR={202.19}
+            maxExpand={64}
             accentRgb="98, 128, 168"
           />
 
@@ -735,14 +735,14 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             }}
           />
 
-          {/* 克制无框暗房展签（01 落于 Being 落款下方纯暗留白区 y=1346，02/03 落于封面顶上方纯暗空区，100% 零遮字） */}
+          {/* 克制无框暗房展签（全员左对齐 168px 安全栏，稳落纯暗空区 100% 零遮字） */}
           <DarkroomExhibitTag
             frame={frame}
             indexLabel="01 · READING"
             title="随笔刷静读"
             enterFrame={602}
             exitFrame={838}
-            position={{ top: 1346, left: 108 }}
+            position={{ top: 1090, left: 168 }}
           />
           <DarkroomExhibitTag
             frame={frame}
@@ -750,7 +750,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             title="旋起《静默热浪》"
             enterFrame={882}
             exitFrame={982}
-            position={{ top: 288, left: 108 }}
+            position={{ top: 246, left: 168 }}
           />
           <DarkroomExhibitTag
             frame={frame}
@@ -758,7 +758,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             title="熄灯听画"
             enterFrame={1026}
             exitFrame={1172}
-            position={{ top: 264, left: 108 }}
+            position={{ top: 462, left: 168 }}
           />
         </AbsoluteFill>
       )}
@@ -772,7 +772,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
           revealStartFrame={EP02_TIMELINE.doorRevealFrame}
           endFrame={588}
           voiceEnergy={smoothVoiceEnergy}
-          headerLineY={273}
+          headerLineY={226}
         />
       )}
 
@@ -896,8 +896,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 position: "absolute",
                 left: ringCx,
                 top: ringCy,
-                width: 660,
-                height: 660,
+                width: 580,
+                height: 580,
                 transform: "translate(-50%, -50%)",
                 borderRadius: 999,
                 background: `radial-gradient(circle, rgba(244, 212, 156, ${act4HaloGlowOp.toFixed(3)}) 0%, rgba(126, 174, 212, ${(act4HaloGlowOp * 0.55).toFixed(3)}) 46%, rgba(0, 0, 0, 0) 74%)`,
@@ -922,18 +922,18 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
             <div
               style={{
                 position: "absolute",
-                left: 72,
-                right: 72,
-                top: 1095,
+                left: 168,
+                right: 168,
+                top: 1055,
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: 20,
+                gap: 18,
                 pointerEvents: "none",
               }}
             >
               <V8Wordmark
-                width={318}
+                width={272}
                 idPrefix="ep02v-m4wm"
                 opacity={lockupWordmarkOp}
                 revealProgress={lockupWordmarkReveal}
@@ -952,7 +952,7 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 <span
                   style={{
                     fontFamily: FONT_MONO,
-                    fontSize: 13.5,
+                    fontSize: 13,
                     letterSpacing: "0.30em",
                     color: "rgba(232, 200, 146, 0.72)",
                   }}
@@ -962,8 +962,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                 <span
                   style={{
                     fontFamily: FONT_SERIF,
-                    fontSize: 23,
-                    letterSpacing: "0.10em",
+                    fontSize: 21,
+                    letterSpacing: "0.08em",
                     color: "rgba(240, 232, 216, 0.86)",
                     textAlign: "center",
                     whiteSpace: "nowrap",
@@ -980,8 +980,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 22,
-                  marginTop: 18,
+                  gap: 18,
+                  marginTop: 16,
                   marginBottom: 8,
                   opacity: lockupUrlOp,
                   transform: `translate3d(0, ${lockupUrlY.toFixed(3)}px, 0)`,
@@ -993,8 +993,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                       position: "absolute",
                       left: "50%",
                       top: "50%",
-                      width: 640,
-                      height: 98,
+                      width: 560,
+                      height: 92,
                       transform: "translate(-50%, -50%)",
                       background:
                         "radial-gradient(ellipse 56% 52% at 50% 50%, rgba(255, 232, 178, 0.16) 0%, rgba(240, 200, 134, 0.05) 55%, rgba(0, 0, 0, 0) 100%)",
@@ -1020,9 +1020,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
                     position: "relative",
                     display: "inline-block",
                     fontFamily: FONT_MONO,
-                    fontSize: 31,
+                    fontSize: 27,
                     fontWeight: 400,
-                    letterSpacing: "0.14em",
+                    letterSpacing: "0.12em",
                     color: "#F7E9CC",
                     whiteSpace: "nowrap",
                     textShadow:
@@ -1068,8 +1068,8 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
               <div
                 style={{
                   fontFamily: FONT_EDITORIAL_ITALIC,
-                  fontSize: 15,
-                  letterSpacing: "0.36em",
+                  fontSize: 14,
+                  letterSpacing: "0.34em",
                   color: "rgba(218, 204, 178, 0.56)",
                   opacity: lockupBeingOp,
                   marginTop: 6,
@@ -1108,9 +1108,9 @@ export const Ep02VerticalFilmEngine: React.FC<{ frame: number }> = ({ frame }) =
       <MuseumWhisperCaption
         text={whisperCap.text}
         opacity={whisperCap.opacity}
-        bottomOffset={204}
-        fontSize={32}
-        maxWidth={840}
+        bottomOffset={220}
+        fontSize={29}
+        maxWidth={744}
       />
 
       {linenOpacity > 0.002 && <LinenAtmosphereOverlay opacity={linenOpacity} />}

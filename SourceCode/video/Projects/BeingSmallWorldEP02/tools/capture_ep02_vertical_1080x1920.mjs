@@ -1,11 +1,12 @@
 // BeingSmallWorldEP02 Vertical · 官网原生 9:16 手机暗房实拍录制脚本（精确 1080x1920 @ 30fps）
-// 策略：方案 A（1:1 满屏无框原生暗房 + 录屏期安全区 CSS 护栏注入 + 内置本地 HTTP 206 Range 静态服，100% 离线零延迟）：
-//   - 视口 360x640 @ 3x = 精确 1080x1920，标题无孤字、顶栏 02/08 单行不折行、字号饱满清晰；
-//   - 录屏期注入视频号 9:16 安全护栏（顶栏下沉 102px、左右收进避开全面屏裁切与右侧点赞栏、底栏上抬避开视频号底条）；
+// 策略：方案 A 升级版（540x960 @ 2.0x = 精确 1080x1920，双侧严格 84px = 168px 物理暗房安全护栏 + 内置 Playwright page.route 内存直出，100% 离线零延迟）：
+//   - 视口 540x960 @ 2.0x = 精确 1080x1920（整数 2x Retina 锐利渲染，内栏 372px 1:1 还原真实手机排版比例）；
+//   - 左右对称 84 CSS px（168 物理像素，x = 168..912），在 19.5:9 / 20:9 全面屏视频号满屏 cover 裁切下双侧仍留 33--50px 可见留白；
+//   - 顶栏实底下沉 112px、底栏上抬 216px、熄灯画框+伸出黑胶封顶 288px（伸出黑胶右沿 <= 885px 零裁边）；
 //   - 提前点开「熄灯听画」并等待全部图片 decode 入内存缓存，杜绝渐进解码黑块；
 //   - 产出两段无缝衔接的高清帧序列：
 //     1) clip01_v_reading (10.0s / 300f): 手机阅读页 S04-P02-02 琥珀笔刷逐字扫亮「只是当一扇门已经在我眼前打开...我就想先走进去看看。」
-//     2) clip02_v_vinyl_lightsout (15.2s / 456f): 手机顶部封面黑胶点落针旋转 -> 点顶栏「熄灯听画」进入纯黑剧场同步歌词
+//     2) clip02_v_vinyl_lightsout (13.0s / 390f): 手机顶部封面黑胶点落针旋转 -> 点顶栏「熄灯听画」进入纯黑剧场同步歌词
 //   - 自动使用 DOM Range 精确测量「走进去看看。」尾字 1080x1920 坐标及封面/黑胶/熄灯油画坐标，写入 manifest-vertical.json。
 import fs from "node:fs";
 import path from "node:path";
@@ -26,8 +27,8 @@ const BROWSER_EXE = path.join(
 );
 const OUT_BASE = path.join(VIDEO_ROOT, "public/being-small-world-ep02/clips-v1080");
 
-const VIEWPORT = { width: 360, height: 640 };
-const DPR = 3.0;
+const VIEWPORT = { width: 540, height: 960 };
+const DPR = 2.0;
 const TARGET_W = Math.round(VIEWPORT.width * DPR); // 1080
 const TARGET_H = Math.round(VIEWPORT.height * DPR); // 1920
 const OUT_FPS = 30;
@@ -138,35 +139,57 @@ const INIT_SCRIPT = () => {
       ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
       html, body { scrollbar-width: none !important; background-color: #0B0A0C !important; }
 
-      /* 顶栏下移避开视频号顶部 UI */
+      /* 顶栏实底防透字、下沉 56px（112px 物理），左右严格收进 84px（168px 物理）安全栏 */
       header {
-        padding-top: 34px !important;
-        padding-left: 22px !important;
-        padding-right: 26px !important;
+        padding-top: 56px !important;
+        background-color: #0B0A0C !important;
+      }
+      header > div {
+        padding-left: 84px !important;
+        padding-right: 84px !important;
+      }
+      header a[href="/worlds"] span {
+        display: none !important;
+      }
+      header a[href="/worlds"] {
+        padding-left: 9px !important;
+        padding-right: 9px !important;
       }
 
-      /* 阅读区与顶部主列：左右留出视频号防裁切安全护栏，左侧 26px / 右侧 40px 避开点赞栏 */
-      [data-testid="spread-right-page"] {
-        padding-top: 34px !important;
-        padding-left: 12px !important;
-        padding-right: 24px !important;
-        padding-bottom: 110px !important;
-      }
-
-      /* 顶部封面态彻底隐去悬浮条防遮挡简介 */
-      body[data-hide-mini-dock="1"] div.fixed.inset-x-0.bottom-0,
-      body[data-hide-mini-dock="1"] div.fixed.bottom-0.left-0.right-0,
-      body[data-hide-mini-dock="1"] [class*="fixed"][class*="bottom-0"] {
+      body[data-reading-clean="1"] [data-testid="spread-right-page"] footer {
         opacity: 0 !important;
         pointer-events: none !important;
       }
 
+      /* 阅读区与顶部主列：双侧严格 84px（168px 物理）对称安全留白，内栏 372 CSS px */
+      [data-testid="spread-right-page"] {
+        padding-top: 26px !important;
+        padding-left: 84px !important;
+        padding-right: 84px !important;
+        padding-bottom: 180px !important;
+      }
+
+      /* 阅读正文轻调至 18.5px（37px 物理），在 19.5:9 手机满屏下实观约 17.2pt 齐平原生阅读 */
+      [data-testid="spread-right-page"] article {
+        font-size: 18.5px !important;
+        line-height: 2.08 !important;
+      }
+
+      /* 顶部封面态彻底隐去悬浮条防遮挡简介与首句歌词幕 */
+      body[data-hide-mini-dock="1"] [data-testid="mobile-mini-player"],
+      body[data-hide-mini-dock="1"] div.fixed.inset-x-0.bottom-0,
+      body[data-hide-mini-dock="1"] div.fixed.bottom-0.left-0.right-0 {
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      /* 手机端底部悬浮播放条：对齐 84px（168px 物理）安全栏，上抬 108px（216px 物理）避开视频号底栏 */
+      [data-testid="mobile-mini-player"],
       div.fixed.inset-x-0.bottom-0,
-      div.fixed.bottom-0.left-0.right-0,
-      [class*="fixed"][class*="bottom-0"] {
-        bottom: 66px !important;
-        left: 24px !important;
-        right: 38px !important;
+      div.fixed.bottom-0.left-0.right-0 {
+        bottom: 108px !important;
+        left: 84px !important;
+        right: 84px !important;
         width: auto !important;
         border-radius: 14px !important;
         border: 1px solid rgba(232, 200, 140, 0.16) !important;
@@ -174,12 +197,18 @@ const INIT_SCRIPT = () => {
         box-shadow: 0 12px 32px rgba(4, 5, 10, 0.78) !important;
       }
 
-      /* 熄灯听画全屏覆盖层（fixed inset-0）：内部内容全部收进安全区 */
-      div.fixed.inset-0 {
-        padding-top: 38px !important;
-        padding-bottom: 70px !important;
-        padding-left: 10px !important;
-        padding-right: 20px !important;
+      /* 熄灯听画全屏剧场：四周严格收进手机安全区（上 64px / 下 112px / 左右 84px） */
+      [data-testid="darkroom-immersion-overlay"] {
+        padding-top: 64px !important;
+        padding-bottom: 112px !important;
+        padding-left: 84px !important;
+        padding-right: 84px !important;
+      }
+
+      /* 熄灯听画中央油画+伸出黑胶锁定 288px（576px 物理），伸出黑胶右沿稳落安全区内零裁切 */
+      [data-testid="darkroom-immersion-overlay"] > div.my-auto > div:first-child {
+        width: 288px !important;
+        max-width: 288px !important;
       }
     `;
     document.head.appendChild(style);
@@ -630,27 +659,15 @@ async function main() {
       await page.evaluate(() => {
         document.body.removeAttribute("data-hide-mini-dock");
         document.body.setAttribute("data-reading-clean", "1");
-        // 隐藏文末 AFTER READING 及上一篇导航卡片（保留 Being · 写于 2026.12.06 手写落款！），让悬浮播放条落在纯净暗房空区
-        for (const el of Array.from(document.querySelectorAll("div, section, a"))) {
-          const txt = (el.textContent || "").trim();
-          const r = el.getBoundingClientRect();
-          if (
-            (txt.startsWith("AFTER READING") || txt.startsWith("← 上一篇") || txt.startsWith("上一篇")) &&
-            r.height > 20 &&
-            r.height < 360
-          ) {
-            el.style.opacity = "0";
-            el.style.pointerEvents = "none";
-          }
-        }
-        // 找到包含「我并没有为这些尝试」的完整段落 <p>，将顶边定锚在 y=126px（彻底藏起上段半行「花路」，正中舒展全段与 Being 手写落款！）
+        // 找到包含「只是当一扇门已经在我眼前打开」的完整段落 <p>，将顶边稳停在视口 y=235px（物理 470px），
+        // 上留清爽留白，中展全段与 Being 手写落款，下留纯净暗房空间托起展签与悬浮播条！
         const ps = Array.from(document.querySelectorAll("p")).filter((el) =>
           (el.textContent || "").includes("只是当一扇门已经在我眼前打开"),
         );
         const para = ps[0];
         if (para) {
           const r = para.getBoundingClientRect();
-          window.scrollBy({ top: r.top - 126, behavior: "instant" });
+          window.scrollBy({ top: r.top - 235, behavior: "instant" });
         }
       });
       await sleep(300);
@@ -765,6 +782,7 @@ async function main() {
             vinyl: rectOf('[data-testid="sleeve-vinyl-trigger"]'),
             lightsOutBtn: rectOf('[data-testid="enter-immersion-btn"]'),
             backHome: rectOf('[data-testid="back-to-gallery-link"]'),
+            titleH1: rectOf('[data-testid="spread-right-page"] h1'),
           };
         },
         [sx, sy],
@@ -781,10 +799,10 @@ async function main() {
         mark("top_ready");
 
         await waitUntil(0.14);
-        const vinylClickX = topLayout.cover.vx + topLayout.cover.vw + 16;
+        const vinylClickX = topLayout.cover.vx + topLayout.cover.vw + 18;
         const vinylClickY = topLayout.cover.cy + 6;
-        await showCursorAt(page, topLayout.cover.cx + 10, topLayout.cover.vy + topLayout.cover.vh + 74);
-        await glideTo(page, vinylClickX, vinylClickY, 440, -22);
+        await showCursorAt(page, topLayout.cover.cx + 16, topLayout.cover.vy + topLayout.cover.vh + 86);
+        await glideTo(page, vinylClickX, vinylClickY, 440, -24);
 
         await waitUntil(0.67);
         await page.evaluate(([px, py]) => window.__ep02CursorClickFx(px, py), [vinylClickX, vinylClickY]);
@@ -808,6 +826,7 @@ async function main() {
               cx: Number(((r.x + r.width / 2) * scaleX).toFixed(2)),
               cy: Number(((r.y + r.height / 2) * scaleY).toFixed(2)),
               r: Number(((r.width / 2) * scaleX).toFixed(2)),
+              rightEdgeX: Number((r.right * scaleX).toFixed(2)),
             };
           },
           [sx, sy],
@@ -842,13 +861,17 @@ async function main() {
         await sleep(700);
         lightsOutCoverComp = await page.evaluate(
           ([scaleX, scaleY]) => {
-            const imgs = Array.from(document.querySelectorAll("img")).filter((im) => {
+            const overlay = document.querySelector('[data-testid="darkroom-immersion-overlay"]');
+            if (!overlay) return null;
+            const imgs = Array.from(overlay.querySelectorAll("img")).filter((im) => {
               const r = im.getBoundingClientRect();
-              return r.width > 160 && Math.abs(r.width - r.height) < 12 && r.y > 100 && r.y < 360;
+              return r.width > 140 && Math.abs(r.width - r.height) < 12;
             });
             if (!imgs.length) return null;
             imgs.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width);
             const r = imgs[0].getBoundingClientRect();
+            const vinylBtn = overlay.querySelector('button[aria-label*="黑胶"]');
+            const vr = vinylBtn ? vinylBtn.getBoundingClientRect() : null;
             return {
               x: Number((r.x * scaleX).toFixed(2)),
               y: Number((r.y * scaleY).toFixed(2)),
@@ -856,6 +879,7 @@ async function main() {
               h: Number((r.height * scaleY).toFixed(2)),
               cx: Number(((r.x + r.width / 2) * scaleX).toFixed(2)),
               cy: Number(((r.y + r.height / 2) * scaleY).toFixed(2)),
+              vinylRightEdgeX: vr ? Number((vr.right * scaleX).toFixed(2)) : null,
             };
           },
           [sx, sy],
