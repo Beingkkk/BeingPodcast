@@ -813,7 +813,7 @@ export function SpreadReaderPage() {
               />
             </Link>
             {activeEpisode && orderedEpisodes.length > 0 && (
-              <span className="font-num-tabular text-[11px] tracking-[0.18em] text-[#F5F2EB]/46">
+              <span className="hidden whitespace-nowrap font-num-tabular text-[11px] tracking-[0.18em] text-[#F5F2EB]/46 min-[440px]:inline">
                 {formatPadNumber(activeEpisode.episodeNumber)} / {formatPadNumber(orderedEpisodes.length)}
               </span>
             )}

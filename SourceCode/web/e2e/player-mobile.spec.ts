@@ -134,7 +134,7 @@ for (const width of [320, 390]) {
       await expect(page.getByTestId('lyrics-stage-panel')).toBeVisible();
       const firstLine = getFirstLyricLine(targetLyrics);
       if (firstLine) {
-        await expect(page.getByTestId('lyrics-stage-panel').getByText(firstLine, { exact: true })).toBeVisible();
+        await expect(page.getByTestId('lyrics-stage-panel').getByText(firstLine, { exact: true }).first()).toBeVisible();
       }
     }
     if (width === 390) {
