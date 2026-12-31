@@ -23,8 +23,8 @@
     "sloganGap": 0.8
   },
   "tts": {
-    "refAudio": "audio/ref_being_podcast_clean.wav",
-    "refTextFile": "audio/ref_being_podcast_clean.txt",
+    "refAudio": "audio/ref_being_podcast_polished.wav",
+    "refTextFile": "audio/ref_being_podcast_polished.txt",
     "targetRate": 0
   }
 }
